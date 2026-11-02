@@ -71,6 +71,7 @@ import '../onboarding/onboarding_service.dart';
 import '../onboarding/permission_service.dart';
 import '../platform/mobile_permission_platform.dart';
 import '../push/push_service.dart';
+import '../push/voip_push_service.dart';
 import '../safety/abuse_report.dart';
 import '../safety/block_list.dart';
 import '../security/chat_access_service.dart';
@@ -602,6 +603,33 @@ class AppContainer {
           ),
         );
         resources.register('push-coordinator', pushCoordinator.close);
+      }
+      // iOS'ta arama uyandirmasi FCM ile gelmiyor: Apple `background`
+      // push'u kapatilmis uygulamaya teslim etmiyor, bu yuzden cagrilar
+      // ayri bir PushKit tokeni uzerinden gelir. Android'de boyle bir
+      // tasima yok; kanal da yok.
+      if (!kIsWeb && Platform.isIOS) {
+        final voipTransport = MethodChannelVoipPushTransport();
+        final voipCoordinator = VoipPushCoordinator(
+          transport: voipTransport,
+          api: PushTokenApi(
+            baseUrl: config.apiBaseUrl,
+            client: httpClients.create(),
+          ),
+          session: session,
+          signaling: signaling,
+          onAsyncFailure: reportAsyncFailure,
+        );
+        unawaited(
+          voipCoordinator.initialize().catchError(
+            (Object error, StackTrace stackTrace) =>
+                reportAsyncFailure('voip.initialize', error, stackTrace),
+          ),
+        );
+        resources.register('voip-push-coordinator', () async {
+          await voipCoordinator.close();
+          await voipTransport.close();
+        });
       }
       final mediaEngine = WebRtcMediaEngine();
       final nativeCalls = MethodChannelNativeCallIntegration(

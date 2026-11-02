@@ -1,0 +1,227 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../config/app_config.dart';
+import '../services/async_operation_tracker.dart';
+import '../services/session_store.dart';
+import '../services/signaling_service.dart';
+import 'push_service.dart';
+
+/// iOS PushKit tasimasi.
+///
+/// Ayri bir kanal kullanilir (`com.securechat/voip`). `com.securechat/native`
+/// kanalinin Dart tarafinda tek bir handler'i var ve ikinci bir handler onu
+/// sessizce degistirir — CallKit eylemleri o anda calismaz hale gelirdi.
+abstract interface class VoipPushTransport {
+  /// Yeni cihaz tokeni. Bos dizgi "kayit gecersizlesti" demektir.
+  Stream<String> get tokenUpdates;
+
+  /// Gelen cagri uyandirmasi. Telefon bu noktada NATIVE tarafta zaten
+  /// caliyor; Dart'in isi baglanip ciphertext'i cozmek.
+  Stream<VoipCallWake> get callWakes;
+
+  /// Native tarafin en son gordugu token; henuz yoksa null.
+  Future<String?> currentToken();
+}
+
+class VoipCallWake {
+  const VoipCallWake({required this.callId, required this.hint});
+
+  final String callId;
+
+  /// Muhurlenmis tur ipucu; sunucu govdeye yalniz bunu koyar. Kimlik
+  /// tasimaz ve bos olabilir.
+  final String hint;
+}
+
+class MethodChannelVoipPushTransport implements VoipPushTransport {
+  MethodChannelVoipPushTransport({MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel('com.securechat/voip') {
+    _channel.setMethodCallHandler(_handle);
+  }
+
+  final MethodChannel _channel;
+  final StreamController<String> _tokens = StreamController<String>.broadcast();
+  final StreamController<VoipCallWake> _wakes =
+      StreamController<VoipCallWake>.broadcast();
+
+  @override
+  Stream<String> get tokenUpdates => _tokens.stream;
+
+  @override
+  Stream<VoipCallWake> get callWakes => _wakes.stream;
+
+  @override
+  Future<String?> currentToken() async {
+    if (kIsWeb || !Platform.isIOS) return null;
+    return _channel.invokeMethod<String>('getVoipPushToken');
+  }
+
+  Future<void> _handle(MethodCall call) async {
+    final values = call.arguments is Map
+        ? Map<Object?, Object?>.from(call.arguments as Map)
+        : const <Object?, Object?>{};
+    switch (call.method) {
+      case 'onVoipPushToken':
+        _tokens.add(values['token']?.toString() ?? '');
+      case 'onVoipPush':
+        final callId = values['callId']?.toString();
+        if (callId == null || callId.isEmpty) return;
+        _wakes.add(
+          VoipCallWake(
+            callId: callId,
+            hint: values['hint']?.toString() ?? '',
+          ),
+        );
+    }
+  }
+
+  Future<void> close() async {
+    _channel.setMethodCallHandler(null);
+    await _tokens.close();
+    await _wakes.close();
+  }
+}
+
+/// PushKit tokenini sunucuya kaydeder ve cagri uyandirmasinda baglanir.
+///
+/// `PushCoordinator` ile ayni desen, iki bilincli farkla:
+///
+///  * Kayit damgasi kalici depoda tutulmaz. FCM kaydi `SessionStore`'da bir
+///    parmak izi sakliyor; VoIP icin ayni alanlari eklemek oturum
+///    kalicilik semasini degistirmek olurdu. Sunucu tarafi upsert oldugu
+///    icin acilis basina bir fazladan istek zararsiz, semayi degistirmek
+///    degil.
+///  * Ipucu anahtari gonderilmez; sunucu ipucunu kullanicinin FCM
+///    kaydindaki anahtarla muhurler, boylece ayni cihaz icin iki ayri sir
+///    tutulmaz.
+class VoipPushCoordinator {
+  VoipPushCoordinator({
+    required VoipPushTransport transport,
+    required PushTokenApi api,
+    required SessionStore session,
+    required SignalingService signaling,
+    AsyncOperationFailureHandler? onAsyncFailure,
+    DateTime Function() now = DateTime.now,
+  }) : _transport = transport,
+       _api = api,
+       _session = session,
+       _signaling = signaling,
+       _now = now,
+       _operations = AsyncOperationTracker(onFailure: onAsyncFailure);
+
+  /// Ayni token bu sure icinde yeniden kaydedilmez.
+  static const registrationRefreshInterval = Duration(hours: 24);
+
+  final VoipPushTransport _transport;
+  final PushTokenApi _api;
+  final SessionStore _session;
+  final SignalingService _signaling;
+  final DateTime Function() _now;
+  final AsyncOperationTracker _operations;
+
+  StreamSubscription<String>? _tokenSubscription;
+  StreamSubscription<VoipCallWake>? _wakeSubscription;
+  String? _registeredToken;
+  DateTime? _registeredAt;
+  bool _closed = false;
+
+  Future<void> initialize() async {
+    if (_closed) throw StateError('VoIP push coordinator is closed');
+    _tokenSubscription ??= _transport.tokenUpdates.listen((token) {
+      _operations.run('voip.token-update', _applyToken(token));
+    });
+    _wakeSubscription ??= _transport.callWakes.listen((wake) {
+      _operations.run('voip.call-wake', _wake(wake));
+    });
+    await refreshRegistration();
+  }
+
+  /// Her acilista cagrilir: native tarafin elindeki token sunucuyla
+  /// karsilastirilir. Token olayi yalniz degisiminde geldigi icin tek
+  /// basina yeterli degil.
+  Future<bool> refreshRegistration() async {
+    final token = await _transport.currentToken();
+    if (token == null || token.isEmpty) return false;
+    return registerToken(token);
+  }
+
+  Future<bool> registerToken(String token) async {
+    final userId = _session.userId;
+    final accessToken = _session.accessToken;
+    if (userId == null || accessToken == null || accessToken.isEmpty) {
+      return false;
+    }
+    final last = _registeredAt;
+    if (_registeredToken == token &&
+        last != null &&
+        _now().difference(last) < registrationRefreshInterval) {
+      return true;
+    }
+    final registered = await _api.registerVoip(
+      userId: userId,
+      token: token,
+      accessToken: accessToken,
+    );
+    if (registered) {
+      _registeredToken = token;
+      _registeredAt = _now();
+    }
+    return registered;
+  }
+
+  Future<bool> unregister() async {
+    final userId = _session.userId;
+    final accessToken = _session.accessToken;
+    if (userId == null || accessToken == null || accessToken.isEmpty) {
+      return false;
+    }
+    final removed = await _api.unregisterVoip(
+      userId: userId,
+      accessToken: accessToken,
+    );
+    if (removed) {
+      _registeredToken = null;
+      _registeredAt = null;
+    }
+    return removed;
+  }
+
+  Future<void> _applyToken(String token) async {
+    // Bos token native tarafin "kayit gecersizlesti" bildirimidir; olu bir
+    // satiri birakmak her aramada bosa bir APNs istegi demek.
+    if (token.isEmpty) {
+      await unregister();
+      return;
+    }
+    await registerToken(token);
+  }
+
+  /// Telefon bu noktada CallKit ile zaten caliyor. Burada yapilan tek is
+  /// baglanmak: `sdp_offer` sifreli kuyrukta duruyor ve ancak baglandiktan
+  /// sonra cozulup gercek arayan CallKit'e yazilabiliyor.
+  Future<void> _wake(VoipCallWake wake) async {
+    if (!_session.isLoggedIn) return;
+    if (!_signaling.currentStatus.isConnected) {
+      await _signaling.connect(
+        userId: _session.userId!,
+        url: AppConfig.current.signalingUrl,
+        accessToken: _session.accessToken!,
+        tokenProvider: () async => _session.accessToken,
+      );
+    }
+    await _signaling.ensureConnected(timeout: const Duration(seconds: 10));
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    await _tokenSubscription?.cancel();
+    await _wakeSubscription?.cancel();
+    _tokenSubscription = null;
+    _wakeSubscription = null;
+    await _operations.close();
+  }
+}

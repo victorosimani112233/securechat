@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_securechat/src/push/push_service.dart';
+import 'package:flutter_securechat/src/push/voip_push_service.dart';
+import 'package:flutter_securechat/src/services/session_store.dart';
+import 'package:flutter_securechat/src/services/signaling_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('VoIP registration carries the device token and no hint key', () async {
+    final harness = await _Harness.start();
+    addTearDown(harness.close);
+
+    await harness.coordinator.initialize();
+
+    final request = harness.requests.single;
+    expect(request.path, '/api/v1/apns/voip/register');
+    expect(request.authorization, 'Bearer access');
+    // Ipucu anahtari burada gonderilmez: sunucu ipucunu kullanicinin FCM
+    // kaydindaki anahtarla muhurler, ayni cihaz icin iki ayri sir tutulmaz.
+    expect(request.body, {'userId': 'me', 'voipToken': 'voip-token-1'});
+  });
+
+  test('a new token replaces the registration', () async {
+    final harness = await _Harness.start();
+    addTearDown(harness.close);
+    await harness.coordinator.initialize();
+
+    harness.transport.emitToken('voip-token-2');
+    await pumpEventQueue();
+
+    expect(harness.requests.length, 2);
+    expect(harness.requests.last.body, {
+      'userId': 'me',
+      'voipToken': 'voip-token-2',
+    });
+  });
+
+  test('the same token is not re-registered inside the window', () async {
+    final harness = await _Harness.start();
+    addTearDown(harness.close);
+    await harness.coordinator.initialize();
+
+    harness.transport.emitToken('voip-token-1');
+    await pumpEventQueue();
+    expect(await harness.coordinator.refreshRegistration(), isTrue);
+
+    expect(harness.requests.length, 1);
+  });
+
+  test('an invalidated token unregisters so no dead row is pushed to', () async {
+    final harness = await _Harness.start();
+    addTearDown(harness.close);
+    await harness.coordinator.initialize();
+
+    // Native taraf bos dizgi ile "kayit gecersizlesti" diyor.
+    harness.transport.emitToken('');
+    await pumpEventQueue();
+
+    expect(harness.requests.last.path, '/api/v1/apns/voip/unregister');
+    expect(harness.requests.last.body, {'userId': 'me'});
+  });
+
+  test('a call wake connects the socket so the offer can be read', () async {
+    final harness = await _Harness.start();
+    addTearDown(harness.close);
+    harness.signaling.setConnected(false);
+    await harness.coordinator.initialize();
+
+    harness.transport.emitWake(
+      const VoipCallWake(callId: 'call-1', hint: 'sealed'),
+    );
+    await pumpEventQueue();
+
+    // Telefon CallKit ile zaten caliyor; Dart'in isi baglanmak, cunku
+    // sdp_offer sifreli kuyrukta duruyor.
+    expect(harness.signaling.currentStatus.isConnected, isTrue);
+    expect(harness.signaling.currentUserId, 'me');
+  });
+
+  test('a logged out session never registers a device token', () async {
+    final harness = await _Harness.start(session: SessionStore());
+    addTearDown(harness.close);
+
+    await harness.coordinator.initialize();
+    harness.transport.emitToken('voip-token-9');
+    await pumpEventQueue();
+
+    expect(harness.requests, isEmpty);
+  });
+}
+
+class _Harness {
+  _Harness({
+    required this.server,
+    required this.requests,
+    required this.transport,
+    required this.signaling,
+    required this.coordinator,
+  });
+
+  final HttpServer server;
+  final List<_Request> requests;
+  final _FakeVoipTransport transport;
+  final InMemorySignalingService signaling;
+  final VoipPushCoordinator coordinator;
+
+  static Future<_Harness> start({SessionStore? session}) async {
+    final requests = <_Request>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      final body = await utf8.decoder.bind(request).join();
+      requests.add(
+        _Request(
+          request.uri.path,
+          request.headers.value(HttpHeaders.authorizationHeader),
+          jsonDecode(body) as Map<String, dynamic>,
+        ),
+      );
+      request.response.statusCode = HttpStatus.ok;
+      await request.response.close();
+    });
+    final transport = _FakeVoipTransport('voip-token-1');
+    final signaling = InMemorySignalingService();
+    final coordinator = VoipPushCoordinator(
+      transport: transport,
+      api: PushTokenApi(
+        baseUrl: 'http://${server.address.host}:${server.port}',
+      ),
+      session: session ?? SessionStore(userId: 'me', accessToken: 'access'),
+      signaling: signaling,
+    );
+    return _Harness(
+      server: server,
+      requests: requests,
+      transport: transport,
+      signaling: signaling,
+      coordinator: coordinator,
+    );
+  }
+
+  Future<void> close() async {
+    await coordinator.close();
+    await transport.close();
+    await server.close(force: true);
+  }
+}
+
+class _Request {
+  const _Request(this.path, this.authorization, this.body);
+  final String path;
+  final String? authorization;
+  final Map<String, dynamic> body;
+}
+
+class _FakeVoipTransport implements VoipPushTransport {
+  _FakeVoipTransport(this._token);
+
+  String? _token;
+  final StreamController<String> _tokens = StreamController<String>.broadcast();
+  final StreamController<VoipCallWake> _wakes =
+      StreamController<VoipCallWake>.broadcast();
+
+  @override
+  Stream<String> get tokenUpdates => _tokens.stream;
+
+  @override
+  Stream<VoipCallWake> get callWakes => _wakes.stream;
+
+  @override
+  Future<String?> currentToken() async => _token;
+
+  void emitToken(String token) {
+    _token = token.isEmpty ? null : token;
+    _tokens.add(token);
+  }
+
+  void emitWake(VoipCallWake wake) => _wakes.add(wake);
+
+  Future<void> close() async {
+    await _tokens.close();
+    await _wakes.close();
+  }
+}

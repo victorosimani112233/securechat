@@ -3,6 +3,7 @@ import AVFoundation
 import Contacts
 import ContactsUI
 import CallKit
+import PushKit
 import UIKit
 import workmanager_apple
 import firebase_messaging
@@ -44,6 +45,15 @@ enum SecureChatContactsAccess {
   private var documentController: UIDocumentInteractionController?
   private let callIntegration = SecureChatCallKitIntegration()
   private let callTones = SecureChatCallTonePlayer()
+  /// PushKit kaydi guclu bir referansta tutulmali. Yerel degiskende
+  /// birakilirsa serbest kalir ve cihaz tokeni HIC gelmez — kayit sessizce
+  /// hic olusmaz.
+  private var voipRegistry: PKPushRegistry?
+  private var voipChannel: FlutterMethodChannel?
+  /// Token motor hazir olmadan gelebilir. Kanal kurulana kadar beklemesi
+  /// gerekir; yoksa ilk kurulumdan sonraki tek token olayi kaybolur ve
+  /// kullanici bir daha hic cagri push'u almaz.
+  private var pendingVoipToken: String?
 
   override func application(
     _ application: UIApplication,
@@ -79,6 +89,13 @@ enum SecureChatContactsAccess {
     // durumu yakalayip depoyu hic acmaz; buradaki cagri sorunun en bastan
     // olusmamasi icin.
     SQLCipherRuntime.ensureLinked()
+    // PushKit kaydi burada acilir: token olayini Flutter motorundan once
+    // alabilmek gerekiyor, cunku uygulama bir VoIP push ile ayaga da
+    // kalkabilir.
+    let registry = PKPushRegistry(queue: .main)
+    registry.delegate = self
+    registry.desiredPushTypes = [.voIP]
+    voipRegistry = registry
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -94,6 +111,27 @@ enum SecureChatContactsAccess {
     )
     callIntegration.onAction = { action, callId in
       channel.invokeMethod("nativeCallAction", arguments: ["action": action, "callId": callId])
+    }
+    // VoIP ayri bir kanalda durur. `com.securechat/native` kanalinin Dart
+    // tarafinda tek bir handler'i var (`native_call_integration.dart`) ve
+    // ikinci bir handler onu sessizce degistirirdi; CallKit eylemleri o anda
+    // calismaz hale gelir.
+    let voip = FlutterMethodChannel(
+      name: "com.securechat/voip",
+      binaryMessenger: registrar.messenger()
+    )
+    voipChannel = voip
+    voip.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "getVoipPushToken":
+        // Dart her acilista sunucu kaydini bu deger uzerinden tazeler.
+        result(self?.pendingVoipToken)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    if let token = pendingVoipToken {
+      voip.invokeMethod("onVoipPushToken", arguments: ["token": token])
     }
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
@@ -613,6 +651,73 @@ enum SecureChatContactsAccess {
   private func hidePrivacyOverlay() {
     privacyOverlay?.removeFromSuperview()
     privacyOverlay = nil
+  }
+}
+
+/// PushKit — kilitli ya da kapatilmis iPhone'u aramaya uyandiran tek yol.
+///
+/// `background` push bunu yapamiyor: Apple onlari oncelik 5'e zorluyor ve
+/// kullanici uygulamayi kaydirarak kapattiysa hic teslim etmiyor. Sunucu bu
+/// yuzden cagri uyandirmalarini Firebase'i atlayip dogrudan APNs'e
+/// `apns-push-type: voip` ile gonderiyor (`ApnsVoipPushSender`).
+extension AppDelegate: PKPushRegistryDelegate {
+  func pushRegistry(
+    _ registry: PKPushRegistry,
+    didUpdate pushCredentials: PKPushCredentials,
+    for type: PKPushType
+  ) {
+    guard type == .voIP else { return }
+    // APNs `/3/device/<token>` yolunda onaltilik bekliyor; base64 degil.
+    let token = pushCredentials.token.map { String(format: "%02x", $0) }.joined()
+    pendingVoipToken = token
+    voipChannel?.invokeMethod("onVoipPushToken", arguments: ["token": token])
+  }
+
+  func pushRegistry(
+    _ registry: PKPushRegistry,
+    didInvalidatePushTokenFor type: PKPushType
+  ) {
+    guard type == .voIP else { return }
+    // Bos dizgi "kaydi sil" demek. Olu bir token tutmak her aramada bosa bir
+    // APNs istegi ve Apple tarafinda kisitlama demek.
+    pendingVoipToken = nil
+    voipChannel?.invokeMethod("onVoipPushToken", arguments: ["token": ""])
+  }
+
+  func pushRegistry(
+    _ registry: PKPushRegistry,
+    didReceiveIncomingPushWith payload: PKPushPayload,
+    for type: PKPushType,
+    completion: @escaping () -> Void
+  ) {
+    guard type == .voIP else {
+      completion()
+      return
+    }
+    // Sira burada kritik ve pazarlige kapali: iOS her VoIP push'tan sonra
+    // SENKRON olarak bir gelen cagri bildirilmesini sart kosuyor. Agi, Dart'i
+    // ya da veritabanini beklemek uygulamanin oldurulmesine ve VoIP push
+    // hakkinin geri alinmasina yol acar. Bu yuzden once cagri bildirilir,
+    // kimin aradigi sonra ogrenilir.
+    //
+    // Govde kimlik tasimaz: sunucu yalniz muhurlenmis tur ipucunu (`k`)
+    // gonderiyor. Arayan adi bu yuzden jenerik baslar ve Dart baglanip
+    // ciphertext'i cozdukten sonra `CXCallUpdate` ile yerine konur.
+    let callId = (payload.dictionaryPayload["c"] as? String) ?? UUID().uuidString
+    let hint = payload.dictionaryPayload["k"] as? String ?? ""
+    callIntegration.reportIncoming(
+      callId: callId,
+      peerName: "Elçim aramasi",
+      hasVideo: false
+    ) { [weak self] _ in
+      // Cagri bildirimi reddedilse bile completion cagrilmak zorunda; aksi
+      // halde iOS push'u tamamlanmamis sayar.
+      self?.voipChannel?.invokeMethod("onVoipPush", arguments: [
+        "callId": callId,
+        "hint": hint,
+      ])
+      completion()
+    }
   }
 }
 

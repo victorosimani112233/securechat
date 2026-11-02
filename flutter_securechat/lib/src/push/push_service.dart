@@ -156,6 +156,24 @@ class PushTokenApi {
     required String accessToken,
   }) => _post('/api/v1/fcm/unregister', {'userId': userId}, accessToken);
 
+  /// iOS PushKit cihaz tokeni. FCM tokeninden ayri bir degerdir ve ayni cihaz
+  /// ikisine birden sahiptir: mesajlar FCM ile, aramalar VoIP push ile
+  /// uyandirir. Ipucu anahtari burada gonderilmez — sunucu ipucunu FCM
+  /// kaydindaki anahtarla muhurler.
+  Future<bool> registerVoip({
+    required String userId,
+    required String token,
+    required String accessToken,
+  }) => _post('/api/v1/apns/voip/register', {
+    'userId': userId,
+    'voipToken': token,
+  }, accessToken);
+
+  Future<bool> unregisterVoip({
+    required String userId,
+    required String accessToken,
+  }) => _post('/api/v1/apns/voip/unregister', {'userId': userId}, accessToken);
+
   Future<bool> _post(
     String path,
     Map<String, Object?> body,

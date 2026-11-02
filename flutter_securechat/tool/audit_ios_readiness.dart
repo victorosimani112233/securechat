@@ -6,11 +6,19 @@ const _dartBridgeSources = [
   'lib/src/media/call_tone_service.dart',
   'lib/src/diagnostics/crash_reporter.dart',
   'lib/src/storage/legacy_room_importer.dart',
+  // PushKit kanali. Listede olmazsa parity kontrolu bu metotlari hic
+  // gormez ve bir taraftaki eksik sessiz kalir: audit yine "30/30" der.
+  'lib/src/push/voip_push_service.dart',
 ];
 
 const _androidOnlyMethods = {
   'exportLegacyRoomDatabase',
   'archiveLegacyRoomDatabase',
+};
+
+/// PushKit yalniz iOS'ta var; Android cagri uyandirmasini FCM ile aliyor.
+const _iosOnlyMethods = {
+  'getVoipPushToken',
 };
 
 const _requiredInfoPlistKeys = {
@@ -101,7 +109,8 @@ IosReadinessResult auditIosReadiness(Directory root) {
   final iosExpected = dartMethods.difference(_androidOnlyMethods);
   final iosMissing = iosExpected.difference(swiftMethods);
   final iosUnexpected = swiftMethods.difference(iosExpected);
-  final androidMissing = dartMethods.difference(kotlinMethods);
+  final androidExpected = dartMethods.difference(_iosOnlyMethods);
+  final androidMissing = androidExpected.difference(kotlinMethods);
   if (iosMissing.isNotEmpty) failures.add('Swift channel eksigi: $iosMissing');
   if (iosUnexpected.isNotEmpty) {
     failures.add(
@@ -127,6 +136,41 @@ IosReadinessResult auditIosReadiness(Directory root) {
         'lib/src/media/native_call_integration.dart',
       ).contains("call.method != 'nativeCallAction'")) {
     failures.add('CallKit -> Dart nativeCallAction callback sozlesmesi eksik');
+  }
+  // Ters yondeki (native -> Dart) cagrilar parity kontrolune girmiyor:
+  // Dart'ta bir `invokeMethod` olarak gorunmuyorlar. Sozlesmeleri bu yuzden
+  // ayri ayri cakilir, yoksa bir taraf adi degistirdiginde token hic gelmez
+  // ya da cagri uyandirmasi sessizce dusurulur.
+  final voipDart = read('lib/src/push/voip_push_service.dart');
+  for (final callback in ['onVoipPushToken', 'onVoipPush']) {
+    if (!swift.contains('invokeMethod("$callback"') ||
+        !voipDart.contains("'$callback'")) {
+      failures.add('PushKit -> Dart $callback sozlesmesi eksik');
+    }
+  }
+  // PushKit kaydi guclu bir referansta tutulmali; yerel degiskende kalirsa
+  // serbest kalir ve cihaz tokeni hic gelmez.
+  if (!RegExp(r'voipRegistry\s*=\s*registry').hasMatch(swift) ||
+      !swift.contains('desiredPushTypes = [.voIP]')) {
+    failures.add('PKPushRegistry kaydi eksik ya da referansi tutulmuyor');
+  }
+  // iOS her VoIP push'tan sonra SENKRON olarak bir gelen cagri bildirilmesini
+  // sart kosuyor; bildirilmezse uygulama oldurulur ve VoIP push hakki geri
+  // alinir. `reportIncoming` bu yuzden completion'dan ONCE cagrilmali.
+  final voipPush = RegExp(
+    r'didReceiveIncomingPushWith[\s\S]*?\n  \}',
+  ).firstMatch(swift)?.group(0);
+  // `guard type == .voIP else { completion(); return }` erken cikisi da bir
+  // `completion()` tasir; aranan sey cagri bildirildikten SONRA gelen
+  // tamamlama.
+  final reportAt = voipPush?.indexOf('callIntegration.reportIncoming') ?? -1;
+  if (voipPush == null ||
+      reportAt < 0 ||
+      voipPush.indexOf('completion()', reportAt) < 0) {
+    failures.add(
+      'VoIP push gelen cagriyi bildirmeden tamamlaniyor: iOS uygulamayi '
+      'oldurur ve VoIP push hakkini geri alir',
+    );
   }
   if (RegExp(
         r'earliestBeginInSeconds:\s*NSNumber\(value:',
@@ -380,7 +424,7 @@ IosReadinessResult auditIosReadiness(Directory root) {
       '- iOS method eslesmesi: ${iosExpected.length - iosMissing.length}/${iosExpected.length}',
     )
     ..writeln(
-      '- Android method eslesmesi: ${dartMethods.length - androidMissing.length}/${dartMethods.length}',
+      '- Android method eslesmesi: ${androidExpected.length - androidMissing.length}/${androidExpected.length}',
     )
     ..writeln('- Kayitli iOS plugin sayisi: ${plugins.length}')
     ..writeln('- Minimum deployment target: iOS 15.0')
