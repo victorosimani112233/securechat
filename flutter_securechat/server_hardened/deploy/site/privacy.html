@@ -18,6 +18,10 @@
       <a href="delete-account.html">Hesap silme</a>
       <a href="child-safety.html">Çocuk güvenliği</a>
     </nav>
+    <div class="lang">
+      <a class="tr" href="privacy.html" aria-current="true">TR</a>
+      <a class="en" href="en/privacy.html">EN</a>
+    </div>
   </div>
 </header>
 
@@ -273,49 +277,7 @@ grubundan veri toplamaz.</p>
 <p>Bu politika değiştiğinde yukarıdaki "son güncelleme" tarihi yenilenir.
 Önemli değişikliklerde uygulama içinde bilgilendirme yapılır.</p>
 
-<h2 id="english">English summary</h2>
 
-<p>Elçim is an end-to-end encrypted messenger. <strong>The server cannot read
-or store your message content.</strong> Message history, media, contacts and
-encryption keys live only on your device, in an encrypted database whose key is
-held in the Android Keystore or iOS Keychain.</p>
-
-<p>The server keeps only what routing requires: a random account identifier, an
-irreversible cryptographic digest of your phone number, public key material for
-session setup, an encrypted push token (retained at most 30 days), and an
-encrypted index of your e-mail address for verification codes and account
-recovery. Your phone number is never transmitted in plaintext.</p>
-
-<p>The server never stores message content, message history, your contact list,
-group membership, account creation or last-seen timestamps, or any behavioural
-analytics. There is no analytics or advertising SDK in the app.</p>
-
-<p>Messages sent while you are offline wait briefly in server memory only —
-never written to disk — for 15 minutes, and encrypted file chunks for 5 minutes.
-They are deleted automatically when that window passes.</p>
-
-<p>Data is shared with four external services, each receiving the minimum
-needed: Google Firebase Cloud Messaging receives a device push token, a Firebase
-installation ID and a content-free wake-up signal with no sender, recipient,
-message or preview; on iPhone, Apple Push Notification service receives the
-device push token and the same content-free signal;
-Brevo receives your e-mail address to deliver verification codes; and our own
-TURN relay sees IP addresses when a direct call connection is not possible,
-while call audio and video remain encrypted end to end. Because Google, Apple
-and Brevo operate servers outside Türkiye, this limited data is transferred
-abroad; message, call and file content never is.</p>
-
-<p>Blocking is stored only on your device. A report sends the reported
-account identifiers, the reason you choose and an optional short note, never
-message content; the reporter is not stored in plain form and reviewers do
-not see who reported, and the report is deleted 30 days
-after it is closed and in any case within 180 days.</p>
-
-<p>You can delete your account from the app's settings, which removes your
-server-side records. For access, correction, objection or a copy of your data,
-write to <mark>[contact@domain]</mark>. The data controller is
-<mark>[legal entity]</mark>, and the server is hosted in Türkiye (Istanbul).
-Elçim is not directed at children under 13.</p>
     </main>
   </div>
 </div>

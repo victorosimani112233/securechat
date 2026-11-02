@@ -887,3 +887,62 @@ footer.site a { color: var(--ink-faint); }
   .dochero h1 { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 90ms both; }
   .dochero .meta { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 180ms both; }
 }
+
+/* =======================================================================
+   Dil secimi
+
+   Bayraklar SVG data URI; CSP `img-src 'self' data:` buna izin veriyor ve
+   on sayfaya ayri ayri gomulmek yerine tek kuraldan geliyor. Emoji bayrak
+   kullanilmadi: Windows'ta harf ciftine dusuyor.
+   ======================================================================= */
+
+.lang { display: flex; align-items: center; gap: 0.35rem; }
+
+.lang a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.6rem 0.3rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  color: var(--ink-faint);
+  text-decoration: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+.lang a::before {
+  content: "";
+  width: 1.3rem;
+  height: 0.87rem;
+  border-radius: 2px;
+  flex: none;
+  background: center / cover no-repeat;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .18) inset;
+}
+
+.lang a:hover { color: var(--ink); background: var(--surface); }
+
+.lang a[aria-current="true"] {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--rule);
+}
+
+.lang a.tr::before {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23E30A17'/%3E%3Ccircle cx='11.5' cy='10' r='5' fill='%23fff'/%3E%3Ccircle cx='13.2' cy='10' r='4' fill='%23E30A17'/%3E%3Cpath fill='%23fff' d='m19.4 7.1 .95 2.75 2.9 .03-2.33 1.72 .87 2.77-2.39-1.67-2.39 1.67 .87-2.77-2.33-1.72 2.9-.03z'/%3E%3C/svg%3E");
+}
+
+.lang a.en::before {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23012169'/%3E%3Cpath d='M0 0 30 20M30 0 0 20' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M0 0 30 20M30 0 0 20' stroke='%23C8102E' stroke-width='2'/%3E%3Cpath d='M15 0v20M0 10h30' stroke='%23fff' stroke-width='6'/%3E%3Cpath d='M15 0v20M0 10h30' stroke='%23C8102E' stroke-width='3.5'/%3E%3C/svg%3E");
+}
+
+/* Koyu bantlarin icindeki ust cubuk degil, ust cubuk her zaman acik zeminde
+   duruyor; yine de dil secimi hukuki sayfalarin yan menusunde de gorunur. */
+.topbar > .inner > .lang { margin-left: auto; }
+
+@media (max-width: 57.99rem) {
+  .topbar > .inner > .lang { margin-left: 0; order: 3; }
+}
