@@ -1,0 +1,290 @@
+package com.securechat.signaling
+
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.security.KeyFactory
+import java.security.interfaces.ECPrivateKey
+import java.security.spec.PKCS8EncodedKeySpec
+import java.time.Duration
+import java.util.Base64
+import java.util.Date
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("ApnsVoipPushSender")
+
+/**
+ * APNs VoIP push gondericisi.
+ *
+ * Neden FCM ile yapilamiyor: Firebase Admin'in `ApnsConfig`'i
+ * `apns-push-type: voip` uretemiyor; yalniz `alert` ve `background` turlerini
+ * biliyor. VoIP push'u Apple'dan baska kimse proxy'lemedigi icin sunucunun
+ * dogrudan APNs HTTP/2 baglantisi kurmasi ve istegi `.p8` anahtariyla
+ * imzalanmis ES256 JWT ile yetkilendirmesi gerekiyor.
+ *
+ * Neden gerekli: `background` push'u kapali bir iPhone'u aramaya
+ * uyandirmiyor. Apple bunlari oncelik 5'e zorluyor ve kullanici uygulamayi
+ * kaydirarak kapattiysa teslim etmiyor. Yani VoIP push olmadan "kapali
+ * telefonda arama calmaz" davranisi bir hata degil, Apple'in tasarimi.
+ *
+ * Gizlilik: govde kimlik tasimaz. FCM yolundaki ile ayni sozlesme —
+ * `PushHintCipher` ile muhurlenmis tur ipucu disinda hicbir alan yok. Cihaz
+ * token'i, JWT ve Apple'in dondurdugu gövde HICBIR zaman loglanmaz; yalniz
+ * HTTP durumu ve Apple'in kimlik tasimayan `reason` kodu loglanir.
+ */
+internal class ApnsVoipPushSender internal constructor(
+    private val config: Config,
+    private val transport: Transport,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+) {
+
+    internal class Config(
+        val keyId: String,
+        val teamId: String,
+        /** `<bundleId>.voip` — VoIP push'lar ayri bir topic'e gider. */
+        val topic: String,
+        val host: String,
+        val privateKey: ECPrivateKey,
+    )
+
+    internal class Request(
+        val url: String,
+        val headers: Map<String, String>,
+        val body: String,
+    )
+
+    internal class Response(val status: Int, val body: String)
+
+    internal fun interface Transport {
+        fun send(request: Request): Response
+    }
+
+    /** Cagiranin karar verebilmesi icin ayrilmis sonuclar. */
+    enum class Outcome {
+        DELIVERED,
+
+        /** Apple token'i reddetti; kayit silinmeli. */
+        TOKEN_INVALID,
+
+        /** Apple kisitladi; tekrar denemek icin beklenmeli. */
+        RATE_LIMITED,
+
+        FAILED,
+    }
+
+    @Volatile
+    private var cachedToken: String? = null
+
+    @Volatile
+    private var cachedTokenMintedAtMillis: Long = 0
+
+    /**
+     * Tek bir cihaza VoIP uyandirmasi gonderir.
+     *
+     * `hint` FCM yolundaki `k` alaninin aynisidir: `PushHintCipher` ile
+     * muhurlenmis tur bilgisi. Null ise push ipucusuz gider — istemci yine
+     * calar, yalniz turu Dart baglanana kadar bilemez.
+     */
+    fun send(deviceToken: String, hint: String?, ttlSeconds: Long): Outcome {
+        require(ttlSeconds in 1..3600) { "VoIP push TTL out of range" }
+        val first = attempt(deviceToken, hint, ttlSeconds, renewToken = false)
+        // `ExpiredProviderToken` yalniz saat kaymasi ya da 1 saatlik pencerenin
+        // sinirinda olusur. Tek bir yenileme ile tekrar denemek, aksi halde
+        // kaybedilecek bir cagri uyandirmasini kurtarir.
+        if (first == Outcome.FAILED && lastReasonWasExpiredToken) {
+            return attempt(deviceToken, hint, ttlSeconds, renewToken = true)
+        }
+        return first
+    }
+
+    @Volatile
+    private var lastReasonWasExpiredToken = false
+
+    private fun attempt(
+        deviceToken: String,
+        hint: String?,
+        ttlSeconds: Long,
+        renewToken: Boolean,
+    ): Outcome {
+        lastReasonWasExpiredToken = false
+        val expiration = (nowMillis() / 1000) + ttlSeconds
+        val request = Request(
+            url = "https://${config.host}/3/device/$deviceToken",
+            headers = mapOf(
+                "authorization" to "bearer ${providerToken(forceRenew = renewToken)}",
+                "apns-push-type" to "voip",
+                "apns-topic" to config.topic,
+                // VoIP push'lar oncelik 10 ile gider; `background`'in 5
+                // zorunlulugu burada gecerli degil.
+                "apns-priority" to "10",
+                // Kisa tutulur: geciken bir VoIP push'u bitmis bir cagri icin
+                // calar ve iOS'un "her VoIP push bir cagri bildirmek
+                // zorundadir" kuralini karsilamak zorunda kalan istemci
+                // hayalet cagri gostermek durumunda kalir.
+                "apns-expiration" to expiration.toString(),
+                "content-type" to "application/json",
+            ),
+            body = if (hint != null) """{"k":"$hint"}""" else "{}",
+        )
+        val response = try {
+            transport.send(request)
+        } catch (error: Exception) {
+            Metrics.apnsVoipPushes("transport_error").increment()
+            log.warn("[APNs] VoIP push basarisiz; error={}", error.javaClass.simpleName)
+            return Outcome.FAILED
+        }
+        return classify(response)
+    }
+
+    private fun classify(response: Response): Outcome {
+        if (response.status == 200) {
+            Metrics.apnsVoipPushes("delivered").increment()
+            return Outcome.DELIVERED
+        }
+        // Apple gerekceyi govdede `{"reason":"BadDeviceToken"}` olarak verir.
+        // Kod kimlik tasimaz, bu yuzden loglanabilir; govdenin tamami degil.
+        val reason = runCatching {
+            Json.parseToJsonElement(response.body)
+                .jsonObject["reason"]?.jsonPrimitive?.content
+        }.getOrNull()
+        lastReasonWasExpiredToken = reason == "ExpiredProviderToken"
+        val outcome = when {
+            response.status == 410 || reason == "BadDeviceToken" ||
+                reason == "Unregistered" -> Outcome.TOKEN_INVALID
+            response.status == 429 || reason == "TooManyRequests" -> Outcome.RATE_LIMITED
+            else -> Outcome.FAILED
+        }
+        Metrics.apnsVoipPushes(outcome.name.lowercase()).increment()
+        log.warn(
+            "[APNs] VoIP push reddedildi; status={}; reason={}",
+            response.status,
+            reason ?: "unknown",
+        )
+        return outcome
+    }
+
+    /**
+     * Saglayici token'i.
+     *
+     * Apple bir saatten eski JWT'yi reddediyor ve her istekte yeni imza uretmek
+     * gereksiz ECDSA maliyeti. 45 dakikada bir yenilenir; sinira yaklasan
+     * pencere boyunca saat kaymasina da pay kalir.
+     */
+    private fun providerToken(forceRenew: Boolean): String {
+        val existing = cachedToken
+        val age = nowMillis() - cachedTokenMintedAtMillis
+        if (!forceRenew && existing != null && age < TOKEN_REFRESH_MILLIS) return existing
+        synchronized(this) {
+            val current = cachedToken
+            val currentAge = nowMillis() - cachedTokenMintedAtMillis
+            if (!forceRenew && current != null && currentAge < TOKEN_REFRESH_MILLIS) return current
+            val minted = JWT.create()
+                .withKeyId(config.keyId)
+                .withIssuer(config.teamId)
+                .withIssuedAt(Date(nowMillis()))
+                .sign(Algorithm.ECDSA256(null, config.privateKey))
+            cachedToken = minted
+            cachedTokenMintedAtMillis = nowMillis()
+            return minted
+        }
+    }
+
+    companion object {
+        /** Apple sinirli 1 saat; 45 dakika saat kaymasina pay birakir. */
+        private const val TOKEN_REFRESH_MILLIS = 45L * 60L * 1000L
+
+        private const val PRODUCTION_HOST = "api.push.apple.com"
+
+        private val REQUIRED = listOf(
+            "APNS_VOIP_KEY_ID",
+            "APNS_VOIP_TEAM_ID",
+            "APNS_VOIP_TOPIC",
+        )
+
+        /**
+         * Yapilandirma yoksa `null` doner — ozellik kapali, sunucu normal
+         * calisir. Apple hesabi saglanmadan once dagitimi bloke etmemek icin
+         * boyle.
+         *
+         * YARIM yapilandirma ise hata: "VoIP acik saniliyor ama push hic
+         * gitmiyor" durumu, kapali olmaktan daha kotudur ve ancak kullanici
+         * sikayetiyle fark edilir.
+         */
+        fun fromEnvironment(
+            environment: Map<String, String> = System.getenv(),
+        ): ApnsVoipPushSender? {
+            val keyPem = SecretSource.optional("APNS_VOIP_KEY_P8", environment)
+                ?.takeIf { it.isNotBlank() }
+            val present = REQUIRED.filter { !environment[it].isNullOrBlank() }
+            if (keyPem == null && present.isEmpty()) {
+                log.info("[APNs] VoIP gondericisi yapilandirilmadi; kapali")
+                return null
+            }
+            require(keyPem != null && present.size == REQUIRED.size) {
+                "APNs VoIP push is half-configured; missing " +
+                    (REQUIRED - present.toSet()).plus(
+                        if (keyPem == null) listOf("APNS_VOIP_KEY_P8") else emptyList(),
+                    ).joinToString(", ")
+            }
+            val config = Config(
+                keyId = environment.getValue("APNS_VOIP_KEY_ID").trim(),
+                teamId = environment.getValue("APNS_VOIP_TEAM_ID").trim(),
+                topic = environment.getValue("APNS_VOIP_TOPIC").trim(),
+                host = environment["APNS_VOIP_HOST"]?.trim()?.takeIf { it.isNotBlank() }
+                    ?: PRODUCTION_HOST,
+                privateKey = parsePrivateKey(keyPem),
+            )
+            require(config.topic.endsWith(".voip")) {
+                "APNS_VOIP_TOPIC must end with .voip"
+            }
+            log.info("[APNs] VoIP gondericisi hazir; host={}", config.host)
+            return ApnsVoipPushSender(config, httpTransport())
+        }
+
+        /**
+         * `.p8` dosyasi PKCS#8 PEM'dir. Armor satirlari atilir, govde base64
+         * cozulur ve EC anahtari olarak yuklenir.
+         */
+        internal fun parsePrivateKey(pem: String): ECPrivateKey {
+            val body = pem.lineSequence()
+                .filterNot { it.startsWith("-----") }
+                .joinToString("") { it.trim() }
+            require(body.isNotEmpty()) { "APNS_VOIP_KEY_P8 is empty" }
+            val decoded = try {
+                Base64.getDecoder().decode(body)
+            } catch (_: IllegalArgumentException) {
+                error("APNS_VOIP_KEY_P8 is not valid base64 PKCS#8 PEM")
+            }
+            val key = KeyFactory.getInstance("EC")
+                .generatePrivate(PKCS8EncodedKeySpec(decoded))
+            return key as? ECPrivateKey
+                ?: error("APNS_VOIP_KEY_P8 must contain an EC private key")
+        }
+
+        private fun httpTransport(): Transport {
+            // APNs yalniz HTTP/2 kabul eder. JDK istemcisi bunu destekliyor,
+            // yani yeni bir bagimlilik eklemeye gerek yok.
+            val client = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_2)
+                .connectTimeout(Duration.ofSeconds(10))
+                .build()
+            return Transport { request ->
+                val builder = HttpRequest.newBuilder(URI.create(request.url))
+                    .timeout(Duration.ofSeconds(10))
+                    .POST(HttpRequest.BodyPublishers.ofString(request.body))
+                request.headers.forEach(builder::header)
+                val response = client.send(
+                    builder.build(),
+                    HttpResponse.BodyHandlers.ofString(),
+                )
+                Response(response.statusCode(), response.body())
+            }
+        }
+    }
+}

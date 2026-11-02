@@ -119,6 +119,18 @@ object Metrics {
         pushDiagnostics.getValue(stage).increment()
     }
 
+    /**
+     * APNs VoIP push sonuclari.
+     *
+     * FCM'in `PushDiagnosticStage` enum'una eklenmedi: o enum'un boyutu
+     * testlerde assert ediliyor ve FCM teshis sozlesmesi ayri kalmali.
+     */
+    fun apnsVoipPushes(outcome: String): Counter =
+        Counter.builder("securechat_apns_voip_pushes_total")
+            .tag("outcome", outcome)
+            .description("APNs VoIP wake-up push sonuclari")
+            .register(registry)
+
     val authRegistrations: Counter = Counter.builder("securechat_auth_registrations_total")
         .description("Yeni kullanici kayit sayisi")
         .register(registry)
