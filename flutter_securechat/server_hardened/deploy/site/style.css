@@ -716,3 +716,174 @@ footer.site a { color: var(--ink-faint); }
     }
   }
 }
+
+/* =======================================================================
+   Hukuki sayfalar — ana sayfayla ayni dil
+
+   Once duz bir belge kolonuydu: ust cubuk disinda markayla bagi yoktu.
+   Simdi ayni ritmi tasiyor: koyu baslik bandi, yanda sabit sayfa
+   gezinmesi, sonunda ayni kapanis. Metin kolonu yine dar, cunku orada
+   olcut okunabilirlik.
+   ======================================================================= */
+
+.dochero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(160deg, #16203A 0%, #0A0E18 60%, #070A12 100%);
+  color: #EAF1FA;
+}
+
+.dochero::before {
+  content: "";
+  position: absolute;
+  inset: -40% -20% auto -20%;
+  height: 180%;
+  background: radial-gradient(40rem 24rem at 15% 25%, rgba(30, 82, 217, .38), transparent 70%);
+  pointer-events: none;
+}
+
+.dochero > .inner { position: relative; padding-block: clamp(2.75rem, 6vw, 4.5rem); }
+
+.dochero .eyebrow {
+  margin: 0 0 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--glow-a);
+}
+
+.dochero h1 {
+  margin: 0;
+  color: #F4F8FD;
+  font-size: clamp(2rem, 4.6vw, 3.1rem);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  max-width: 18ch;
+}
+
+.dochero .meta { margin: 0.9rem 0 0; color: #93A2B6; font-size: 0.92rem; }
+.dochero .meta mark { background: rgba(255, 255, 255, .1); color: #D7E2F0; border-bottom-color: rgba(255, 255, 255, .25); }
+
+/* --- Iki kolon: yanda sabit gezinme ------------------------------------ */
+
+.doclayout > .inner {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: clamp(2rem, 4vw, 3.5rem);
+  padding-block: clamp(2.5rem, 5vw, 4rem) clamp(3.5rem, 7vw, 5.5rem);
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .doclayout > .inner { grid-template-columns: 15rem minmax(0, 1fr); }
+  .docnav { position: sticky; top: 5.5rem; }
+}
+
+.docnav { min-width: 0; }
+
+.docnav > p {
+  margin: 0 0 0.8rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.docnav nav { display: grid; gap: 0.15rem; }
+
+.docnav a {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border-left: 2px solid transparent;
+  color: var(--ink-soft);
+  text-decoration: none;
+  font-size: 0.95rem;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+.docnav a:hover { background: var(--surface); color: var(--ink); }
+
+.docnav a[aria-current="page"] {
+  background: var(--surface);
+  border-left-color: var(--accent-strong);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* --- Belge govdesi ------------------------------------------------------ */
+
+.docbody { min-width: 0; max-width: 46rem; }
+
+/* Ust cizgi yerine kisa bir vurgu: bolumler birbirinden ayrilir ama sayfa
+   cizgi cizgi gorunmez. */
+.docbody h2 {
+  border-top: 0;
+  padding-top: 0;
+  margin: 2.8rem 0 0.8rem;
+  font-size: clamp(1.25rem, 2.2vw, 1.55rem);
+  letter-spacing: -0.02em;
+  position: relative;
+  padding-left: 0.95rem;
+}
+
+.docbody h2::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.32em;
+  bottom: 0.3em;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--glow-a), var(--glow-b));
+}
+
+.docbody > h2:first-child { margin-top: 0; }
+.docbody h3 { margin: 1.8rem 0 0.4rem; font-size: 1.04rem; }
+.docbody p, .docbody li { font-size: 1rem; }
+
+.docbody .callout {
+  border-left-width: 3px;
+  border-radius: 10px;
+  padding: 1.15rem 1.25rem;
+}
+
+.docbody .fill { border-radius: 10px; padding: 1.15rem 1.25rem; }
+
+.docbody table { font-size: 0.95rem; }
+.docbody th { background: var(--surface); }
+.docbody th, .docbody td { padding: 0.7rem 0.8rem; }
+.docbody tbody tr:hover td { background: var(--surface); }
+
+/* --- Sayfa sonu kapanisi ------------------------------------------------ */
+
+.docfoot { background: var(--surface); border-top: 1px solid var(--rule); }
+
+.docfoot > .inner {
+  padding-block: clamp(2.5rem, 5vw, 3.5rem);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+}
+
+.docfoot h2 {
+  border-top: 0;
+  padding-top: 0;
+  margin: 0;
+  font-size: clamp(1.25rem, 2.4vw, 1.7rem);
+  letter-spacing: -0.02em;
+}
+
+.docfoot p { margin: 0.4rem 0 0; max-width: 46ch; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .dochero::before { animation: breathe 11s ease-in-out infinite; }
+
+  .dochero .eyebrow { animation: rise 650ms cubic-bezier(.2, .7, .3, 1) both; }
+  .dochero h1 { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 90ms both; }
+  .dochero .meta { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 180ms both; }
+}
