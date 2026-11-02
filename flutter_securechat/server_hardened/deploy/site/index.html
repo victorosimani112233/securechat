@@ -2,223 +2,235 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Elçim — Uçtan uca şifreli mesajlaşma</title>
 <meta name="description" content="Elçim, mesaj içeriğini sunucuda tutmayan uçtan uca şifreli bir mesajlaşma uygulamasıdır. Sunucunun ne gördüğü bu sayfada satır satır yazılıdır.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="lp">
-<div class="wrap">
 
-<header class="site">
-  <a class="brand" href="index.html">Elçim</a>
-  <nav class="site">
-    <a href="index.html" aria-current="page">Ana sayfa</a>
-    <a href="privacy.html">Gizlilik Politikası</a>
-    <a href="terms.html">Kullanım Şartları</a>
-    <a href="delete-account.html">Hesap Silme</a>
-    <a href="child-safety.html">Çocuk Güvenliği</a>
-  </nav>
+<header class="topbar">
+  <div class="inner">
+    <a class="brand" href="index.html">Elçim</a>
+    <nav>
+      <a href="index.html" aria-current="page">Ana sayfa</a>
+      <a href="privacy.html">Gizlilik</a>
+      <a href="terms.html">Şartlar</a>
+      <a href="delete-account.html">Hesap silme</a>
+      <a href="child-safety.html">Çocuk güvenliği</a>
+    </nav>
+  </div>
 </header>
 
-<div class="hero">
-  <img class="mark" src="logo.png" width="320" height="320" alt="Elçim uygulama simgesi">
-
-  <h1>Mesajınızın içeriği sunucuya hiç gitmez.</h1>
-
-  <p class="lede">Elçim; mesajları, sesli ve görüntülü aramaları, dosyaları
-  cihazınızda şifreler. Sunucu yalnızca şifreli bir paketi doğru telefona
-  iletir. Aşağıdaki panelin sağ tarafı, o paketin sunucuda gerçekten nasıl
-  göründüğüdür.</p>
-</div>
-
-<div class="split">
-  <div class="pane pane--device">
-    <h3>Telefonunuz</h3>
-    <div class="bubble">
-      Yarın dokuzda kapıda olurum.
-      <span class="stamp">21.04 · iletildi</span>
+<section class="band hero-band">
+  <div class="inner hero-grid">
+    <div class="hero-copy">
+      <img class="mark" src="logo.png" width="320" height="320" alt="Elçim uygulama simgesi">
+      <h1>Mesajınızın içeriği sunucuya hiç gitmez.</h1>
+      <p class="lede">Elçim; mesajları, sesli ve görüntülü aramaları ve
+      dosyaları cihazınızda şifreler. Sunucu yalnızca kapalı bir paketi doğru
+      telefona iletir. Yandaki panel, o paketin sunucuda gerçekten nasıl
+      göründüğüdür.</p>
+      <ul class="hero-meta">
+        <li>Uçtan uca şifreli</li>
+        <li>Reklam ve izleme yok</li>
+        <li>Türkiye, 13 yaş ve üzeri</li>
+      </ul>
     </div>
-    <p class="note">Düz metin yalnızca burada yazılır ve yalnızca alıcının
-    telefonunda açılır.</p>
-  </div>
 
-  <div class="pane pane--server">
-    <h3>Sunucu</h3>
-    <div class="wire">
-      <div>
-        <b>alıcı</b><code>wT1n_0HsQy…</code>
-        <span>rehberden türetilmiş indeks, 43 karakter</span>
+    <div class="split">
+      <div class="pane pane--device">
+        <h3>Telefonunuz</h3>
+        <div class="bubble">
+          Yarın dokuzda kapıda olurum.
+          <span class="stamp">21.04 · iletildi</span>
+        </div>
+        <p class="note">Düz metin yalnızca burada yazılır ve yalnızca alıcının
+        telefonunda açılır.</p>
       </div>
-      <div>
-        <b>içerik</b><code>v5:a91f3c…</code>
-        <span>AEAD zarfı — açacak anahtar sunucuda yok</span>
-      </div>
-      <div>
-        <b>süre</b><code>900 sn</code>
-        <span>yalnızca bellekte; diske yazılmaz</span>
+
+      <div class="pane pane--server">
+        <h3>Sunucu</h3>
+        <div class="wire">
+          <div>
+            <b>alıcı</b><code>wT1n_0HsQy…</code>
+            <span>rehberden türetilmiş indeks, 43 karakter</span>
+          </div>
+          <div>
+            <b>içerik</b><code>v5:a91f3c…</code>
+            <span>AEAD zarfı — açacak anahtar sunucuda yok</span>
+          </div>
+          <div>
+            <b>süre</b><code>900 sn</code>
+            <span>yalnızca bellekte; diske yazılmaz</span>
+          </div>
+        </div>
+        <p class="note">Teslim edildiği anda silinir. Gönderen, konu, karakter
+        sayısı ya da mesajın bir sohbete ait olup olmadığı burada yoktur.</p>
       </div>
     </div>
-    <p class="note">Teslim edildiği anda silinir. Gönderen, konu, karakter
-    sayısı ya da mesajın bir sohbete ait olup olmadığı burada yoktur.</p>
   </div>
-</div>
+</section>
 
-<p class="caption">Soldaki içeriği sunucu hiçbir aşamada göremez; sağdaki
-satırlar şifreleme açılmadan okunamaz.</p>
+<section class="band band--alt">
+  <div class="inner">
+    <p class="eyebrow">Kalıcı kayıtlar</p>
+    <h2>Sunucuda ne duruyor</h2>
+    <p class="prose">Listenin tamamı budur. Her satırın hangi biçimde ve ne
+    kadar süreyle tutulduğu <a href="privacy.html">Gizlilik Politikası</a>'nda
+    ayrıntısıyla yazılıdır.</p>
 
-<p class="eyebrow">Kalıcı kayıtlar</p>
-<h2>Sunucuda ne duruyor</h2>
+    <div class="scroll">
+    <table>
+      <thead>
+        <tr><th>Kayıt</th><th>Biçim</th><th>Süre</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Hesap</td>
+          <td>Rastgele kimlik, türetilmiş rehber indeksi, açık anahtarlar</td>
+          <td>Hesabı silene kadar</td>
+        </tr>
+        <tr>
+          <td>Bildirim kaydı</td>
+          <td>Türetilmiş indeks ve şifreli cihaz jetonu; zaman yalnızca gün hassasiyetinde</td>
+          <td>En çok 30 gün</td>
+        </tr>
+        <tr>
+          <td>Oturum anahtar paketi</td>
+          <td>Yalnızca açık anahtarlar</td>
+          <td>Kullanılana kadar</td>
+        </tr>
+        <tr>
+          <td>Şifreli ek</td>
+          <td>Cihazda mühürlenmiş dosya; sunucu içeriğini çözemez</td>
+          <td>7 gün</td>
+        </tr>
+        <tr>
+          <td>Teslim edilmeyen mesaj</td>
+          <td>Şifreli zarf, yalnızca bellekte</td>
+          <td>En çok 15 dakika</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
 
-<p>Listenin tamamı budur. Her satırın hangi biçimde ve ne kadar süreyle
-tutulduğu <a href="privacy.html">Gizlilik Politikası</a>'nda ayrıntısıyla
-yazılıdır.</p>
+<section class="band">
+  <div class="inner">
+    <p class="eyebrow">Kasıtlı eksikler</p>
+    <h2>Sunucuda olmayanlar</h2>
+    <p class="prose">Aşağıdakiler kapatılabilir ayarlar değil; veritabanında
+    karşılık gelen alanlar bulunmuyor.</p>
 
-<div class="scroll">
-<table>
-  <thead>
-    <tr><th>Kayıt</th><th>Biçim</th><th>Süre</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>Hesap</td>
-      <td>Rastgele kimlik, türetilmiş rehber indeksi, açık anahtarlar</td>
-      <td>Hesabı silene kadar</td>
-    </tr>
-    <tr>
-      <td>Bildirim kaydı</td>
-      <td>Türetilmiş indeks ve şifreli cihaz jetonu; zaman yalnızca gün
-      hassasiyetinde</td>
-      <td>En çok 30 gün</td>
-    </tr>
-    <tr>
-      <td>Oturum anahtar paketi</td>
-      <td>Yalnızca açık anahtarlar</td>
-      <td>Kullanılana kadar</td>
-    </tr>
-    <tr>
-      <td>Şifreli ek</td>
-      <td>Cihazda mühürlenmiş dosya; sunucu içeriğini çözemez</td>
-      <td>7 gün</td>
-    </tr>
-    <tr>
-      <td>Teslim edilmeyen mesaj</td>
-      <td>Şifreli zarf, yalnızca bellekte</td>
-      <td>En çok 15 dakika</td>
-    </tr>
-  </tbody>
-</table>
-</div>
+    <ul class="absent">
+      <li><strong>Mesaj içeriği ve mesaj geçmişi.</strong> Hiçbir biçimde tutulmaz.</li>
+      <li><strong>Telefon numaranız.</strong> Sunucuya düz metin olarak hiç gönderilmez; eşleştirme cihazda türetilen indekslerle yapılır.</li>
+      <li><strong>Kayıt zamanı ve son görülme.</strong> Bu kolonlar şemadan kaldırıldı.</li>
+      <li><strong>Grup üyelikleri.</strong> Kimin hangi grupta olduğunu sunucu bilmez; üyelik tablosu kaldırıldı.</li>
+      <li><strong>Rehberiniz.</strong> Kişi listeniz sunucuya yüklenmez.</li>
+      <li><strong>Engellediğiniz kişiler.</strong> Engelleme yalnızca cihazınızda uygulanır.</li>
+    </ul>
+  </div>
+</section>
 
-<p class="eyebrow">Kasıtlı eksikler</p>
-<h2>Sunucuda olmayanlar</h2>
+<section class="band band--alt">
+  <div class="inner">
+    <p class="eyebrow">Şifreleme</p>
+    <h2>Nasıl çalışıyor</h2>
 
-<p>Aşağıdakiler kapatılabilir ayarlar değil; veritabanında karşılık gelen
-alanlar bulunmuyor.</p>
+    <ul class="cards">
+      <li>
+        <h3>Her mesaja ayrı anahtar</h3>
+        <p>Olm ve Megolm protokolleri kullanılır. Bir anahtarın ele geçmesi önceki mesajları açmaya yetmez.</p>
+      </li>
+      <li>
+        <h3>Anahtarlar cihazdan çıkmaz</h3>
+        <p>Özel anahtarlar telefonun güvenli deposunda üretilir ve orada kalır. Sunucu yalnızca açık anahtarları görür.</p>
+      </li>
+      <li>
+        <h3>Doğrudan arama</h3>
+        <p>Aramalar mümkün olduğunda iki telefon arasında doğrudan kurulur. Mümkün olmadığında şifreli olarak aktarılır; ses ve görüntü aktarımda da açılmaz.</p>
+      </li>
+      <li>
+        <h3>Grup aramaları</h3>
+        <p>Sekiz kişiye kadar, her katılımcı diğerlerine doğrudan bağlanarak. Ortada medyayı çözen bir sunucu yoktur.</p>
+      </li>
+      <li>
+        <h3>Dosyalar cihazda mühürlenir</h3>
+        <p>Fotoğraf, video ve dosyalar gönderen cihazda şifrelenir. Sunucuda yalnızca şifreli hali durur.</p>
+      </li>
+      <li>
+        <h3>Bildirimler içerik taşımaz</h3>
+        <p>Gelen bildirim yalnızca &#8220;uyan&#8221; sinyalidir. Mesajı telefonunuz şifreli kuyruktan kendisi çeker.</p>
+      </li>
+    </ul>
+  </div>
+</section>
 
-<ul class="absent">
-  <li><strong>Mesaj içeriği ve mesaj geçmişi.</strong> Hiçbir biçimde
-  tutulmaz.</li>
-  <li><strong>Telefon numaranız.</strong> Sunucuya düz metin olarak hiç
-  gönderilmez; eşleştirme cihazda türetilen indekslerle yapılır.</li>
-  <li><strong>Kayıt zamanı ve son görülme.</strong> Bu kolonlar şemadan
-  kaldırıldı.</li>
-  <li><strong>Grup üyelikleri.</strong> Kimin hangi grupta olduğunu sunucu
-  bilmez; üyelik tablosu kaldırıldı.</li>
-  <li><strong>Rehberiniz.</strong> Kişi listeniz sunucuya yüklenmez.</li>
-  <li><strong>Engellediğiniz kişiler.</strong> Engelleme yalnızca
-  cihazınızda uygulanır.</li>
-</ul>
+<section class="band">
+  <div class="inner">
+    <p class="eyebrow">Telefonunuzda</p>
+    <h2>Cihaz tarafı</h2>
 
-<p class="eyebrow">Şifreleme</p>
-<h2>Nasıl çalışıyor</h2>
+    <ul class="cards">
+      <li>
+        <h3>Şifreli yerel veritabanı</h3>
+        <p>Mesaj geçmişiniz ve medyanız cihazda SQLCipher ile şifrelenmiş olarak saklanır.</p>
+      </li>
+      <li>
+        <h3>Ekran koruması</h3>
+        <p>Uygulama içeriği ekran görüntüsüne ve uygulama değiştirme ekranına düşmez.</p>
+      </li>
+      <li>
+        <h3>Kilitli sohbetler</h3>
+        <p>Seçtiğiniz sohbetler parmak izi veya yüz tanımayla açılır.</p>
+      </li>
+      <li>
+        <h3>Arama kaydı dışarı çıkmaz</h3>
+        <p>iPhone'da aramalar sistemin Son Aramalar listesine yazılmaz, dolayısıyla iCloud'a da senkronlanmaz.</p>
+      </li>
+    </ul>
+  </div>
+</section>
 
-<ul class="cards">
-  <li>
-    <h3>Her mesaja ayrı anahtar</h3>
-    <p>Olm ve Megolm protokolleri kullanılır. Bir anahtarın ele geçmesi
-    önceki mesajları açmaya yetmez.</p>
-  </li>
-  <li>
-    <h3>Anahtarlar cihazdan çıkmaz</h3>
-    <p>Özel anahtarlar telefonun güvenli deposunda üretilir ve orada kalır.
-    Sunucu yalnızca açık anahtarları görür.</p>
-  </li>
-  <li>
-    <h3>Doğrudan arama</h3>
-    <p>Aramalar mümkün olduğunda iki telefon arasında doğrudan kurulur.
-    Mümkün olmadığında şifreli olarak aktarılır; ses ve görüntü aktarımda da
-    açılmaz.</p>
-  </li>
-  <li>
-    <h3>Grup aramaları</h3>
-    <p>Sekiz kişiye kadar, her katılımcı diğerlerine doğrudan bağlanarak.
-    Ortada medyayı çözen bir sunucu yoktur.</p>
-  </li>
-  <li>
-    <h3>Dosyalar cihazda mühürlenir</h3>
-    <p>Fotoğraf, video ve dosyalar gönderen cihazda şifrelenir. Sunucuda
-    yalnızca şifreli hali durur.</p>
-  </li>
-  <li>
-    <h3>Bildirimler içerik taşımaz</h3>
-    <p>Gelen bildirim yalnızca &#8220;uyan&#8221; sinyalidir. Mesajı
-    telefonunuz şifreli kuyruktan kendisi çeker.</p>
-  </li>
-</ul>
+<section class="band band--alt">
+  <div class="inner">
+    <p class="eyebrow">Bağlantı</p>
+    <h2>Sunucuya giden yol</h2>
+    <p class="prose">Uygulama sunucuya yalnızca beklediği sertifikayla bağlanır.
+    Araya giren bir sertifika, geçerli bir makam tarafından imzalanmış olsa bile
+    reddedilir. Yedek anahtar ayrı tutulur, böylece anahtar değişiminde
+    kurulumlar bağlantısız kalmaz.</p>
+  </div>
+</section>
 
-<p class="eyebrow">Telefonunuzda</p>
-<h2>Cihaz tarafı</h2>
+<section class="band">
+  <div class="inner">
+    <p class="eyebrow">Durum</p>
+    <h2>Nerede bulunur</h2>
+    <p class="prose">Elçim Türkiye'de, 13 yaş ve üzeri için yayınlanır. App Store
+    sürümü yayına hazırlanıyor. Uygulamada reklam, analitik veya izleme SDK'sı
+    bulunmaz; ücretli bir paket ya da uygulama içi satın alma yoktur.</p>
+    <p class="prose">Soru, hata bildirimi ve gizlilik talepleri için:
+    <mark>[iletisim@alan-adi]</mark></p>
+    <p class="prose">Hesabınızı uygulama içinden tek adımda silebilirsiniz;
+    adımlar <a href="delete-account.html">hesap silme sayfasında</a> yazılıdır.</p>
+  </div>
+</section>
 
-<ul class="cards">
-  <li>
-    <h3>Şifreli yerel veritabanı</h3>
-    <p>Mesaj geçmişiniz ve medyanız cihazda SQLCipher ile şifrelenmiş olarak
-    saklanır.</p>
-  </li>
-  <li>
-    <h3>Ekran koruması</h3>
-    <p>Uygulama içeriği ekran görüntüsüne ve uygulama değiştirme ekranına
-    düşmez.</p>
-  </li>
-  <li>
-    <h3>Kilitli sohbetler</h3>
-    <p>Seçtiğiniz sohbetler parmak izi veya yüz tanımayla açılır.</p>
-  </li>
-  <li>
-    <h3>Arama kaydı dışarı çıkmaz</h3>
-    <p>iPhone'da aramalar sistemin Son Aramalar listesine yazılmaz, dolayısıyla
-    iCloud'a da senkronlanmaz.</p>
-  </li>
-</ul>
-
-<p class="eyebrow">Bağlantı</p>
-<h2>Sunucuya giden yol</h2>
-
-<p>Uygulama sunucuya yalnızca beklediği sertifikayla bağlanır. Araya giren
-bir sertifika, geçerli bir makam tarafından imzalanmış olsa bile
-reddedilir. Yedek anahtar ayrı tutulur, böylece anahtar değişiminde
-kurulumlar bağlantısız kalmaz.</p>
-
-<p class="eyebrow">Durum</p>
-<h2>Nerede bulunur</h2>
-
-<p>Elçim Türkiye'de, 13 yaş ve üzeri için yayınlanır. App Store sürümü
-yayına hazırlanıyor. Uygulamada reklam, analitik veya izleme SDK'sı
-bulunmaz; ücretli bir paket ya da uygulama içi satın alma yoktur.</p>
-
-<h2>İletişim</h2>
-
-<p>Soru, hata bildirimi ve gizlilik talepleri için:
-<mark>[iletisim@alan-adi]</mark></p>
-
-<p>Hesabınızı uygulama içinden tek adımda silebilirsiniz; adımlar
-<a href="delete-account.html">hesap silme sayfasında</a> yazılıdır.</p>
-
-<footer class="site">
-  <p>Elçim · <a href="privacy.html">Gizlilik</a> · <a href="terms.html">Şartlar</a> · <a href="delete-account.html">Hesap silme</a> · <a href="child-safety.html">Çocuk güvenliği</a></p>
+<footer class="band sitefoot">
+  <div class="inner">
+    <p>Elçim</p>
+    <nav>
+      <a href="privacy.html">Gizlilik Politikası</a>
+      <a href="terms.html">Kullanım Şartları</a>
+      <a href="delete-account.html">Hesap silme</a>
+      <a href="child-safety.html">Çocuk güvenliği</a>
+    </nav>
+  </div>
 </footer>
 
-</div>
 </body>
 </html>

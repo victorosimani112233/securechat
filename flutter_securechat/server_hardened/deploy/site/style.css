@@ -22,6 +22,7 @@
   --ink-soft: #9BA3AE;
   --ink-faint: #717A86;
   --rule: #232A33;
+  --bar: rgba(13, 16, 20, .82);
 
   --accent: #5EA3FF;
   --accent-strong: #3E7BFA;
@@ -56,6 +57,8 @@
     --ink-soft: #5D6570;
     --ink-faint: #8A929C;
     --rule: #DEDAD0;
+  --bar: rgba(244, 242, 236, .85);
+    --bar: rgba(244, 242, 236, .85);
 
     --accent: #1E52D9;
     --accent-strong: #1E52D9;
@@ -253,77 +256,184 @@ footer.site a { color: var(--ink-faint); }
 /* =======================================================================
    Tanitim sayfasi (index.html, <body class="lp">)
 
-   Duzen: tek kolon belge akisi; tek bir panel cihaz ile sunucuyu yan yana
-   koyar. Sayfanin tezi "sunucu ne gorur" oldugu icin bunu anlatmak yerine
-   GOSTERIYOR — insan tarafi metin yazi tipiyle, sunucu tarafi monospace ve
-   ciphertext ile.
+   Duzen: tam genislikte BANTLAR. Her bant ekranin tamamini kaplar, icindeki
+   `.inner` icerigi 76rem'de toplar ve yan boslugu tasir. Hukuki sayfalar
+   `.wrap` ile dar kalir — orada olcut okunabilirlik, burada ekranin
+   kendisi.
 
-   Yazi tipi secimi kisitli: CSP harici font yuklenmesine izin vermiyor, bu
-   yuzden hiyerarsi olcek, agirlik ve harf araligiyla kuruluyor.
+   Tez "sunucu ne gorur" oldugu icin hero iki kolon: solda insanin okudugu
+   cumle, sagda sunucunun gordugu satirlar. Genis ekranda ikisi yan yana
+   durdugunda karsitlik tek bakista okunuyor.
+
+   Yazi tipi sistem yigini: CSP harici font yuklemeye izin vermiyor.
+   Hiyerarsi olcek, agirlik ve harf araligiyla kuruluyor.
    ======================================================================= */
 
-.lp .hero {
-  position: relative;
-  padding-block: 1rem 0.5rem;
+.lp { background: var(--paper); }
+
+.band { width: 100%; }
+
+.inner {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
 }
 
-/* Ikonun kendi parlamasinin sayfadaki karsiligi. Tek yerde kullanilir. */
-.lp .hero::before {
+.band > .inner { padding-block: clamp(3.25rem, 6.5vw, 6rem); }
+
+/* Ikinci zemin: bant sirasi okumayi bolumlere ayirir. */
+.band--alt { background: var(--surface); border-block: 1px solid var(--rule); }
+
+/* --- Ust cubuk ---------------------------------------------------------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bar);
+  border-bottom: 1px solid var(--rule);
+  backdrop-filter: saturate(140%) blur(14px);
+}
+
+.topbar > .inner {
+  padding-block: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  flex-wrap: wrap;
+}
+
+.topbar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.35rem;
+  font-size: 0.92rem;
+}
+
+.topbar nav a { color: var(--ink-faint); text-decoration: none; position: relative; padding-bottom: 2px; }
+.topbar nav a:hover { color: var(--ink); }
+
+.topbar nav a::after {
   content: "";
   position: absolute;
-  top: -5rem;
   left: 50%;
-  width: min(40rem, 120%);
-  height: 22rem;
-  transform: translateX(-50%);
-  background: radial-gradient(ellipse at center, var(--halo), transparent 70%);
-  pointer-events: none;
-  z-index: -1;
+  right: 50%;
+  bottom: 0;
+  height: 1px;
+  background: var(--accent);
+  transition: left 220ms ease, right 220ms ease;
 }
 
-.lp .hero img.mark {
-  width: 4.6rem;
-  height: 4.6rem;
+.topbar nav a:hover::after,
+.topbar nav a[aria-current="page"]::after { left: 0; right: 0; }
+
+/* --- Hero --------------------------------------------------------------- */
+
+.hero-band {
+  position: relative;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+/* Hale ayri katmanda: bandin kendisine opacity vermek hero metnini de
+   soldururdu. */
+.hero-band::before {
+  content: "";
+  position: absolute;
+  inset: -20% -10% auto -10%;
+  height: 130%;
+  background: radial-gradient(55rem 30rem at 22% 12%, var(--halo), transparent 70%);
+  pointer-events: none;
+}
+
+.hero-band > .inner { position: relative; }
+
+.hero-band > .inner { padding-block: clamp(3rem, 7vw, 7rem) clamp(3rem, 6vw, 5.5rem); }
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: clamp(2.25rem, 4vw, 3.5rem);
+  align-items: center;
+}
+
+@media (min-width: 62rem) {
+  .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+}
+
+.hero-copy { min-width: 0; }
+
+.hero-copy img.mark {
+  width: clamp(3.5rem, 6vw, 4.5rem);
+  height: clamp(3.5rem, 6vw, 4.5rem);
   border-radius: 22%;
   display: block;
-  margin-bottom: 1.4rem;
+  margin-bottom: 1.5rem;
 }
 
 .lp h1 {
-  font-size: clamp(2rem, 6.4vw, 3rem);
-  letter-spacing: -0.03em;
-  line-height: 1.08;
-  margin-bottom: 1rem;
-  max-width: 19ch;
+  font-size: clamp(2.1rem, 5.2vw, 3.6rem);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  margin: 0 0 1.1rem;
+  max-width: 15ch;
 }
 
 .lp .lede {
-  font-size: 1.08rem;
+  font-size: clamp(1.02rem, 1.35vw, 1.18rem);
   line-height: 1.6;
-  max-width: 54ch;
-  margin-bottom: 2.2rem;
+  max-width: 46ch;
+  margin: 0 0 1.6rem;
 }
+
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+  color: var(--ink-faint);
+}
+
+.hero-meta li { margin: 0; display: flex; align-items: center; gap: 0.45rem; }
+
+.hero-meta li::before {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
+  flex: none;
+}
+
+/* --- Bolum basliklari --------------------------------------------------- */
 
 .lp h2 {
   border-top: 0;
   padding-top: 0;
-  margin: 3.4rem 0 0.8rem;
-  font-size: clamp(1.3rem, 3.6vw, 1.6rem);
-  letter-spacing: -0.02em;
+  margin: 0 0 0.9rem;
+  font-size: clamp(1.45rem, 2.6vw, 2.1rem);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
 }
 
 .lp .eyebrow {
   font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
-  margin: 3.4rem 0 0;
+  margin: 0 0 0.6rem;
 }
 
-.lp .eyebrow + h2 { margin-top: 0.35rem; }
+.lp .prose { max-width: 58ch; margin: 0 0 2rem; }
+.lp .band > .inner > p:last-child { margin-bottom: 0; }
 
-/* --- Cihaz / sunucu paneli -------------------------------------------- */
+/* --- Cihaz / sunucu paneli --------------------------------------------- */
 
 .split {
   display: grid;
@@ -331,18 +441,19 @@ footer.site a { color: var(--ink-faint); }
   gap: 1px;
   background: var(--rule);
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: 14px;
   overflow: hidden;
-  margin: 0 0 0.9rem;
+  box-shadow: 0 30px 60px -45px rgba(0, 0, 0, .75);
+  min-width: 0;
 }
 
-@media (min-width: 46rem) {
+@media (min-width: 34rem) and (max-width: 61.99rem) {
   .split { grid-template-columns: 1fr 1fr; }
 }
 
 .pane {
   min-width: 0;
-  padding: 1.25rem 1.3rem 1.4rem;
+  padding: 1.35rem 1.4rem 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
@@ -362,23 +473,22 @@ footer.site a { color: var(--ink-faint); }
 
 .pane--server h3 { color: var(--vault-faint); }
 
-/* Giden balon uygulamadaki gradyanin aynisi. */
 .bubble {
   background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
   color: var(--bubble-ink);
-  border-radius: 14px 14px 14px 4px;
-  padding: 0.75rem 0.9rem 0.55rem;
-  max-width: 22rem;
-  font-size: 0.97rem;
+  border-radius: 16px 16px 16px 4px;
+  padding: 0.8rem 0.95rem 0.6rem;
+  max-width: 24rem;
+  font-size: 1rem;
   line-height: 1.5;
-  box-shadow: 0 6px 20px -10px var(--glow-b);
+  box-shadow: 0 10px 26px -14px var(--glow-b);
 }
 
 .bubble .stamp {
   display: block;
   margin-top: 0.35rem;
   font-size: 0.72rem;
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, .8);
   font-variant-numeric: tabular-nums;
 }
 
@@ -386,223 +496,175 @@ footer.site a { color: var(--ink-faint); }
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
                "Liberation Mono", monospace;
-  font-size: 0.79rem;
+  font-size: 0.8rem;
   line-height: 1.7;
   overflow-x: auto;
 }
 
 .wire div {
   display: grid;
-  grid-template-columns: 4.4rem minmax(0, 1fr);
-  gap: 0.15rem 0.7rem;
-  padding: 0.35rem 0;
+  grid-template-columns: 4.6rem minmax(0, 1fr);
+  gap: 0.15rem 0.75rem;
+  padding: 0.4rem 0;
   border-top: 1px solid var(--vault-rule);
 }
 
 .wire div:first-child { border-top: 0; }
 .wire b { font-weight: 400; color: var(--vault-faint); }
-.wire code {
-  background: none;
-  border: 0;
-  padding: 0;
-  font-size: 1em;
-  color: var(--cipher);
-  word-break: break-all;
-}
+.wire code { background: none; border: 0; padding: 0; font-size: 1em; color: var(--cipher); word-break: break-all; }
 .wire span { grid-column: 2; color: var(--vault-faint); font-size: 0.92em; }
 
 .pane .note { margin: 0; font-size: 0.86rem; color: var(--ink-faint); }
 .pane--server .note { color: var(--vault-faint); }
 
-.caption { font-size: 0.86rem; color: var(--ink-faint); margin: 0 0 2.4rem; }
+.caption { font-size: 0.86rem; color: var(--ink-faint); margin: 1rem 0 0; }
 
-/* --- Kartlar ----------------------------------------------------------- */
+/* --- Kartlar ------------------------------------------------------------ */
 
 .cards {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(16.5rem, 1fr));
   gap: 1rem;
-  margin: 0 0 1.2rem;
+  margin: 0;
   padding: 0;
   list-style: none;
-}
-
-@media (min-width: 40rem) {
-  .cards { grid-template-columns: 1fr 1fr; }
 }
 
 .cards li {
   min-width: 0;
   margin: 0;
-  padding: 1rem 1.1rem 1.1rem;
-  background: var(--surface);
+  padding: 1.15rem 1.25rem 1.25rem;
+  background: var(--paper);
   border: 1px solid var(--rule);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
-.cards h3 { margin: 0 0 0.35rem; font-size: 0.98rem; color: var(--ink); }
-.cards p { margin: 0; font-size: 0.93rem; }
+.band--alt .cards li { background: var(--paper); }
+.cards h3 { margin: 0 0 0.4rem; font-size: 1rem; color: var(--ink); }
+.cards p { margin: 0; font-size: 0.94rem; }
 
-/* --- Bulunmayanlar ----------------------------------------------------- */
+/* --- Bulunmayanlar ------------------------------------------------------ */
 
 .absent {
   list-style: none;
   padding: 0;
-  margin: 0 0 1.4rem;
+  margin: 0;
   display: grid;
-  gap: 0.55rem;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 0.85rem 2rem;
 }
 
-.absent li { margin: 0; padding-left: 1.7rem; position: relative; font-size: 0.95rem; }
+.absent li { margin: 0; padding-left: 1.8rem; position: relative; font-size: 0.96rem; }
 
 .absent li::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 0.6em;
-  width: 0.95rem;
+  top: 0.62em;
+  width: 1rem;
   height: 2px;
   border-radius: 2px;
   background: linear-gradient(90deg, var(--glow-a), var(--glow-b));
+  transition: width 260ms cubic-bezier(.2, .7, .3, 1);
 }
 
-.lp footer.site { margin-top: 3.8rem; }
+.absent li:hover::before { width: 1.45rem; }
+
+/* --- Alt bant ----------------------------------------------------------- */
+
+.sitefoot { background: var(--surface); border-top: 1px solid var(--rule); }
+
+.sitefoot > .inner {
+  padding-block: 2.5rem 3rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem 2rem;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.88rem;
+  color: var(--ink-faint);
+}
+
+.sitefoot nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.3rem; }
+.sitefoot a { color: var(--ink-faint); text-decoration: none; }
+.sitefoot a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 /* =======================================================================
-   Hareket
+   Hareket — hepsi CSS. CSP `default-src 'none'` oldugu icin sayfada
+   JavaScript calismaz; gerekmiyor da.
 
-   Hepsi CSS. Sunucudaki CSP `default-src 'none'` oldugu icin sayfada
-   JavaScript CALISMAZ; zaten gerekmiyor.
-
-   Iki kural:
-   1. Sayfa hareketsiz halde TAM. Animasyonlar yalnizca
-      `prefers-reduced-motion: no-preference` altinda tanimli, bu yuzden
-      hicbir icerik "opacity: 0" bekleyerek asili kalmaz. Destegi olmayan
-      ya da hareketi kapatmis bir tarayicida sayfa eksiksiz gorunur.
-   2. Vurgu tek yerde: acilis koreografisi. Gerisi dokunusa cevap veren
-      kucuk gecisler.
+   Sayfa hareketsiz halde TAM: animasyonlar yalnizca
+   `prefers-reduced-motion: no-preference` altinda tanimli, hicbir icerik
+   opacity 0'da asili kalmiyor.
    ======================================================================= */
 
-.cards li,
-nav.site a,
-.brand,
-a {
+.cards li, .topbar .brand, a {
   transition: color 160ms ease, border-color 200ms ease,
               transform 240ms cubic-bezier(.2, .7, .3, 1),
-              box-shadow 240ms ease, background-color 200ms ease;
+              box-shadow 240ms ease;
 }
 
 .cards li:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px);
   border-color: var(--accent-strong);
-  box-shadow: 0 10px 30px -18px var(--glow-b);
+  box-shadow: 0 14px 34px -22px var(--glow-b);
 }
-
-.brand:hover { transform: translateY(-1px); }
-
-nav.site a {
-  position: relative;
-  padding-bottom: 2px;
-}
-
-/* Alt cizgi sagdan degil ortadan acilir; altini cizmek yerine buyur. */
-nav.site a::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  right: 50%;
-  bottom: 0;
-  height: 1px;
-  background: var(--accent);
-  transition: left 220ms ease, right 220ms ease;
-}
-
-nav.site a:hover::after { left: 0; right: 0; }
-nav.site a[aria-current="page"] { text-decoration: none; }
-nav.site a[aria-current="page"]::after { left: 0; right: 0; }
-
-.absent li::before { transition: width 260ms cubic-bezier(.2, .7, .3, 1); }
-.absent li:hover::before { width: 1.35rem; }
 
 @media (prefers-reduced-motion: no-preference) {
 
-  /* --- Acilis koreografisi -------------------------------------------- */
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  @keyframes seal-in { from { opacity: 0; transform: scale(.94); filter: blur(7px); } to { opacity: 1; transform: none; filter: none; } }
 
-  @keyframes rise {
-    from { opacity: 0; transform: translateY(14px); }
-    to   { opacity: 1; transform: none; }
-  }
-
-  @keyframes seal-in {
-    from { opacity: 0; transform: scale(.94); filter: blur(6px); }
-    to   { opacity: 1; transform: none; filter: none; }
-  }
-
-  /* Ikonun parlamasi yavasca nefes alir. Tek dongusel hareket bu. */
+  /* Hero zeminindeki hale yavasca nefes alir: sayfadaki tek dongu. */
   @keyframes breathe {
-    0%, 100% { opacity: .75; transform: translateX(-50%) scale(1); }
-    50%      { opacity: 1;   transform: translateX(-50%) scale(1.08); }
+    0%, 100% { opacity: .78; transform: scale(1); }
+    50%      { opacity: 1;   transform: scale(1.06); }
   }
 
-  .lp .hero::before { animation: breathe 9s ease-in-out infinite; }
+  .hero-band::before { animation: breathe 9s ease-in-out infinite; }
 
-  .lp .hero img.mark { animation: seal-in 800ms cubic-bezier(.2, .7, .3, 1) both; }
-  .lp .hero h1       { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 120ms both; }
-  .lp .hero .lede    { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 220ms both; }
-  .lp .split         { animation: rise 800ms cubic-bezier(.2, .7, .3, 1) 320ms both; }
+  .hero-copy img.mark { animation: seal-in 800ms cubic-bezier(.2, .7, .3, 1) both; }
+  .hero-copy h1       { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 110ms both; }
+  .hero-copy .lede    { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 210ms both; }
+  .hero-copy .hero-meta { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 300ms both; }
+  .hero-grid .split   { animation: rise 850ms cubic-bezier(.2, .7, .3, 1) 260ms both; }
 
-  /* Sunucu satirlari sirayla yaziliyormus gibi acilir: paket geldikce
-     dolan bir kayit. Genislik animasyonu metni kirpar, bu yuzden maske
-     kullanilir. */
-  @keyframes wire-in {
-    from { opacity: 0; clip-path: inset(0 100% 0 0); }
-    to   { opacity: 1; clip-path: inset(0 0 0 0); }
-  }
+  /* Sunucu satirlari sirayla yazilir: paket satir satir geliyor. */
+  @keyframes wire-in { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
 
-  .wire div {
-    animation: wire-in 520ms cubic-bezier(.2, .7, .3, 1) both;
-  }
+  .wire div { animation: wire-in 520ms cubic-bezier(.2, .7, .3, 1) both; }
+  .wire div:nth-child(1) { animation-delay: 640ms; }
+  .wire div:nth-child(2) { animation-delay: 840ms; }
+  .wire div:nth-child(3) { animation-delay: 1040ms; }
 
-  .wire div:nth-child(1) { animation-delay: 620ms; }
-  .wire div:nth-child(2) { animation-delay: 820ms; }
-  .wire div:nth-child(3) { animation-delay: 1020ms; }
-
-  /* Imlec yalnizca son satir yazilirken yanip soner, sonra durur. */
-  @keyframes caret {
-    0%, 45%  { opacity: 1; }
-    50%, 95% { opacity: 0; }
-    100%     { opacity: 0; }
-  }
+  @keyframes caret { 0%, 45% { opacity: 1; } 50%, 100% { opacity: 0; } }
 
   .wire div:last-child code::after {
     content: "\2588";
-    margin-left: 0.15em;
+    margin-left: .15em;
     color: var(--cipher);
-    animation: caret 900ms steps(1, end) 1220ms 3 both;
+    animation: caret 900ms steps(1, end) 1240ms 3 both;
   }
 
-  /* Balon gelen satirlarla ayni anda bir kez parlar. */
   @keyframes bubble-glow {
-    0%, 100% { box-shadow: 0 6px 20px -10px var(--glow-b); }
-    50%      { box-shadow: 0 8px 34px -8px var(--glow-a); }
+    0%, 100% { box-shadow: 0 10px 26px -14px var(--glow-b); }
+    50% { box-shadow: 0 14px 40px -10px var(--glow-a); }
   }
 
-  .bubble { animation: bubble-glow 2.4s ease-in-out 700ms 1; }
+  .bubble { animation: bubble-glow 2.4s ease-in-out 720ms 1; }
 
-  /* --- Kaydirmaya bagli acilma ---------------------------------------- */
-
-  /* `view()` destegi olmayan tarayicida bu blok hic uygulanmaz ve bolumler
-     bastan gorunur durumda kalir. Icerigin gorunurlugu animasyona bagli
-     degildir. */
+  /* Destegi olmayan tarayicida bu blok hic uygulanmaz; bolumler bastan
+     gorunur kalir. */
   @supports (animation-timeline: view()) {
-    .lp .eyebrow,
-    .lp h2,
-    .lp .cards li,
-    .lp .absent li,
+    .band:not(.hero-band) > .inner > .eyebrow,
+    .band:not(.hero-band) > .inner > h2,
+    .band:not(.hero-band) > .inner > .prose,
+    .cards li,
+    .absent li,
     .lp .scroll {
       animation: rise linear both;
       animation-timeline: view();
-      animation-range: entry 0% entry 42%;
+      animation-range: entry 0% entry 40%;
     }
   }
 }
