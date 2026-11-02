@@ -1,6 +1,6 @@
 import 'dart:io';
 
-const _dartBridgeSources = [
+const dartBridgeSources = [
   'lib/src/platform/native_bridge.dart',
   'lib/src/media/native_call_integration.dart',
   'lib/src/media/call_tone_service.dart',
@@ -96,7 +96,7 @@ IosReadinessResult auditIosReadiness(Directory root) {
   }
 
   final dartMethods = <String>{};
-  for (final path in _dartBridgeSources) {
+  for (final path in dartBridgeSources) {
     final source = read(path);
     dartMethods.addAll(dartChannelMethods(source));
   }

@@ -231,14 +231,12 @@ void main() {
 }
 
 const _auditInputs = [
-  'lib/src/platform/native_bridge.dart',
-  'lib/src/media/native_call_integration.dart',
-  'lib/src/media/call_tone_service.dart',
-  'lib/src/diagnostics/crash_reporter.dart',
-  'lib/src/storage/legacy_room_importer.dart',
+  // Kopru dosyalari denetimin kendi listesinden gelir. Elle kopyalanan bir
+  // liste, yeni bir kopru dosyasi eklendiginde fikstürü sessizce eksik
+  // birakiyor ve testler gercek sozlesmeyi degil eksik bir agaci olcuyordu.
+  ...dartBridgeSources,
   'lib/src/background/background_scheduler.dart',
   'lib/src/storage/encrypted_record_store.dart',
-  'lib/src/push/push_service.dart',
   'ios/Runner/AppDelegate.swift',
   'ios/Runner/Info.plist',
   'ios/Runner/Runner.entitlements',
