@@ -96,17 +96,21 @@ fun main() {
     }
 
     val fcmTokenStore = FcmTokenStore()
-    val fcmPushSender = FcmPushSender(fcmTokenStore)
-    log.info(
-        "[FCM] Push contract ready; contract={}; diagnostics={}; operational={}",
-        FcmPushSender.PUSH_CONTRACT,
-        FcmPushSender.DIAGNOSTIC_REVISION,
-        fcmPushSender.isOperational,
-    )
     // APNs VoIP token'lari ayri tabloda durur; store, gonderici
     // yapilandirilmis olmasa da kurulur ki kayit, hesap silme ve retention
     // yollari tek bir koda bagli olsun.
     val apnsVoipTokenStore = ApnsVoipTokenStore()
+    // `.p8` anahtari yoksa null doner ve iOS aramalari yalniz uygulama
+    // baglantiliyken calar. Yarim yapilandirma burada hata verir.
+    val apnsVoipPushSender = ApnsVoipPushSender.fromEnvironment()
+    val fcmPushSender = FcmPushSender(fcmTokenStore, apnsVoipTokenStore, apnsVoipPushSender)
+    log.info(
+        "[FCM] Push contract ready; contract={}; diagnostics={}; operational={}; voip={}",
+        FcmPushSender.PUSH_CONTRACT,
+        FcmPushSender.DIAGNOSTIC_REVISION,
+        fcmPushSender.isOperational,
+        fcmPushSender.isVoipOperational,
+    )
     val connectionManager = ConnectionManager(fcmPushSender)
     val userRegistry = UserRegistry()
     PrivacyRetentionWorker.start(fcmTokenStore, apnsVoipTokenStore) {

@@ -41,6 +41,18 @@ class FcmPushSender private constructor(
      */
     serviceAccountPath: String?,
     private val messageSender: ((Message) -> Unit)? = null,
+    /**
+     * Alicinin PushKit cihaz tokeni; yoksa null.
+     *
+     * Arama sinyalleri iOS'ta FCM ile calmıyor: Firebase Admin
+     * `apns-push-type: voip` uretemiyor ve `background` push kapatilmis bir
+     * uygulamaya teslim edilmiyor. Bu yuzden cagri uyandirmasi, kaydi varsa,
+     * Apple'a dogrudan gider; mesaj uyandirmasi FCM'de kalir.
+     */
+    private val voipTokenLookup: (String) -> String? = { null },
+    /** Apple token'i reddettiginde (`TOKEN_INVALID`) kaydi dusurur. */
+    private val voipTokenRemover: (String) -> Unit = {},
+    private val voipSender: ApnsVoipPushSender? = null,
 ) {
     constructor(
         tokenStore: FcmTokenStore,
@@ -49,6 +61,29 @@ class FcmPushSender private constructor(
         { userId -> tokenStore.getRegistration(userId) },
         { userId -> tokenStore.removeToken(userId) },
         serviceAccountPath,
+    )
+
+    /**
+     * Uretim kurulumu: FCM tasimasi + (yapilandirilmissa) APNs VoIP tasimasi.
+     *
+     * VoIP gondericisi null olabilir — `.p8` anahtari yoksa sunucu yine
+     * calisir, iOS aramalari yalniz uygulama on planda ya da baglantiliyken
+     * calar. Yarim yapilandirma `ApnsVoipPushSender.fromEnvironment` icinde
+     * zaten reddediliyor.
+     */
+    internal constructor(
+        tokenStore: FcmTokenStore,
+        apnsVoipTokenStore: ApnsVoipTokenStore?,
+        apnsVoipPushSender: ApnsVoipPushSender?,
+        serviceAccountPath: String? = System.getenv("FIREBASE_SERVICE_ACCOUNT_PATH"),
+    ) : this(
+        { userId -> tokenStore.getRegistration(userId) },
+        { userId -> tokenStore.removeToken(userId) },
+        serviceAccountPath,
+        null,
+        { userId -> apnsVoipTokenStore?.getToken(userId) },
+        { userId -> apnsVoipTokenStore?.removeToken(userId) },
+        apnsVoipPushSender,
     )
 
 
@@ -96,6 +131,9 @@ class FcmPushSender private constructor(
 
     /** Push gercekten kullanilabilir durumda mi. */
     val isOperational: Boolean get() = initialized
+
+    /** iOS cagri uyandirmasi icin dogrudan APNs yolu kurulu mu. */
+    val isVoipOperational: Boolean get() = voipSender != null
 
     init {
         try {
@@ -182,6 +220,30 @@ class FcmPushSender private constructor(
         }
         if (messageType in transientTypes || messageType in SELF_QUEUED_CALL_TYPES) return false
 
+        // Kapi tek bir cagri icinde en fazla bir kez harcanir. VoIP denemesi
+        // basarisiz olup FCM'e dusuldugunde ayni butceyi ikinci kez istemek,
+        // yedek yolu her zaman rate limit'e takilmis gosterirdi.
+        var gateChecked = false
+        var gateAllowed = false
+        fun gate(): Boolean {
+            if (!gateChecked) {
+                gateAllowed = allowPush(recipientId, messageType)
+                gateChecked = true
+            }
+            return gateAllowed
+        }
+
+        if (voipSender != null && messageType in CALL_SIGNAL_TYPES) {
+            when (sendVoipCallWake(recipientId, messageType, ::gate)) {
+                VoipWake.DELIVERED -> return true
+                // Kayit yok ya da Apple teslim etmedi: FCM yolu denenir.
+                // Android alicisi icin tek yol o; iOS'ta ise en azindan
+                // uygulama on plandaysa kuyrugu bosaltir.
+                VoipWake.UNAVAILABLE -> Unit
+                VoipWake.SUPPRESSED -> return false
+            }
+        }
+
         val registration = try {
             registrationLookup(recipientId)
         } catch (error: Exception) {
@@ -199,7 +261,7 @@ class FcmPushSender private constructor(
         // Boylece delivery_receipt/message_reaction gibi normal mesajlar
         // SDP Offer'in incoming_call push'unu bloklayamaz
         // A missing registration must not consume the next registered device's wake.
-        if (!allowPush(recipientId, messageType)) {
+        if (!gate()) {
             Metrics.recordPushDiagnostic(PushDiagnosticStage.RATE_LIMITED)
             log.debug("[FCM] Wake skipped; reason=rate_limited")
             return false
@@ -317,6 +379,66 @@ class FcmPushSender private constructor(
         }
     }
 
+    private enum class VoipWake {
+        DELIVERED,
+
+        /** Kayit yok ya da Apple teslim etmedi; FCM yolu denenebilir. */
+        UNAVAILABLE,
+
+        /** Rate limit: bu uyandirma hic gonderilmemeli. */
+        SUPPRESSED,
+    }
+
+    /**
+     * Cagri uyandirmasini dogrudan APNs'e gonderir.
+     *
+     * Govde FCM yolundaki ile ayni sozlesmeyi tasir: yalniz `PushHintCipher`
+     * ile muhurlenmis tur ipucu. Ipucu anahtari kullanicinin FCM kaydindan
+     * okunur — ayni cihaz icin iki ayri sir tutulmaz. Anahtar yoksa push
+     * ipucusuz gider; telefon yine calar, istemci turu kuyrugu bosaltinca
+     * ogrenir.
+     */
+    private suspend fun sendVoipCallWake(
+        recipientId: String,
+        messageType: String,
+        gate: () -> Boolean,
+    ): VoipWake {
+        val sender = voipSender ?: return VoipWake.UNAVAILABLE
+        val deviceToken = try {
+            voipTokenLookup(recipientId)
+        } catch (error: Exception) {
+            log.warn("[APNs] VoIP kayit okunamadi: {}", error.javaClass.simpleName)
+            null
+        } ?: return VoipWake.UNAVAILABLE
+        if (!gate()) return VoipWake.SUPPRESSED
+
+        val hint = try {
+            registrationLookup(recipientId)?.pushHintKey
+                ?.let { pushHintCipher.seal(it, pushHintKind(messageType)) }
+        } catch (error: Exception) {
+            log.warn("[APNs] Ipucu anahtari okunamadi: {}", error.javaClass.simpleName)
+            null
+        }
+
+        val outcome = withContext(Dispatchers.IO) {
+            sender.send(deviceToken, hint, CALL_PUSH_TTL_MILLIS / 1000L)
+        }
+        Metrics.apnsVoipPushes(outcome.name).increment()
+        log.info("[APNs] VoIP cagri uyandirmasi; outcome={}; hint={}", outcome.name, hint != null)
+        return when (outcome) {
+            ApnsVoipPushSender.Outcome.DELIVERED -> VoipWake.DELIVERED
+            ApnsVoipPushSender.Outcome.TOKEN_INVALID -> {
+                // Olu bir satiri tutmak her aramada bosa bir APNs istegi
+                // demektir; Apple ayrica surekli reddedilen istekleri
+                // kisitlar.
+                runCatching { voipTokenRemover(recipientId) }
+                    .onFailure { log.warn("[APNs] Gecersiz VoIP kaydi silinemedi: {}", it.javaClass.simpleName) }
+                VoipWake.UNAVAILABLE
+            }
+            else -> VoipWake.UNAVAILABLE
+        }
+    }
+
     /**
      * Mesaj tipini JSON string'inden parse eder.
      * classDiscriminator = "type" kullanildigi icin "type" alanini okur.
@@ -366,6 +488,26 @@ class FcmPushSender private constructor(
          */
         internal fun forGateTest(serviceAccountPath: String? = null) =
             FcmPushSender({ null }, {}, serviceAccountPath)
+
+        /**
+         * Yalniz test: her iki tasima da sahte, veritabani yok. Hangi yolun
+         * secildigi ancak ikisi birden gozlenebildiginde dogrulanabilir.
+         */
+        internal fun forCallWakeTest(
+            registrationLookup: (String) -> FcmTokenStore.DeviceRegistration?,
+            voipTokenLookup: (String) -> String?,
+            voipTokenRemover: (String) -> Unit,
+            voipSender: ApnsVoipPushSender?,
+            messageSender: (Message) -> Unit,
+        ) = FcmPushSender(
+            registrationLookup,
+            {},
+            null,
+            messageSender,
+            voipTokenLookup,
+            voipTokenRemover,
+            voipSender,
+        )
 
         /** Captures the real SDK message in tests without credentials or network access. */
         internal fun forDeliveryTest(
