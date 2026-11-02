@@ -31,6 +31,8 @@ Otorite sunucudur. Her route icin **kodda calisan guard** ayristirilir ve tablod
 | `POST /api/v1/account/registration-lock/status` | `recoveryPrincipal` | COVERED | `flutter_securechat/lib/src/auth/auth_api.dart` | Kayit kilidinin acik olup olmadigi. |
 | `POST /api/v1/admin/accounts/{userId}/remove` | `adminToken` | SERVER_ONLY | `flutter_securechat/server_hardened/docs/ABUSE_REPORTS.md` | Moderasyonla hesap kaldirma; kullanici silme yoluyla ayni temizlik. |
 | `POST /api/v1/admin/reports/{reportId}/close` | `adminToken` | SERVER_ONLY | `flutter_securechat/server_hardened/docs/ABUSE_REPORTS.md` | Moderasyon karari kaydi. |
+| `POST /api/v1/apns/voip/register` | `auth` | SERVER_ONLY | `flutter_securechat/server_hardened/signaling-server/src/main/kotlin/com/securechat/signaling/HttpRoutes.kt` | PushKit cihaz tokeni kaydi. Henuz SERVER_ONLY: sunucu yolu hazir ama istemci tarafindaki iOS kaydi ayri bir adimda eklenecek. Istemci cagirmaya basladiginda COVERED olur. Push ipucu anahtari burada ISTENMEZ; ipucu kullanicinin FCM kaydindaki anahtarla muhurlenir, iki kayitta iki ayri sir tutulmaz. |
+| `POST /api/v1/apns/voip/unregister` | `auth` | SERVER_ONLY | `flutter_securechat/server_hardened/signaling-server/src/main/kotlin/com/securechat/signaling/HttpRoutes.kt` | PushKit tokeni silme. Cikista ve Apple token'i reddettiginde de sunucu kendiliginden siler; bu route istemcinin acik iptali. |
 | `POST /api/v1/attachments` | `auth` | COVERED | `flutter_securechat/lib/src/media/attachment_transport.dart` | Istemcide muhurlenmis ek yuklemesi; sunucu rastgele kimlik ve tek seferlik silme jetonu doner, jetonun yalniz ozetini tutar. |
 | `POST /api/v1/auth/device/challenge` | `public` | COVERED | `flutter_securechat/lib/src/auth/auth_api.dart` | R3-3: refresh zinciri kaybolan cihaz, cihaz anahtariyla imzalayacagi tek kullanimlik bir meydan okuma alir. Token istemez; meydan okuma tek basina hicbir yetki vermez. |
 | `POST /api/v1/auth/device/verify` | `public` | COVERED | `flutter_securechat/lib/src/auth/auth_api.dart` | Meydan okumanin cihaz anahtariyla imzasini dogrular ve yeni oturum verir. Kayitli cihaz anahtari olmadan gecilemez. |
@@ -70,7 +72,7 @@ Otorite sunucudur. Her route icin **kodda calisan guard** ayristirilir ve tablod
 
 ## Sonuc
 
-- Route: 41/41 eslenmis
+- Route: 43/43 eslenmis
 - Eslenmemis: yok
 - Guard uyusmazligi: yok
 

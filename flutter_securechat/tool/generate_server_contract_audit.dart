@@ -334,6 +334,30 @@ const _routeContracts = <String, RouteContract>{
     evidence: 'flutter_securechat/lib/src/push/push_service.dart',
     note: 'Tasima tokeni silme.',
   ),
+  // --- APNs VoIP (PushKit) ---
+  //
+  // Ayri bir token turu: FCM token'i mesaj uyandirmasi, VoIP token'i cagri
+  // uyandirmasi icindir ve ayni cihaz ikisine birden sahiptir. Bu yuzden
+  // ayri route ve ayri tablo (`apns_voip_tokens`).
+  'POST /api/v1/apns/voip/register': (
+    status: 'SERVER_ONLY',
+    guard: Guard.auth,
+    evidence: _serverRoot,
+    note:
+        'PushKit cihaz tokeni kaydi. Henuz SERVER_ONLY: sunucu yolu hazir '
+        'ama istemci tarafindaki iOS kaydi ayri bir adimda eklenecek. '
+        'Istemci cagirmaya basladiginda COVERED olur. Push ipucu anahtari '
+        'burada ISTENMEZ; ipucu kullanicinin FCM kaydindaki anahtarla '
+        'muhurlenir, iki kayitta iki ayri sir tutulmaz.',
+  ),
+  'POST /api/v1/apns/voip/unregister': (
+    status: 'SERVER_ONLY',
+    guard: Guard.auth,
+    evidence: _serverRoot,
+    note:
+        'PushKit tokeni silme. Cikista ve Apple token\'i reddettiginde de '
+        'sunucu kendiliginden siler; bu route istemcinin acik iptali.',
+  ),
   // --- Hesap kurtarma ve e-posta girisi (RecoveryAuthRoutes.kt) ---
   //
   // Bu alti route denetime HIC gorunmuyordu: uretec yalnizca HttpRoutes.kt

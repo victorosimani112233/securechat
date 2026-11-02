@@ -246,6 +246,15 @@ data class FcmRegisterResponse(
 data class FcmUnregisterRequest(val userId: String)
 
 @Serializable
+data class ApnsVoipRegisterRequest(
+    val userId: String,
+    val voipToken: String,
+)
+
+@Serializable
+data class ApnsVoipUnregisterRequest(val userId: String)
+
+@Serializable
 data class IceServerResponse(
     val urls: String,
     val username: String? = null,
@@ -1024,6 +1033,72 @@ fun Application.configureRoutes(
             fcmTokenStore.removeToken(authedUserId)
             logger.info("[API] FCM token silindi")
             call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
+        }
+
+        // --- APNs VoIP Token Yonetimi — AUTH GEREKLI ---
+        //
+        // VoIP token FCM token'indan ayri bir degerdir ve yalniz PushKit
+        // uyandirmasi icin kullanilir. Ayni cihaz ikisine birden sahiptir:
+        // mesajlar FCM/background push ile, cagrilar VoIP push ile gider.
+        //
+        // Push ipucu anahtari burada ISTENMEZ. Ipucu, kullanicinin FCM
+        // kaydindaki anahtarla muhurlenir; iki kayitta iki ayri anahtar
+        // tutmak ayni cihaz icin iki ayri sir demek olurdu.
+        //
+        // GUVENLIK: FCM yolunda oldugu gibi body'deki userId degil token'in
+        // sub claim'i yazilir; yoksa saldirgan kurbanin VoIP kaydini
+        // degistirebilir ya da silebilirdi.
+        post("/api/v1/apns/voip/register") {
+            val authedUserId = requireAuth(call) ?: return@post
+            if (apnsVoipTokenStore == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "VoIP devre disi"))
+                return@post
+            }
+            val request = call.receiveBounded<ApnsVoipRegisterRequest>(SMALL_BODY_LIMIT)
+                ?: return@post
+            if (request.userId != authedUserId) {
+                call.respond(HttpStatusCode.Forbidden, mapOf("error" to "userId token ile eslesmiyor"))
+                return@post
+            }
+            // Bicimi bozuk token 400 doner. Eskiden store'un attigi
+            // IllegalArgumentException 500'e donusurdu ve istemci bunu
+            // gecici bir sunucu hatasi sanip yeniden denerdi.
+            val accepted = runCatching {
+                apnsVoipTokenStore.registerToken(authedUserId, request.voipToken)
+            }
+            if (accepted.isFailure) {
+                val error = accepted.exceptionOrNull()
+                if (error is IllegalArgumentException) {
+                    logger.info("[API] VoIP token reddedildi: bicim")
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Gecersiz VoIP token"))
+                } else {
+                    logger.warn("[!] VoIP token kaydi basarisiz: {}", error?.javaClass?.simpleName)
+                    call.respond(
+                        HttpStatusCode.ServiceUnavailable,
+                        mapOf("error" to "VoIP kaydi yapilamadi"),
+                    )
+                }
+                return@post
+            }
+            logger.info("[API] VoIP token kaydedildi")
+            call.respond(HttpStatusCode.OK, StatusResponse("ok"))
+        }
+
+        post("/api/v1/apns/voip/unregister") {
+            val authedUserId = requireAuth(call) ?: return@post
+            if (apnsVoipTokenStore == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "VoIP devre disi"))
+                return@post
+            }
+            val request = call.receiveBounded<ApnsVoipUnregisterRequest>(SMALL_BODY_LIMIT)
+                ?: return@post
+            if (request.userId != authedUserId) {
+                call.respond(HttpStatusCode.Forbidden, mapOf("error" to "userId token ile eslesmiyor"))
+                return@post
+            }
+            apnsVoipTokenStore.removeToken(authedUserId)
+            logger.info("[API] VoIP token silindi")
+            call.respond(HttpStatusCode.OK, StatusResponse("ok"))
         }
     }
 }

@@ -51,6 +51,8 @@ class PushRegistrationDeliveryIntegrationTest {
     private val encodedKey = Base64.getUrlEncoder().withoutPadding().encodeToString(hintKey)
     private val originalToken = "synthetic-fcm-token-for-registration-delivery-original"
     private val replacementToken = "synthetic-fcm-token-for-registration-delivery-replacement"
+    private val voipToken = "0123456789abcdef".repeat(4)
+    private val replacementVoipToken = "fedcba9876543210".repeat(4)
 
     @BeforeAll
     fun setUp() {
@@ -146,6 +148,126 @@ class PushRegistrationDeliveryIntegrationTest {
                 }
             }
         }
+
+    /**
+     * VoIP kaydinin HTTP sozlesmesi.
+     *
+     * PushKit yolu cihaz olmadan dogrulanamiyor; dogrulanabilen sey kaydin
+     * kendisi. Burada cakilan sey: kimliksiz istek yazamaz, baskasinin
+     * kimligine yazamaz, bicimi bozuk token 400 doner (500 degil — istemci
+     * yeniden denemesin), satir sifreli durur ve silme satiri birakmaz.
+     */
+    @Test
+    fun `VoIP registration is authenticated, validated and stored encrypted`() =
+        testApplication {
+            val store = FcmTokenStore()
+            val voipStore = ApnsVoipTokenStore()
+            val user = UUID.randomUUID().toString()
+            registry.registerUser(user)
+            val accessToken = AuthService.issueToken(user)
+            val push = FcmPushSender.forDeliveryTest(store::getRegistration) { }
+            val manager = ConnectionManager(push)
+            application {
+                signalingModule(manager, registry, store, push, apnsVoipTokenStore = voipStore)
+            }
+
+            TestLogCapture("HttpRoutes", "ApnsVoipTokenStore").use { logs ->
+                try {
+                    val unauthorized = client.post("/api/v1/apns/voip/register") {
+                        header("Content-Type", "application/json")
+                        setBody(voipBody(user, voipToken))
+                    }
+                    assertEquals(HttpStatusCode.Unauthorized, unauthorized.status)
+                    assertNull(voipStore.getToken(user))
+
+                    // Baskasinin kimligi: token'in sub'i ile eslesmeyen govde.
+                    val foreign = client.post("/api/v1/apns/voip/register") {
+                        header("Authorization", "Bearer $accessToken")
+                        header("Content-Type", "application/json")
+                        setBody(voipBody(UUID.randomUUID().toString(), voipToken))
+                    }
+                    assertEquals(HttpStatusCode.Forbidden, foreign.status)
+                    assertNull(voipStore.getToken(user))
+
+                    for (invalid in listOf("", "short", "z".repeat(64), "../etc/passwd")) {
+                        val rejected = client.post("/api/v1/apns/voip/register") {
+                            header("Authorization", "Bearer $accessToken")
+                            header("Content-Type", "application/json")
+                            setBody(voipBody(user, invalid))
+                        }
+                        assertEquals(HttpStatusCode.BadRequest, rejected.status, invalid)
+                    }
+                    assertNull(voipStore.getToken(user))
+
+                    assertEquals("ok", registerVoip(user, accessToken, voipToken))
+                    assertEquals(voipToken, voipStore.getToken(user))
+                    assertEncryptedVoipRow(user)
+                    // Yeni instance diskten okur: kayit kalici.
+                    assertEquals(voipToken, ApnsVoipTokenStore().getToken(user))
+
+                    // Cihaz token'i degisince satir degisir, ikincisi eklenmez.
+                    assertEquals("ok", registerVoip(user, accessToken, replacementVoipToken))
+                    assertEquals(replacementVoipToken, ApnsVoipTokenStore().getToken(user))
+                    assertEncryptedVoipRow(user)
+
+                    val removed = client.post("/api/v1/apns/voip/unregister") {
+                        header("Authorization", "Bearer $accessToken")
+                        header("Content-Type", "application/json")
+                        setBody(buildJsonObject { put("userId", user) }.toString())
+                    }
+                    assertEquals(HttpStatusCode.OK, removed.status)
+                    assertNull(ApnsVoipTokenStore().getToken(user))
+                } finally {
+                    voipStore.removeToken(user)
+                    assertTrue(logs.events.any { it.loggerName == "HttpRoutes" })
+                    logs.assertNoSecrets(user, accessToken, voipToken, replacementVoipToken)
+                }
+            }
+        }
+
+    private fun voipBody(user: String, token: String): String =
+        buildJsonObject {
+            put("userId", user)
+            put("voipToken", token)
+        }.toString()
+
+    private suspend fun ApplicationTestBuilder.registerVoip(
+        user: String,
+        accessToken: String,
+        token: String,
+    ): String {
+        val response = client.post("/api/v1/apns/voip/register") {
+            header("Authorization", "Bearer $accessToken")
+            header("Content-Type", "application/json")
+            setBody(voipBody(user, token))
+        }
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        assertEquals(setOf("status"), body.keys)
+        return body.getValue("status").jsonPrimitive.content
+    }
+
+    /** Tablo ne ham kimlik ne duz metin token tasir. */
+    private fun assertEncryptedVoipRow(user: String) {
+        Database.getConnection().use { connection ->
+            connection.prepareStatement(
+                "SELECT user_index, token FROM apns_voip_tokens WHERE user_index = ?",
+            ).use { statement ->
+                val index = ServerPrivacy.blindIndex(ApnsVoipTokenStore.USER_INDEX_LABEL, user)
+                statement.setString(1, index)
+                statement.executeQuery().use { rows ->
+                    assertTrue(rows.next())
+                    assertEquals(43, index.length)
+                    val ciphertext = rows.getString("token")
+                    assertTrue(ciphertext.startsWith("v5:"))
+                    for (secret in listOf(user, voipToken, replacementVoipToken)) {
+                        assertFalse((index + ciphertext).contains(secret))
+                    }
+                    assertFalse(rows.next())
+                }
+            }
+        }
+    }
 
     private fun registrationBody(user: String, token: String, key: String? = null): String =
         buildJsonObject {
