@@ -1,33 +1,92 @@
-/* Elcim hukuki sayfalari. Harici istek YOK: font, analytics, CDN hicbiri
-   kullanilmaz. Bir gizlilik politikasi sayfasinin kendisi ucuncu tarafa
-   istek atmamali. */
+/* Elcim — genel site stili.
+   Harici istek YOK: font, analytics, CDN hicbiri kullanilmaz. Bir gizlilik
+   sitesinin kendisi ucuncu tarafa istek atmamali; nginx CSP'si de
+   (`default-src 'none'`) bunu zorunlu kiliyor.
+
+   Palet uygulamanin kendi tokenlarindan geliyor
+   (lib/src/theme/secure_chat_theme.dart, AzureTokens): azure #3E7BFA,
+   azureDeep #1E52D9, azureGlow #5EA3FF, night #0D1014, paper #F4F2EC.
+   Vurgu gradyani logodan ornekli: #2CFCFA -> #1563FE.
+
+   KARANLIK ONCELIKLI: urun karanlik zeminli, ikon koyu lacivert. Bu yuzden
+   cıplak :root karanlik degerleri tasir, acik tema media/[data-theme] ile
+   gelir. */
 
 :root {
-  --paper: #fbfbfa;
-  --surface: #ffffff;
-  --ink: #16181d;
-  --ink-soft: #4a515e;
-  --ink-faint: #767f8d;
-  --rule: #e0e3e8;
-  --accent: #1f5f4b;
-  --warn-bg: #fdf4e3;
-  --warn-ink: #7a5312;
-  --warn-rule: #e3c98a;
+  color-scheme: dark;
+
+  --paper: #0D1014;
+  --surface: #151A21;
+  --surface-raise: #1E242D;
+  --ink: #ECEEF2;
+  --ink-soft: #9BA3AE;
+  --ink-faint: #717A86;
+  --rule: #232A33;
+
+  --accent: #5EA3FF;
+  --accent-strong: #3E7BFA;
+
+  /* Logonun kendi gradyani. Vurgu tek yerde kullanilir: marka isareti ve
+     giden mesaj balonu. */
+  --glow-a: #2CFCFA;
+  --glow-b: #1563FE;
+  --halo: rgba(46, 54, 116, 0.55);
+
+  --vault: #0A0D12;
+  --vault-ink: #D5DCE6;
+  --vault-faint: #6B7682;
+  --vault-rule: #1D242D;
+  --cipher: #4FD8E8;
+
+  --bubble-ink: #F2F7FF;
+
+  --warn-bg: #241c0d;
+  --warn-ink: #F0C271;
+  --warn-rule: #4A3A18;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #14161a;
-    --surface: #1b1e24;
-    --ink: #e4e7ec;
-    --ink-soft: #aeb5c0;
-    --ink-faint: #7e8694;
-    --rule: #2b3038;
-    --accent: #6fc3a4;
-    --warn-bg: #2a2114;
-    --warn-ink: #e0bd77;
-    --warn-rule: #4d3d1d;
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+
+    --paper: #F4F2EC;
+    --surface: #FFFFFF;
+    --surface-raise: #EAE7DD;
+    --ink: #13161B;
+    --ink-soft: #5D6570;
+    --ink-faint: #8A929C;
+    --rule: #DEDAD0;
+
+    --accent: #1E52D9;
+    --accent-strong: #1E52D9;
+
+    --halo: rgba(62, 123, 250, 0.16);
+
+    --warn-bg: #FDF4E3;
+    --warn-ink: #7A5312;
+    --warn-rule: #E3C98A;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --paper: #F4F2EC;
+  --surface: #FFFFFF;
+  --surface-raise: #EAE7DD;
+  --ink: #13161B;
+  --ink-soft: #5D6570;
+  --ink-faint: #8A929C;
+  --rule: #DEDAD0;
+
+  --accent: #1E52D9;
+  --accent-strong: #1E52D9;
+
+  --halo: rgba(62, 123, 250, 0.16);
+
+  --warn-bg: #FDF4E3;
+  --warn-ink: #7A5312;
+  --warn-rule: #E3C98A;
 }
 
 * { box-sizing: border-box; }
@@ -41,36 +100,60 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
+img { max-width: 100%; height: auto; }
+
 .wrap {
   max-width: 50rem;
   margin: 0 auto;
-  padding: 0 1.25rem 5rem;
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
+  padding-block: 0 5rem;
 }
+
+/* --- Baslik ve gezinme ------------------------------------------------- */
 
 header.site {
   border-bottom: 1px solid var(--rule);
   margin-bottom: 2.5rem;
-  padding: 2.5rem 0 1.5rem;
+  padding: 2.2rem 0 1.4rem;
 }
 
 .brand {
-  font-size: 1.05rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.12rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--accent);
+  letter-spacing: -0.015em;
+  color: var(--ink);
   text-decoration: none;
 }
 
+/* Marka isareti uygulamanin kendi ikonu. Bes sayfaya ayri ayri gomulmek
+   yerine tek kuraldan geliyor. */
+.brand::before {
+  content: "";
+  width: 1.65rem;
+  height: 1.65rem;
+  flex: none;
+  border-radius: 24%;
+  background: url("logo-32.png") center / contain no-repeat;
+}
+
 nav.site {
-  margin-top: 0.85rem;
+  margin-top: 1rem;
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 1.1rem;
   font-size: 0.9rem;
 }
 
-nav.site a { color: var(--ink-soft); text-decoration: none; }
-nav.site a:hover, nav.site a[aria-current="page"] { color: var(--ink); text-decoration: underline; }
+nav.site a { color: var(--ink-faint); text-decoration: none; }
+nav.site a:hover,
+nav.site a[aria-current="page"] { color: var(--ink); }
+nav.site a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
+
+/* --- Belge tipografisi (hukuki sayfalar) ------------------------------- */
 
 h1 {
   font-size: clamp(1.7rem, 4.5vw, 2.3rem);
@@ -80,11 +163,7 @@ h1 {
   text-wrap: balance;
 }
 
-.meta {
-  color: var(--ink-faint);
-  font-size: 0.88rem;
-  margin: 0 0 2rem;
-}
+.meta { color: var(--ink-faint); font-size: 0.88rem; margin: 0 0 2rem; }
 
 h2 {
   font-size: 1.22rem;
@@ -95,22 +174,19 @@ h2 {
   text-wrap: balance;
 }
 
-h3 {
-  font-size: 1.02rem;
-  margin: 1.6rem 0 0.4rem;
-}
+h3 { font-size: 1.02rem; margin: 1.6rem 0 0.4rem; }
 
 p, li { color: var(--ink-soft); }
 p { margin: 0 0 0.9rem; }
 li { margin-bottom: 0.4rem; }
 strong { color: var(--ink); }
-
 a { color: var(--accent); }
 
 ul, ol { padding-left: 1.3rem; margin: 0 0 1rem; }
 
 code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+               "Liberation Mono", monospace;
   font-size: 0.87em;
   background: var(--surface);
   border: 1px solid var(--rule);
@@ -119,13 +195,7 @@ code {
   word-break: break-word;
 }
 
-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 0 0 1.4rem;
-  font-size: 0.93rem;
-}
-
+table { width: 100%; border-collapse: collapse; margin: 0 0 1.4rem; font-size: 0.93rem; }
 .scroll { overflow-x: auto; }
 
 th, td {
@@ -136,12 +206,7 @@ th, td {
   color: var(--ink-soft);
 }
 
-th {
-  color: var(--ink);
-  font-weight: 600;
-  border-bottom: 2px solid var(--rule);
-  white-space: nowrap;
-}
+th { color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--rule); white-space: nowrap; }
 
 .fill {
   background: var(--warn-bg);
@@ -167,7 +232,7 @@ mark {
 .callout {
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--accent-strong);
   border-radius: 0 4px 4px 0;
   padding: 1rem 1.1rem;
   margin: 0 0 1.4rem;
@@ -181,115 +246,82 @@ footer.site {
   font-size: 0.85rem;
   color: var(--ink-faint);
 }
-
 footer.site a { color: var(--ink-faint); }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ===========================================================================
+/* =======================================================================
    Tanitim sayfasi (index.html, <body class="lp">)
 
-   Duzen: tek kolonluk belge akisi; tek bir tam genislikte panel cihaz ile
-   sunucuyu yan yana koyar. Sayfanin tezi "sunucu ne gorur" oldugu icin bunu
-   anlatmak yerine GOSTERIYOR: insan tarafi degisken genislikli yazi tipiyle,
-   sunucu tarafi monospace ve ciphertext ile. Kontrast tezin kendisi.
+   Duzen: tek kolon belge akisi; tek bir panel cihaz ile sunucuyu yan yana
+   koyar. Sayfanin tezi "sunucu ne gorur" oldugu icin bunu anlatmak yerine
+   GOSTERIYOR — insan tarafi metin yazi tipiyle, sunucu tarafi monospace ve
+   ciphertext ile.
 
-   Yazi tipi secimi kisitli ve bilincli: CSP `default-src 'none'` oldugu icin
-   harici font YUKLENEMEZ (Google Fonts dahil). Gizlilik sayfasinin ucuncu
-   tarafa istek atmamasi zaten dogru davranis. Hiyerarsi bu yuzden olcek,
-   agirlik ve harf araligiyla kurulur.
-   =========================================================================== */
+   Yazi tipi secimi kisitli: CSP harici font yuklenmesine izin vermiyor, bu
+   yuzden hiyerarsi olcek, agirlik ve harf araligiyla kuruluyor.
+   ======================================================================= */
 
-:root {
-  --vault: #121a1d;
-  --vault-ink: #d4ded9;
-  --vault-faint: #7d8c89;
-  --vault-rule: #26332f;
-  --cipher: #7fc0a6;
-  --bubble: #e8f1ed;
-  --bubble-ink: #16211d;
-  --mark: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f5f4b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.4'/%3E%3Cpath d='M6.6 9.8 12 13.6l5.4-3.8'/%3E%3Cpath d='M6.6 9.8h10.8v5.1H6.6z'/%3E%3C/svg%3E");
+.lp .hero {
+  position: relative;
+  padding-block: 1rem 0.5rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --vault: #0d1316;
-    --vault-ink: #d4ded9;
-    --vault-faint: #76857f;
-    --vault-rule: #1f2a27;
-    --cipher: #6fc3a4;
-    --bubble: #223029;
-    --bubble-ink: #e4ece7;
-    --mark: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236fc3a4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.4'/%3E%3Cpath d='M6.6 9.8 12 13.6l5.4-3.8'/%3E%3Cpath d='M6.6 9.8h10.8v5.1H6.6z'/%3E%3C/svg%3E");
-  }
-}
-
-:root[data-theme="dark"] {
-  --vault: #0d1316;
-  --vault-ink: #d4ded9;
-  --vault-faint: #76857f;
-  --vault-rule: #1f2a27;
-  --cipher: #6fc3a4;
-  --bubble: #223029;
-  --bubble-ink: #e4ece7;
-  --mark: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236fc3a4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.4'/%3E%3Cpath d='M6.6 9.8 12 13.6l5.4-3.8'/%3E%3Cpath d='M6.6 9.8h10.8v5.1H6.6z'/%3E%3C/svg%3E");
-}
-
-/* Mühür isareti butun sayfalarin basliginda. Inline SVG yerine data URI:
-   CSP img-src 'self' data: izin veriyor ve bes dosyaya ayri ayri SVG
-   gommek yerine tek yerden geliyor. */
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.brand::before {
+/* Ikonun kendi parlamasinin sayfadaki karsiligi. Tek yerde kullanilir. */
+.lp .hero::before {
   content: "";
-  width: 1.15rem;
-  height: 1.15rem;
-  flex: none;
-  background: var(--mark) center / contain no-repeat;
+  position: absolute;
+  top: -5rem;
+  left: 50%;
+  width: min(40rem, 120%);
+  height: 22rem;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, var(--halo), transparent 70%);
+  pointer-events: none;
+  z-index: -1;
 }
 
-/* --- Tanitim sayfasi akisi --------------------------------------------- */
-
-.lp .hero { padding-bottom: 0.4rem; }
+.lp .hero img.mark {
+  width: 4.6rem;
+  height: 4.6rem;
+  border-radius: 22%;
+  display: block;
+  margin-bottom: 1.4rem;
+}
 
 .lp h1 {
-  font-size: clamp(1.9rem, 6vw, 2.85rem);
-  letter-spacing: -0.028em;
-  margin-bottom: 0.9rem;
-  max-width: 30ch;
+  font-size: clamp(2rem, 6.4vw, 3rem);
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  margin-bottom: 1rem;
+  max-width: 19ch;
 }
 
 .lp .lede {
   font-size: 1.08rem;
   line-height: 1.6;
   max-width: 54ch;
-  margin-bottom: 2rem;
+  margin-bottom: 2.2rem;
 }
 
-/* Belge sayfalarinda h2 ustunde cizgi var; tanitim sayfasinda bolumler
-   kendi baslik etiketini tasiyor, cizgi gurultu olurdu. */
 .lp h2 {
   border-top: 0;
   padding-top: 0;
-  margin: 3.2rem 0 0.8rem;
-  font-size: clamp(1.25rem, 3.4vw, 1.5rem);
-  letter-spacing: -0.015em;
+  margin: 3.4rem 0 0.8rem;
+  font-size: clamp(1.3rem, 3.6vw, 1.6rem);
+  letter-spacing: -0.02em;
 }
 
 .lp .eyebrow {
   font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.11em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--ink-faint);
-  margin: 3.2rem 0 0;
+  color: var(--accent);
+  margin: 3.4rem 0 0;
 }
 
-.lp .eyebrow + h2 { margin-top: 0.3rem; }
+.lp .eyebrow + h2 { margin-top: 0.35rem; }
 
 /* --- Cihaz / sunucu paneli -------------------------------------------- */
 
@@ -299,7 +331,7 @@ footer.site a { color: var(--ink-faint); }
   gap: 1px;
   background: var(--rule);
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: 10px;
   overflow: hidden;
   margin: 0 0 0.9rem;
 }
@@ -310,63 +342,60 @@ footer.site a { color: var(--ink-faint); }
 
 .pane {
   min-width: 0;
-  padding: 1.15rem 1.2rem 1.3rem;
+  padding: 1.25rem 1.3rem 1.4rem;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
 }
 
 .pane--device { background: var(--surface); }
-
-.pane--server {
-  background: var(--vault);
-  color: var(--vault-ink);
-}
+.pane--server { background: var(--vault); color: var(--vault-ink); }
 
 .pane h3 {
   margin: 0;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.11em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ink-faint);
 }
 
 .pane--server h3 { color: var(--vault-faint); }
 
+/* Giden balon uygulamadaki gradyanin aynisi. */
 .bubble {
-  background: var(--bubble);
+  background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
   color: var(--bubble-ink);
-  border-radius: 12px 12px 12px 3px;
-  padding: 0.7rem 0.85rem 0.5rem;
+  border-radius: 14px 14px 14px 4px;
+  padding: 0.75rem 0.9rem 0.55rem;
   max-width: 22rem;
   font-size: 0.97rem;
   line-height: 1.5;
+  box-shadow: 0 6px 20px -10px var(--glow-b);
 }
 
 .bubble .stamp {
   display: block;
-  margin-top: 0.3rem;
+  margin-top: 0.35rem;
   font-size: 0.72rem;
-  color: var(--ink-faint);
+  color: rgba(255, 255, 255, 0.78);
   font-variant-numeric: tabular-nums;
 }
 
-/* Sunucu tarafi: gercek satir bicimi. Hizalama icin monospace sart. */
 .wire {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
                "Liberation Mono", monospace;
   font-size: 0.79rem;
-  line-height: 1.75;
+  line-height: 1.7;
   overflow-x: auto;
 }
 
 .wire div {
   display: grid;
   grid-template-columns: 4.4rem minmax(0, 1fr);
-  gap: 0.2rem 0.7rem;
-  padding: 0.3rem 0;
+  gap: 0.15rem 0.7rem;
+  padding: 0.35rem 0;
   border-top: 1px solid var(--vault-rule);
 }
 
@@ -380,27 +409,14 @@ footer.site a { color: var(--ink-faint); }
   color: var(--cipher);
   word-break: break-all;
 }
-.wire span {
-  grid-column: 2;
-  color: var(--vault-faint);
-  font-size: 0.92em;
-}
+.wire span { grid-column: 2; color: var(--vault-faint); font-size: 0.92em; }
 
-.pane .note {
-  margin: 0;
-  font-size: 0.86rem;
-  color: var(--ink-faint);
-}
-
+.pane .note { margin: 0; font-size: 0.86rem; color: var(--ink-faint); }
 .pane--server .note { color: var(--vault-faint); }
 
-.caption {
-  font-size: 0.86rem;
-  color: var(--ink-faint);
-  margin: 0 0 2.4rem;
-}
+.caption { font-size: 0.86rem; color: var(--ink-faint); margin: 0 0 2.4rem; }
 
-/* --- Ozellik listesi -------------------------------------------------- */
+/* --- Kartlar ----------------------------------------------------------- */
 
 .cards {
   display: grid;
@@ -418,45 +434,36 @@ footer.site a { color: var(--ink-faint); }
 .cards li {
   min-width: 0;
   margin: 0;
-  padding: 0.95rem 1.05rem 1.05rem;
+  padding: 1rem 1.1rem 1.1rem;
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: 8px;
 }
 
-.cards h3 {
-  margin: 0 0 0.35rem;
-  font-size: 0.98rem;
-  color: var(--ink);
-}
-
+.cards h3 { margin: 0 0 0.35rem; font-size: 0.98rem; color: var(--ink); }
 .cards p { margin: 0; font-size: 0.93rem; }
 
-/* --- "Yok" listesi. Urunun bir bolumu, bulunmayan seylerden olusuyor. - */
+/* --- Bulunmayanlar ----------------------------------------------------- */
 
 .absent {
   list-style: none;
   padding: 0;
   margin: 0 0 1.4rem;
   display: grid;
-  gap: 0.5rem;
+  gap: 0.55rem;
 }
 
-.absent li {
-  margin: 0;
-  padding-left: 1.6rem;
-  position: relative;
-  font-size: 0.95rem;
-}
+.absent li { margin: 0; padding-left: 1.7rem; position: relative; font-size: 0.95rem; }
 
 .absent li::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 0.62em;
-  width: 0.85rem;
-  height: 1px;
-  background: var(--accent);
+  top: 0.6em;
+  width: 0.95rem;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--glow-a), var(--glow-b));
 }
 
 .lp footer.site { margin-top: 3.8rem; }
