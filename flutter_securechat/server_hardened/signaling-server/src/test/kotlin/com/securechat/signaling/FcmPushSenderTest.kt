@@ -373,6 +373,47 @@ class FcmPushSenderTest {
     }
 
     @Test
+    fun `the APNs wake is retained as long as the Android wake`() = runBlocking {
+        // `apns-expiration: 0` APNs'in bir kez deneyip push'u atmasi demekti.
+        // Aramalara 30 sn verilmisti, mesajlar `0`da kalmisti: telefon o anda
+        // cevrimdisiysa uyandirma kayboluyor, ciphertext ise offline kuyrukta
+        // TTL suresince bekliyordu.
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val captured = mutableListOf<Message>()
+        val push = FcmPushSender.forDeliveryTest(
+            { FcmTokenStore.DeviceRegistration("synthetic-apns-expiry-token", key) },
+            { captured.add(it) },
+        )
+        val before = System.currentTimeMillis() / 1000
+        assertTrue(push.sendWakeUpPush("synthetic-apns-expiry-call", "sdp_offer"))
+        assertTrue(push.sendWakeUpPush("synthetic-apns-expiry-message", "encrypted_message"))
+        val after = System.currentTimeMillis() / 1000
+        assertEquals(2, captured.size)
+
+        val callExpiry = apnsExpiration(captured[0])
+        val messageExpiry = apnsExpiration(captured[1])
+        val queueTtl = ServerPrivacy.config.offlineQueueTtlSeconds
+
+        assertTrue(callExpiry in (before + 30)..(after + 30), "arama: $callExpiry")
+        assertTrue(
+            messageExpiry in (before + queueTtl)..(after + queueTtl),
+            "mesaj: $messageExpiry, kuyruk TTL: $queueTtl",
+        )
+        assertTrue(messageExpiry > callExpiry, "mesaj $messageExpiry <= arama $callExpiry")
+    }
+
+    /** Yakalanan SDK mesajindan APNs saklama suresini okur. */
+    private fun apnsExpiration(message: Message): Long {
+        val payload = GsonFactory.getDefaultInstance().toString(message)
+        val apns = Json.parseToJsonElement(payload).jsonObject["apns"]?.jsonObject
+            ?: error("APNs yapilandirmasi yok: $payload")
+        val headers = apns["headers"]?.jsonObject
+            ?: error("APNs header'lari yok: $payload")
+        return headers["apns-expiration"]?.jsonPrimitive?.content?.toLong()
+            ?: error("apns-expiration yok: $payload")
+    }
+
+    @Test
     fun `all incoming call wake types use high Android priority`() {
         assertEquals(
             AndroidConfig.Priority.HIGH,

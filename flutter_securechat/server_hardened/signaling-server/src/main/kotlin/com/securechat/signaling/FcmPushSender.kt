@@ -267,13 +267,17 @@ class FcmPushSender private constructor(
                         // Daha dusuk gecikme gerekirse dogru cozum VoIP ya da
                         // alert push'udur, oncelik yukseltmek degil.
                         .putHeader("apns-priority", APNS_BACKGROUND_PRIORITY)
+                        // `0`, APNs'in bir kez deneyip push'u atmasi demek.
+                        // Aramalar icin 30 sn verilmisti ama mesajlar `0`da
+                        // kalmisti: telefon o anda cevrimdisiyse uyandirma
+                        // kayboluyor, ciphertext ise offline kuyrukta TTL
+                        // suresince bekliyordu — yani cihaz, duran bir mesaji
+                        // hic ogrenemiyordu. AndroidConfig.ttl ayni gerekce
+                        // ile zaten duzeltilmisti; APNs saklama suresi de ayni
+                        // politikaya hizalanir.
                         .putHeader(
                             "apns-expiration",
-                            if (isCallSignal) {
-                                ((System.currentTimeMillis() / 1000) + 30).toString()
-                            } else {
-                                "0"
-                            },
+                            ((System.currentTimeMillis() / 1000) + (ttlMillis / 1000)).toString(),
                         )
                         .setAps(
                             // content-available: veri tasiyan sessiz uyandirma.
