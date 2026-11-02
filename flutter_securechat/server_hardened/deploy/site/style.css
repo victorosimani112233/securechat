@@ -254,48 +254,46 @@ footer.site a { color: var(--ink-faint); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* =======================================================================
-   Tanitim sayfasi (index.html, <body class="lp">)
+   Site kabugu — butun sayfalarda ayni
 
-   Burasi kullaniciya bakar, mühendise degil: sayfa urunu GOSTERIR, nasil
-   calistigini anlatmaz. Teknik ayrinit merak edenin yeri Gizlilik
-   Politikasi; oraya bir satirla baglanir.
+   Olcu: `--shell` icerigin toplandigi genislik, `--gut` kenar boslugu.
+   Yan bosluk bilerek dar: sayfa ekrani kullanmali. Bantlar ekranin
+   tamamini kaplar, yalniz YAZI `--shell` icinde toplanir.
 
-   Duzen: tam genislikte bantlar; her bandin icindeki `.inner` icerigi
-   76rem'de toplar ve yan boslugu tasir. Hukuki sayfalar `.wrap` ile dar
-   kalir.
-
-   Gorsel: uygulamanin kendi sohbet ekrani CSS ile kuruluyor — koyu zemin,
-   azure giden balon, tarih cipi. Ekran goruntusu yerine CSS cunku QA
-   goruntuleri test verisi tasiyor.
+   `--bleed` bir bandin yarisini ekran kenarina kadar tasirmak icin: metin
+   kolonu kabuk hizasinda baslar, gorsel kolon kenara kadar gider. Ritmi
+   kuran sey bu — her bolum ayni kutuda tekrarlamaz.
    ======================================================================= */
 
-.lp { background: var(--paper); }
-
-.band { width: 100%; }
-
-.inner {
-  max-width: 76rem;
-  margin: 0 auto;
-  padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
-  padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
+:root {
+  --shell: 88rem;
+  --gut: 1.5rem;
+  --bleed: max(var(--gut), calc((100vw - var(--shell)) / 2 + var(--gut)));
 }
 
-.band > .inner { padding-block: clamp(3.5rem, 7vw, 6.5rem); }
-.band--alt { background: var(--surface); border-block: 1px solid var(--rule); }
+.inner {
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding-left: max(var(--gut), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--gut), env(safe-area-inset-right, 0px));
+}
+
+.band { width: 100%; }
+.band > .inner { padding-block: clamp(3.5rem, 6.5vw, 6rem); }
 
 /* --- Ust cubuk ---------------------------------------------------------- */
 
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 30;
   background: var(--bar);
   border-bottom: 1px solid var(--rule);
   backdrop-filter: saturate(140%) blur(14px);
 }
 
 .topbar > .inner {
-  padding-block: 0.9rem;
+  padding-block: 0.85rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -303,7 +301,7 @@ footer.site a { color: var(--ink-faint); }
   flex-wrap: wrap;
 }
 
-.topbar nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1.4rem; font-size: 0.92rem; }
+.topbar nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1.5rem; font-size: 0.93rem; }
 .topbar nav a { color: var(--ink-faint); text-decoration: none; position: relative; padding-bottom: 2px; }
 .topbar nav a:hover { color: var(--ink); }
 
@@ -321,110 +319,254 @@ footer.site a { color: var(--ink-faint); }
 .topbar nav a:hover::after,
 .topbar nav a[aria-current="page"]::after { left: 0; right: 0; }
 
-/* --- Hero --------------------------------------------------------------- */
-
-.hero-band { position: relative; overflow: hidden; background: var(--paper); }
-
-.hero-band::before {
-  content: "";
-  position: absolute;
-  inset: -25% -10% auto -10%;
-  height: 140%;
-  background: radial-gradient(50rem 32rem at 20% 15%, var(--halo), transparent 70%);
-  pointer-events: none;
-}
-
-.hero-band > .inner { position: relative; padding-block: clamp(3rem, 7vw, 6.5rem); }
-
-.hero-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: clamp(2.5rem, 5vw, 4rem);
-  align-items: center;
-  justify-items: center;
-}
-
-@media (min-width: 58rem) {
-  .hero-grid { grid-template-columns: minmax(0, 1fr) auto; justify-items: start; }
-}
-
-.hero-copy { min-width: 0; }
-
-.hero-copy img.mark {
-  width: clamp(3.25rem, 5vw, 4rem);
-  height: clamp(3.25rem, 5vw, 4rem);
-  border-radius: 22%;
-  display: block;
-  margin-bottom: 1.4rem;
-}
-
-.lp h1 {
-  font-size: clamp(2.2rem, 5.4vw, 3.7rem);
-  line-height: 1.04;
-  letter-spacing: -0.035em;
-  margin: 0 0 1.1rem;
-  max-width: 16ch;
-}
-
-.lp .lede {
-  font-size: clamp(1.05rem, 1.4vw, 1.22rem);
-  line-height: 1.6;
-  max-width: 42ch;
-  margin: 0 0 1.9rem;
-}
+/* --- Dugme -------------------------------------------------------------- */
 
 .cta {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.8rem 1.4rem;
+  padding: 0.85rem 1.5rem;
   border-radius: 999px;
   background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
   color: #06101F;
   text-decoration: none;
   font-weight: 650;
-  font-size: 0.98rem;
-  box-shadow: 0 14px 34px -18px var(--glow-b);
+  font-size: 1rem;
+  box-shadow: 0 16px 36px -18px var(--glow-b);
+  transition: transform 220ms cubic-bezier(.2, .7, .3, 1), box-shadow 220ms ease;
 }
 
-.cta-note { margin: 0.9rem 0 0; font-size: 0.86rem; color: var(--ink-faint); }
+.cta:hover { transform: translateY(-2px); box-shadow: 0 22px 44px -18px var(--glow-b); }
+
+.cta--ghost {
+  background: none;
+  color: var(--ink);
+  box-shadow: none;
+  border: 1px solid var(--rule);
+}
+
+.cta--ghost:hover { border-color: var(--accent-strong); box-shadow: none; }
+
+/* --- Alt bant ----------------------------------------------------------- */
+
+.sitefoot { background: var(--surface); border-top: 1px solid var(--rule); }
+
+.sitefoot > .inner {
+  padding-block: 2.6rem 3rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.89rem;
+  color: var(--ink-faint);
+}
+
+.sitefoot nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem; }
+.sitefoot a { color: var(--ink-faint); text-decoration: none; }
+.sitefoot a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+
+/* --- Hukuki sayfalar: ayni kabuk, okunur kolon ------------------------- */
+
+.doc .wrap {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding-left: max(var(--gut), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--gut), env(safe-area-inset-right, 0px));
+  padding-block: clamp(2.5rem, 5vw, 4rem) clamp(3.5rem, 7vw, 5.5rem);
+}
+
+.doc h1 { font-size: clamp(2rem, 4.5vw, 2.9rem); letter-spacing: -0.03em; }
+
+/* =======================================================================
+   Tanitim sayfasi
+   ======================================================================= */
+
+/* --- Hero: tam ekran koyu bant ----------------------------------------- */
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(160deg, #16203A 0%, #0A0E18 55%, #070A12 100%);
+  color: #EAF1FA;
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: -30% -20% auto -20%;
+  height: 150%;
+  background:
+    radial-gradient(45rem 28rem at 72% 18%, rgba(44, 252, 250, .18), transparent 65%),
+    radial-gradient(50rem 30rem at 18% 70%, rgba(30, 82, 217, .35), transparent 70%);
+  pointer-events: none;
+}
+
+.hero > .inner {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: clamp(2.5rem, 5vw, 4rem);
+  align-items: center;
+  padding-block: clamp(3.5rem, 8vw, 7rem);
+}
+
+@media (min-width: 58rem) {
+  .hero > .inner { grid-template-columns: minmax(0, 1.05fr) auto; }
+}
+
+.hero h1 {
+  font-size: clamp(2.4rem, 5.6vw, 4.2rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  margin: 0 0 1.2rem;
+  max-width: 15ch;
+  color: #F4F8FD;
+}
+
+.hero .lede {
+  font-size: clamp(1.08rem, 1.5vw, 1.3rem);
+  line-height: 1.55;
+  color: #A9B6C8;
+  max-width: 40ch;
+  margin: 0 0 2rem;
+}
+
+.hero .mark { width: 3.6rem; height: 3.6rem; border-radius: 22%; display: block; margin-bottom: 1.5rem; }
+
+.hero-actions { display: flex; flex-wrap: wrap; gap: 0.8rem 1rem; align-items: center; }
+.hero .cta--ghost { color: #D7E2F0; border-color: rgba(255, 255, 255, .18); }
+.hero .cta--ghost:hover { border-color: rgba(255, 255, 255, .4); }
+.hero .trust { margin: 1.5rem 0 0; font-size: 0.88rem; color: #7F8EA3; }
+
+/* --- Iddia bandi: tek cumle, tam genislik ------------------------------ */
+
+.claim {
+  background: linear-gradient(120deg, var(--glow-b), #1BA7E8 55%, var(--glow-a));
+  color: #04101E;
+}
+
+.claim > .inner { padding-block: clamp(2.75rem, 5vw, 4.5rem); }
+
+.claim p {
+  margin: 0;
+  color: inherit;
+  font-size: clamp(1.6rem, 3.6vw, 2.9rem);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  max-width: 24ch;
+}
+
+.claim span { display: block; color: rgba(4, 16, 30, .62); }
+
+/* --- Kenara tasan bolumler --------------------------------------------- */
+
+.feature { display: grid; grid-template-columns: 1fr; align-items: center; }
+
+.feature-text {
+  padding-left: max(var(--gut), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--gut), env(safe-area-inset-right, 0px));
+  padding-block: clamp(3rem, 6vw, 5rem);
+  min-width: 0;
+}
+
+.feature-media {
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding-block: clamp(2.5rem, 5vw, 4rem) 0;
+  background: linear-gradient(160deg, #1A2440, #0A0E18);
+}
+
+.feature-media::before {
+  content: "";
+  position: absolute;
+  inset: auto -10% -30% -10%;
+  height: 70%;
+  background: radial-gradient(28rem 16rem at 50% 50%, rgba(62, 123, 250, .35), transparent 70%);
+}
+
+@media (min-width: 62rem) {
+  .feature { grid-template-columns: 1fr 1fr; }
+  .feature-text { padding-left: var(--bleed); padding-right: clamp(2rem, 4vw, 4rem); }
+  .feature--flip .feature-text { order: 2; padding-left: clamp(2rem, 4vw, 4rem); padding-right: var(--bleed); }
+  .feature--flip .feature-media { order: 1; }
+  .feature-media { min-height: 32rem; }
+}
+
+.feature-text .eyebrow { color: var(--accent); }
+
+.feature-text h2 {
+  border-top: 0;
+  padding-top: 0;
+  margin: 0.5rem 0 0.9rem;
+  font-size: clamp(1.7rem, 3.2vw, 2.6rem);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  max-width: 16ch;
+}
+
+.feature-text p { font-size: 1.05rem; max-width: 42ch; }
+
+.pointlist { list-style: none; padding: 0; margin: 1.4rem 0 0; display: grid; gap: 0.7rem; }
+
+.pointlist li {
+  margin: 0;
+  padding-left: 1.75rem;
+  position: relative;
+  color: var(--ink-soft);
+  font-size: 0.98rem;
+}
+
+.pointlist li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.55em;
+  width: 1.05rem;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--glow-a), var(--glow-b));
+}
 
 /* --- Telefon ------------------------------------------------------------ */
 
 .phone {
-  width: min(19rem, 86vw);
-  border-radius: 2.4rem;
-  padding: 0.55rem;
+  width: min(18rem, 78vw);
+  border-radius: 2.4rem 2.4rem 0 0;
+  padding: 0.55rem 0.55rem 0;
   background: linear-gradient(160deg, #2A3350, #0B0F1A);
-  box-shadow: 0 50px 90px -50px rgba(0, 0, 0, .85), 0 0 0 1px rgba(255, 255, 255, .06);
-  flex: none;
+  box-shadow: 0 50px 90px -50px rgba(0, 0, 0, .9), 0 0 0 1px rgba(255, 255, 255, .07);
+  position: relative;
 }
 
+.hero .phone { border-radius: 2.4rem; padding: 0.55rem; }
+
 .screen {
-  border-radius: 2rem;
+  border-radius: 2rem 2rem 0 0;
   overflow: hidden;
   background: #0B1017;
   display: flex;
   flex-direction: column;
-  min-height: 29rem;
+  height: 30rem;
 }
+
+.hero .screen { border-radius: 2rem; height: 28rem; }
 
 .screen-top {
   display: flex;
   align-items: center;
   gap: 0.65rem;
-  padding: 1.5rem 0.95rem 0.8rem;
+  padding: 1.4rem 0.95rem 0.8rem;
   border-bottom: 1px solid rgba(255, 255, 255, .06);
-}
-
-.avatar {
-  width: 2.1rem;
-  height: 2.1rem;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
   flex: none;
 }
 
+.avatar { width: 2.1rem; height: 2.1rem; border-radius: 50%; background: linear-gradient(135deg, var(--glow-a), var(--glow-b)); flex: none; }
 .who { min-width: 0; line-height: 1.25; }
 .who strong { display: block; color: #EAF1F8; font-size: 0.92rem; font-weight: 600; }
 .who span { color: #7C8898; font-size: 0.72rem; }
@@ -433,13 +575,11 @@ footer.site a { color: var(--ink-faint); }
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding: 1rem 0.95rem 1.1rem;
+  padding: 1rem 0.95rem;
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
-  background:
-    radial-gradient(30rem 20rem at 85% 8%, rgba(62, 123, 250, .10), transparent 65%),
-    #0B1017;
+  background: radial-gradient(30rem 20rem at 85% 8%, rgba(62, 123, 250, .10), transparent 65%), #0B1017;
 }
 
 .daychip {
@@ -449,39 +589,19 @@ footer.site a { color: var(--ink-faint); }
   background: rgba(255, 255, 255, .05);
   border-radius: 999px;
   padding: 0.22rem 0.75rem;
-  margin-bottom: 0.2rem;
 }
 
-.msg {
-  max-width: 78%;
-  padding: 0.55rem 0.7rem 0.4rem;
-  border-radius: 14px;
-  font-size: 0.86rem;
-  line-height: 1.45;
-}
-
+.msg { max-width: 80%; padding: 0.55rem 0.7rem 0.4rem; border-radius: 14px; font-size: 0.86rem; line-height: 1.45; }
 .msg time { display: block; margin-top: 0.2rem; font-size: 0.64rem; opacity: .75; }
-
-.msg.them {
-  align-self: flex-start;
-  background: rgba(255, 255, 255, .055);
-  border: 1px solid rgba(255, 255, 255, .07);
-  border-bottom-left-radius: 4px;
-  color: #DDE5EE;
-}
-
-.msg.me {
-  align-self: flex-end;
-  background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
-  border-bottom-right-radius: 4px;
-  color: #F2F8FF;
-}
+.msg.them { align-self: flex-start; background: rgba(255, 255, 255, .055); border: 1px solid rgba(255, 255, 255, .07); border-bottom-left-radius: 4px; color: #DDE5EE; }
+.msg.me { align-self: flex-end; background: linear-gradient(135deg, var(--glow-a), var(--glow-b)); border-bottom-right-radius: 4px; color: #F2F8FF; }
 
 .composer {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin: 0 0.75rem 0.95rem;
+  margin: 0 0.75rem 0.9rem;
   padding: 0.6rem 0.85rem;
   border-radius: 999px;
   background: rgba(255, 255, 255, .05);
@@ -500,231 +620,28 @@ footer.site a { color: var(--ink-faint); }
   flex: none;
 }
 
-/* --- Bolumler ----------------------------------------------------------- */
-
-.lp h2 {
-  border-top: 0;
-  padding-top: 0;
-  margin: 0 0 0.7rem;
-  font-size: clamp(1.5rem, 2.8vw, 2.2rem);
-  letter-spacing: -0.028em;
-  line-height: 1.12;
-  max-width: 20ch;
-}
-
-.lp .prose { max-width: 52ch; margin: 0 0 2.2rem; font-size: 1.02rem; }
-.lp .band > .inner > .prose:last-child { margin-bottom: 0; }
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* Alti kart genis ekranda 4+2 kiriliyordu; uclu iki sira dengeli durur. */
-@media (min-width: 58rem) {
-  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-.cards li {
-  min-width: 0;
-  margin: 0;
-  padding: 1.3rem 1.3rem 1.4rem;
-  background: var(--paper);
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-}
-
-.band--alt .cards li { background: var(--paper); }
-
-.cards h3 { margin: 0 0 0.4rem; font-size: 1.04rem; color: var(--ink); letter-spacing: -0.01em; }
-.cards p { margin: 0; font-size: 0.95rem; }
-
-/* Kart basligindaki kucuk marka isareti: tekrar eden ogeler ayni yerde. */
-.cards li::before {
-  content: "";
-  display: block;
-  width: 1.6rem;
-  height: 3px;
-  border-radius: 3px;
-  margin-bottom: 0.95rem;
-  background: linear-gradient(90deg, var(--glow-a), var(--glow-b));
-}
-
-/* --- Kapanis ------------------------------------------------------------ */
-
-.closing > .inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1.5rem 3rem;
-}
-
-.closing h2 { margin: 0; }
-.closing p { margin: 0.5rem 0 0; max-width: 44ch; }
-
-/* --- Alt bant ----------------------------------------------------------- */
-
-.sitefoot { background: var(--surface); border-top: 1px solid var(--rule); }
-
-.sitefoot > .inner {
-  padding-block: 2.5rem 3rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.9rem 2rem;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.88rem;
-  color: var(--ink-faint);
-}
-
-.sitefoot nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.3rem; }
-.sitefoot a { color: var(--ink-faint); text-decoration: none; }
-.sitefoot a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-
-/* =======================================================================
-   Hareket — hepsi CSS; CSP JavaScript'e izin vermiyor, gerekmiyor da.
-   Sayfa hareketsiz halde TAM: animasyonlar yalnizca
-   `prefers-reduced-motion: no-preference` altinda.
-   ======================================================================= */
-
-.cards li, .cta, .topbar .brand, a {
-  transition: color 160ms ease, border-color 200ms ease,
-              transform 240ms cubic-bezier(.2, .7, .3, 1), box-shadow 240ms ease;
-}
-
-.cards li:hover {
-  transform: translateY(-3px);
-  border-color: var(--accent-strong);
-  box-shadow: 0 16px 36px -24px var(--glow-b);
-}
-
-.cta:hover { transform: translateY(-2px); box-shadow: 0 18px 40px -16px var(--glow-b); }
-
-@media (prefers-reduced-motion: no-preference) {
-
-  @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
-  @keyframes seal-in { from { opacity: 0; transform: scale(.94); filter: blur(7px); } to { opacity: 1; transform: none; filter: none; } }
-  @keyframes lift { from { opacity: 0; transform: translateY(26px) scale(.985); } to { opacity: 1; transform: none; } }
-  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
-  @keyframes breathe { 0%, 100% { opacity: .78; transform: scale(1); } 50% { opacity: 1; transform: scale(1.05); } }
-
-  .hero-band::before { animation: breathe 10s ease-in-out infinite; }
-
-  .hero-copy img.mark { animation: seal-in 800ms cubic-bezier(.2, .7, .3, 1) both; }
-  .hero-copy h1       { animation: rise 720ms cubic-bezier(.2, .7, .3, 1) 100ms both; }
-  .hero-copy .lede    { animation: rise 720ms cubic-bezier(.2, .7, .3, 1) 200ms both; }
-  .hero-copy .cta     { animation: rise 720ms cubic-bezier(.2, .7, .3, 1) 290ms both; }
-  .hero-copy .cta-note{ animation: rise 720ms cubic-bezier(.2, .7, .3, 1) 360ms both; }
-  .phone              { animation: lift 900ms cubic-bezier(.2, .7, .3, 1) 240ms both; }
-
-  /* Sohbet kendini yazar: balonlar sirayla gelir. */
-  .thread > *         { animation: pop 420ms cubic-bezier(.2, .7, .3, 1) both; }
-  .thread > *:nth-child(1) { animation-delay: 780ms; }
-  .thread > *:nth-child(2) { animation-delay: 980ms; }
-  .thread > *:nth-child(3) { animation-delay: 1240ms; }
-  .thread > *:nth-child(4) { animation-delay: 1560ms; }
-
-  @supports (animation-timeline: view()) {
-    .band:not(.hero-band) > .inner > .eyebrow,
-    .band:not(.hero-band) > .inner > h2,
-    .band:not(.hero-band) > .inner > .prose,
-    .cards li {
-      animation: rise linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 40%;
-    }
-  }
-}
-
-/* =======================================================================
-   Kayan vitrin — yatay kaydirmali, yapisma noktali ekran galerisi.
-   Telefonda parmakla, masaustunde kaydirma ile gezilir; JavaScript yok.
-   ======================================================================= */
-
-.showcase {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: min(17rem, 72vw);
-  gap: 1.25rem;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scroll-padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
-  padding: 0.5rem max(1.25rem, env(safe-area-inset-left, 0px)) 1.75rem;
-  margin-inline: calc(-1 * max(1.25rem, env(safe-area-inset-left, 0px)));
-  scrollbar-width: thin;
-  scrollbar-color: var(--rule) transparent;
-}
-
-.showcase > * { scroll-snap-align: start; align-self: start; }
-
-.showcase::-webkit-scrollbar { height: 6px; }
-.showcase::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 999px; }
-
-.shot { display: flex; flex-direction: column; gap: 0.85rem; min-width: 0; }
-
-.shot figcaption { min-width: 0; }
-.shot figcaption strong { display: block; color: var(--ink); font-size: 1rem; }
-.shot figcaption span { color: var(--ink-soft); font-size: 0.9rem; }
-
-.phone--sm { width: 100%; border-radius: 2rem; padding: 0.45rem; }
-
-/* Sabit yukseklik: icerik uzunlugu telefon boyunu degistirirse basliklar
-   birbirinden kayar ve serit dagilir. */
-.phone--sm .screen { height: 26rem; min-height: 0; border-radius: 1.65rem; }
-
-/* --- Arama ekrani -------------------------------------------------------- */
-
 .callscreen {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.55rem;
+  gap: 0.5rem;
   padding: 2rem 1rem 2.5rem;
   text-align: center;
-  background:
-    radial-gradient(22rem 16rem at 50% 18%, rgba(62, 123, 250, .22), transparent 70%),
-    #0B1017;
+  background: radial-gradient(22rem 16rem at 50% 18%, rgba(62, 123, 250, .22), transparent 70%), #0B1017;
 }
 
-.callscreen .avatar { width: 4.6rem; height: 4.6rem; margin-bottom: 0.4rem; }
+.callscreen .avatar { width: 4.4rem; height: 4.4rem; margin-bottom: 0.4rem; }
 .callscreen strong { color: #EAF1F8; font-size: 1.05rem; }
 .callscreen span { color: #7C8898; font-size: 0.8rem; }
-
 .callbtns { display: flex; gap: 1.1rem; margin-top: auto; }
-
-.callbtns i {
-  width: 3rem;
-  height: 3rem;
-  border-radius: 50%;
-  display: block;
-  background: rgba(255, 255, 255, .08);
-}
-
+.callbtns i { width: 3rem; height: 3rem; border-radius: 50%; display: block; background: rgba(255, 255, 255, .08); }
 .callbtns i.yes { background: linear-gradient(135deg, #3ddc84, #14a05a); }
 .callbtns i.no { background: linear-gradient(135deg, #ff6b8b, #c0264e); }
 
-/* --- Grup ekrani --------------------------------------------------------- */
-
-/* min-height:0 olmadan icerik sabit yukseklikli ekrandan tasip alt
-   cubugu disari itiyor. */
 .stack { flex: 1; min-height: 0; overflow: hidden; padding: 1.1rem 0.95rem; display: flex; flex-direction: column; gap: 0.55rem; }
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  padding: 0.55rem 0.6rem;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, .04);
-}
-
+.row { display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.6rem; border-radius: 12px; background: rgba(255, 255, 255, .04); }
 .row .avatar { width: 1.9rem; height: 1.9rem; }
 .row .avatar.b { background: linear-gradient(135deg, #8b7bff, #4b35d6); }
 .row .avatar.c { background: linear-gradient(135deg, #ffb86b, #e0702a); }
@@ -732,12 +649,12 @@ footer.site a { color: var(--ink-faint); }
 .row em { color: #7C8898; font-size: 0.74rem; font-style: normal; display: block; }
 .row .when { margin-left: auto; color: #6A7483; font-size: 0.68rem; flex: none; }
 
-/* --- Kapanis cagrisi ----------------------------------------------------- */
+/* --- Kapanis ------------------------------------------------------------ */
 
 .finale {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, #111A2E, #080B14);
+  background: linear-gradient(160deg, #16203A, #070A12);
   border-top: 1px solid var(--rule);
 }
 
@@ -746,30 +663,56 @@ footer.site a { color: var(--ink-faint); }
   position: absolute;
   inset: -40% -10% auto -10%;
   height: 180%;
-  background: radial-gradient(40rem 24rem at 70% 20%, rgba(62, 123, 250, .3), transparent 70%);
+  background: radial-gradient(40rem 24rem at 60% 25%, rgba(62, 123, 250, .32), transparent 70%);
   pointer-events: none;
 }
 
-.finale > .inner { position: relative; text-align: center; }
-.finale h2 { color: #F1F6FC; margin-inline: auto; max-width: 18ch; }
-.finale p { color: #9DA8B8; margin: 0.8rem auto 1.8rem; max-width: 42ch; }
+.finale > .inner { position: relative; text-align: center; padding-block: clamp(4rem, 8vw, 7rem); }
+
+.finale h2 {
+  border-top: 0;
+  padding-top: 0;
+  margin: 0 auto 0.9rem;
+  color: #F2F7FD;
+  font-size: clamp(2rem, 4.4vw, 3.2rem);
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+  max-width: 16ch;
+}
+
+.finale p { color: #9DA8B8; margin: 0 auto 2rem; max-width: 44ch; font-size: 1.05rem; }
+
+/* =======================================================================
+   Hareket — hepsi CSS; sayfa hareketsiz halde tam.
+   ======================================================================= */
 
 @media (prefers-reduced-motion: no-preference) {
-  .finale::before { animation: breathe 10s ease-in-out infinite; }
+  @keyframes rise { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
+  @keyframes seal-in { from { opacity: 0; transform: scale(.94); filter: blur(7px); } to { opacity: 1; transform: none; filter: none; } }
+  @keyframes lift { from { opacity: 0; transform: translateY(32px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes breathe { 0%, 100% { opacity: .8; transform: scale(1); } 50% { opacity: 1; transform: scale(1.05); } }
+
+  .hero::before, .finale::before { animation: breathe 11s ease-in-out infinite; }
+
+  .hero .mark   { animation: seal-in 800ms cubic-bezier(.2, .7, .3, 1) both; }
+  .hero h1      { animation: rise 750ms cubic-bezier(.2, .7, .3, 1) 100ms both; }
+  .hero .lede   { animation: rise 750ms cubic-bezier(.2, .7, .3, 1) 200ms both; }
+  .hero-actions { animation: rise 750ms cubic-bezier(.2, .7, .3, 1) 300ms both; }
+  .hero .trust  { animation: rise 750ms cubic-bezier(.2, .7, .3, 1) 380ms both; }
+  .hero .phone  { animation: lift 950ms cubic-bezier(.2, .7, .3, 1) 240ms both; }
+
+  .hero .thread > * { animation: pop 420ms cubic-bezier(.2, .7, .3, 1) both; }
+  .hero .thread > *:nth-child(1) { animation-delay: 820ms; }
+  .hero .thread > *:nth-child(2) { animation-delay: 1020ms; }
+  .hero .thread > *:nth-child(3) { animation-delay: 1280ms; }
+  .hero .thread > *:nth-child(4) { animation-delay: 1580ms; }
 
   @supports (animation-timeline: view()) {
-    /* Dikey eksen: yatay kaydirmaya bagli olsaydi sagdaki telefonlar,
-       kullanici seridi kaydirana kadar gorunmez kalirdi. */
-    .shot {
+    .feature-text > *, .claim p, .finale h2, .finale p, .finale .cta, .feature-media .phone {
       animation: rise linear both;
       animation-timeline: view();
-      animation-range: entry 0% entry 45%;
-    }
-
-    .finale h2, .finale p, .finale .cta {
-      animation: rise linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 45%;
+      animation-range: entry 0% entry 42%;
     }
   }
 }
