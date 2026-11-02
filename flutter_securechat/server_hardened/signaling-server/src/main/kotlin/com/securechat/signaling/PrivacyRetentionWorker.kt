@@ -30,15 +30,18 @@ object PrivacyRetentionWorker {
     private val healthy = AtomicBoolean(false)
     private var job: Job? = null
     private var fcmTokenStore: FcmTokenStore? = null
+    private var apnsVoipTokenStore: ApnsVoipTokenStore? = null
     private var unhealthyHandler: (suspend () -> Unit)? = null
 
     @Synchronized
     fun start(
         fcmTokenStore: FcmTokenStore,
+        apnsVoipTokenStore: ApnsVoipTokenStore? = null,
         onUnhealthy: suspend () -> Unit = {},
     ) {
         if (job != null) return
         this.fcmTokenStore = fcmTokenStore
+        this.apnsVoipTokenStore = apnsVoipTokenStore
         this.unhealthyHandler = onUnhealthy
 
         // No listener is created until this transaction succeeds.
@@ -49,7 +52,7 @@ object PrivacyRetentionWorker {
             while (isActive) {
                 delay(nextDelay)
                 try {
-                    cleanupTransaction(ServerPrivacy.config, fcmTokenStore)
+                    cleanupTransaction(ServerPrivacy.config, fcmTokenStore, apnsVoipTokenStore)
                     healthy.set(true)
                     nextDelay = NORMAL_INTERVAL_MILLIS
                 } catch (error: Exception) {
@@ -78,7 +81,8 @@ object PrivacyRetentionWorker {
 
     /** Visible for integration tests and operational maintenance commands. */
     fun runOnce(): RetentionResult = try {
-        cleanupTransaction(ServerPrivacy.config, fcmTokenStore).also { healthy.set(true) }
+        cleanupTransaction(ServerPrivacy.config, fcmTokenStore, apnsVoipTokenStore)
+            .also { healthy.set(true) }
     } catch (error: Exception) {
         healthy.set(false)
         throw IllegalStateException("Privacy retention cleanup failed", error)
@@ -86,11 +90,12 @@ object PrivacyRetentionWorker {
 
     /** Explicit-config boundary used by PostgreSQL retention integration tests. */
     internal fun runOnce(config: PrivacyConfig): RetentionResult =
-        cleanupTransaction(config, null)
+        cleanupTransaction(config, null, null)
 
     private fun cleanupTransaction(
         config: PrivacyConfig,
         tokenStore: FcmTokenStore?,
+        voipTokenStore: ApnsVoipTokenStore?,
     ): RetentionResult {
         return Database.getConnection().use { connection ->
             connection.autoCommit = false
@@ -107,11 +112,19 @@ object PrivacyRetentionWorker {
                     statement.setInt(1, config.pushTokenRetentionDays)
                     statement.executeUpdate()
                 }
+                // Kalici VoIP token satirlari ayni pencereye tabidir; silme
+                // store instance'i olmadan da yurur, yoksa gonderici
+                // kapaliyken satirlar sinirsiz birikirdi.
+                val voipTokens = ApnsVoipTokenStore.purgeExpired(
+                    connection,
+                    config.pushTokenRetentionDays,
+                )
                 connection.commit()
                 val pushCutoff = System.currentTimeMillis() -
                     config.pushTokenRetentionDays * 86_400_000L
                 tokenStore?.purgeExpiredMemory(pushCutoff)
-                RetentionResult(pushTokens, abuseReports)
+                voipTokenStore?.purgeExpiredMemory(pushCutoff)
+                RetentionResult(pushTokens, abuseReports, voipTokens)
             } catch (error: Exception) {
                 connection.rollback()
                 throw error
@@ -121,9 +134,10 @@ object PrivacyRetentionWorker {
         }.also { result ->
             if (result.total > 0) {
                 retentionLog.info(
-                    "[Privacy] Retention cleanup: push_tokens={}, abuse_reports={}",
+                    "[Privacy] Retention cleanup: push_tokens={}, abuse_reports={}, voip_tokens={}",
                     result.pushTokenRows,
                     result.abuseReportRows,
+                    result.voipTokenRows,
                 )
             }
         }
@@ -134,6 +148,7 @@ object PrivacyRetentionWorker {
             val current = job
             job = null
             fcmTokenStore = null
+            apnsVoipTokenStore = null
             unhealthyHandler = null
             healthy.set(false)
             current
@@ -145,7 +160,8 @@ object PrivacyRetentionWorker {
 data class RetentionResult(
     val pushTokenRows: Int,
     val abuseReportRows: Int,
+    val voipTokenRows: Int = 0,
 ) {
     val total: Int
-        get() = pushTokenRows + abuseReportRows
+        get() = pushTokenRows + abuseReportRows + voipTokenRows
 }

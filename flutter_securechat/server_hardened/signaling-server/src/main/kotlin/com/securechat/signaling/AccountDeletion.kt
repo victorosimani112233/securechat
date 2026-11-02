@@ -17,7 +17,7 @@ private val log = LoggerFactory.getLogger("AccountDeletion")
  *
  * Burada iki sey ayrilir:
  *
- *  1. **Kalici durum** — `fcm_tokens` ve `users` tek
+ *  1. **Kalici durum** — `fcm_tokens`, `apns_voip_tokens` ve `users` tek
  *     transaction'da silinir. Commit oldugu anda hesap authenticate
  *     edilemez hale gelir: `users` satiri yoksa hicbir token dogrulanamaz.
  *  2. **Gecici durum** — process RAM'i, acik socket ve kisa TTL'li Redis
@@ -53,11 +53,16 @@ object AccountDeletion {
         userRegistry: UserRegistry,
         fcmTokenStore: FcmTokenStore?,
         expectedEpoch: String? = null,
+        apnsVoipTokenStore: ApnsVoipTokenStore? = null,
     ): Result = execute(
         userId = userId,
         expectedEpoch = expectedEpoch,
         steps = listOf(
             PurgeStep("push_cache") { fcmTokenStore?.removeToken(userId) },
+            // Kalici satir zaten gitti; bu adim process RAM'indeki kopyayi
+            // dusurur, yoksa silinen hesaba retention suresince olu bir
+            // VoIP token'a push denenirdi.
+            PurgeStep("apns_voip_cache") { apnsVoipTokenStore?.removeToken(userId) },
             PurgeStep("registry") { userRegistry.removeUser(userId) },
             PurgeStep("credential_cache") { AuthService.forgetAccount(userId) },
             PurgeStep("socket") { connectionManager.closeUserSocket(userId) },
@@ -96,6 +101,7 @@ object AccountDeletion {
                     statement.setString(1, ServerPrivacy.blindIndex("push-user", userId))
                     statement.executeUpdate()
                 }
+                ApnsVoipTokenStore.deleteAccount(connection, userId)
                 val removed = connection.prepareStatement(
                     "DELETE FROM users WHERE user_id = ?::uuid",
                 ).use { statement ->

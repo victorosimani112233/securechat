@@ -80,6 +80,16 @@ class AccountDeletionIntegrationTest {
                 statement.setString(2, "v4:sealed-token")
                 statement.executeUpdate()
             }
+            // iOS cihazlarin VoIP token'i ayri tabloda durur; ayni silme
+            // transaction'ina girmezse hesap gittikten sonra retention
+            // suresince geride kalirdi.
+            connection.prepareStatement(
+                "INSERT INTO apns_voip_tokens(user_index, token) VALUES (?, ?)",
+            ).use { statement ->
+                statement.setString(1, voipIndex(userId))
+                statement.setString(2, "v5:sealed-voip-token")
+                statement.executeUpdate()
+            }
         }
         CredentialState.clearCache()
         return userId
@@ -100,13 +110,22 @@ class AccountDeletionIntegrationTest {
                 statement.setString(1, ServerPrivacy.blindIndex("push-user", userId))
                 statement.executeQuery().use { rows -> rows.next(); total += rows.getInt(1) }
             }
+            connection.prepareStatement(
+                "SELECT COUNT(*) FROM apns_voip_tokens WHERE user_index = ?",
+            ).use { statement ->
+                statement.setString(1, voipIndex(userId))
+                statement.executeQuery().use { rows -> rows.next(); total += rows.getInt(1) }
+            }
             total
         }
+
+    private fun voipIndex(userId: String): String =
+        ServerPrivacy.blindIndex(ApnsVoipTokenStore.USER_INDEX_LABEL, userId)
 
     @Test
     fun `deletion removes every durable copy in one transaction`() = runBlocking {
         val userId = newAccountWithCopies()
-        assertEquals(2, copyCount(userId))
+        assertEquals(3, copyCount(userId))
         val token = AuthService.issueToken(userId)
 
         val result = AccountDeletion.execute(userId, steps = emptyList())
@@ -181,7 +200,7 @@ class AccountDeletionIntegrationTest {
             Database.init(postgres.jdbcUrl, postgres.username, postgres.password)
         }
         // Kalici kayit dokunulmadan durur; istemci yeniden deneyebilir.
-        assertEquals(2, copyCount(userId))
+        assertEquals(3, copyCount(userId))
     }
 
     private companion object {

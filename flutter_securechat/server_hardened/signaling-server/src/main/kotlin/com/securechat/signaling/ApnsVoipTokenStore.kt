@@ -21,11 +21,11 @@ private val log = LoggerFactory.getLogger("ApnsVoipTokenStore")
  * Blind index etiketi bilerek `fcm_tokens`'inkinden farklidir: ayni olsaydi
  * veritabanini okuyan biri iki tabloyu ayni kullanici uzerinden eslestirebilirdi.
  */
-internal class ApnsVoipTokenStore internal constructor(
+class ApnsVoipTokenStore internal constructor(
     private val cipher: FcmTokenCipher = FcmTokenCipher.fromEnvironment(),
     private val retentionDays: Int = ServerPrivacy.config.pushTokenRetentionDays,
     private val userIndexProvider: (String) -> String = {
-        ServerPrivacy.blindIndex("apns-voip-user", it)
+        ServerPrivacy.blindIndex(USER_INDEX_LABEL, it)
     },
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
@@ -88,26 +88,6 @@ internal class ApnsVoipTokenStore internal constructor(
 
     fun purgeExpiredMemory(cutoffMillis: Long) {
         tokens.entries.removeIf { (_, token) -> token.registeredAtMillis < cutoffMillis }
-    }
-
-    /** Retention isi: suresi gecmis satirlari siler, silinen sayisini doner. */
-    fun purgeExpiredRows(connection: Connection, cutoffMillis: Long): Int =
-        connection.prepareStatement(
-            "DELETE FROM apns_voip_tokens WHERE registered_on < ?",
-        ).use { statement ->
-            statement.setDate(1, java.sql.Date(cutoffMillis))
-            statement.executeUpdate()
-        }
-
-    /** Hesap silme icin; cagiran kendi transaction'ini yonetir. */
-    fun deleteDurableRow(connection: Connection, userId: String): Int {
-        val userIndex = indexFor(normalizeUserId(userId))
-        return connection.prepareStatement(
-            "DELETE FROM apns_voip_tokens WHERE user_index = ?",
-        ).use { statement ->
-            statement.setString(1, userIndex)
-            statement.executeUpdate()
-        }
     }
 
     private fun upsertToDb(userIndex: String, token: String) {
@@ -233,6 +213,48 @@ internal class ApnsVoipTokenStore internal constructor(
     companion object {
         private const val MAX_STORED_TOKEN_CHARS = 8_192
         private const val MILLIS_PER_DAY = 86_400_000L
+
+        /**
+         * Blind index etiketi.
+         *
+         * `fcm_tokens`'in "push-user" etiketinden bilerek farklidir; ayni
+         * olsaydi veritabanini okuyan biri iki tabloyu ayni kullanici
+         * uzerinden eslestirebilirdi.
+         */
+        internal const val USER_INDEX_LABEL = "apns-voip-user"
+
+        /**
+         * Hesap silme. `AccountRecovery.deleteAccount` ile ayni sozlesme:
+         * cagiran kendi transaction'ini yonetir, burada commit edilmez.
+         *
+         * Instance gerektirmez; boylece silme yolu bir store'un kurulmus
+         * olmasina bagli degildir. Bagli olsaydi, store'un olmadigi bir
+         * yapilandirmada token satiri hesap silindikten sonra retention
+         * suresince geride kalirdi.
+         */
+        fun deleteAccount(connection: Connection, userId: String): Int =
+            connection.prepareStatement(
+                "DELETE FROM apns_voip_tokens WHERE user_index = ?",
+            ).use { statement ->
+                statement.setString(
+                    1,
+                    ServerPrivacy.blindIndex(USER_INDEX_LABEL, normalizeUserId(userId)),
+                )
+                statement.executeUpdate()
+            }
+
+        /**
+         * Retention isi: penceresi gecmis satirlari siler, silinen sayisini
+         * doner. Gun hassasiyeti `fcm_tokens` ile ayni; tam kayit zamani
+         * tutulmadigi icin kesim de gun uzerinden yurur.
+         */
+        fun purgeExpired(connection: Connection, retentionDays: Int): Int =
+            connection.prepareStatement(
+                "DELETE FROM apns_voip_tokens WHERE registered_on < CURRENT_DATE - ?",
+            ).use { statement ->
+                statement.setInt(1, retentionDays)
+                statement.executeUpdate()
+            }
 
         private fun normalizeUserId(value: String): String = UUID.fromString(value).toString()
 

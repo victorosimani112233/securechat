@@ -274,6 +274,7 @@ fun Application.configureRoutes(
     fcmTokenStore: FcmTokenStore? = null,
     fcmPushSender: FcmPushSender? = null,
     attachmentStore: AttachmentStore? = null,
+    apnsVoipTokenStore: ApnsVoipTokenStore? = null,
 ) {
     routing {
         recoveryAuthRoutes()
@@ -653,6 +654,10 @@ fun Application.configureRoutes(
             }
             AuditLog.log(userId = authedUserId, eventType = "USER_LOGOUT", ipAddress = ip)
             fcmTokenStore?.removeToken(authedUserId)
+            // Cikisla birlikte VoIP token'i da duser; yoksa cihaz baska bir
+            // hesapla girdiginde eski hesabin cagrilari icin calmaya devam
+            // ederdi.
+            runCatching { apnsVoipTokenStore?.removeToken(authedUserId) }
             call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
         }
 
@@ -668,6 +673,7 @@ fun Application.configureRoutes(
                     userRegistry = userRegistry,
                     fcmTokenStore = fcmTokenStore,
                     expectedEpoch = call.attributes[authenticatedEpochKey],
+                    apnsVoipTokenStore = apnsVoipTokenStore,
                 )
                 // Deletion audit is intentionally unlinkable to the deleted UUID.
                 AuditLog.log(eventType = "ACCOUNT_DELETED", ipAddress = ip)
@@ -703,6 +709,7 @@ fun Application.configureRoutes(
                     connectionManager = connectionManager,
                     userRegistry = userRegistry,
                     fcmTokenStore = fcmTokenStore,
+                    apnsVoipTokenStore = apnsVoipTokenStore,
                 )
             },
         )

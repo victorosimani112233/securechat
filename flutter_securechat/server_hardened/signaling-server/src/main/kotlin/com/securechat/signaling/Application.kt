@@ -103,9 +103,13 @@ fun main() {
         FcmPushSender.DIAGNOSTIC_REVISION,
         fcmPushSender.isOperational,
     )
+    // APNs VoIP token'lari ayri tabloda durur; store, gonderici
+    // yapilandirilmis olmasa da kurulur ki kayit, hesap silme ve retention
+    // yollari tek bir koda bagli olsun.
+    val apnsVoipTokenStore = ApnsVoipTokenStore()
     val connectionManager = ConnectionManager(fcmPushSender)
     val userRegistry = UserRegistry()
-    PrivacyRetentionWorker.start(fcmTokenStore) {
+    PrivacyRetentionWorker.start(fcmTokenStore, apnsVoipTokenStore) {
         connectionManager.closeAllConnections()
     }
     val attachmentStore = AttachmentStore.fromEnvironment()
@@ -138,7 +142,14 @@ fun main() {
             responseWriteTimeoutSeconds = 30
         },
     ) {
-        signalingModule(connectionManager, userRegistry, fcmTokenStore, fcmPushSender, attachmentStore)
+        signalingModule(
+            connectionManager,
+            userRegistry,
+            fcmTokenStore,
+            fcmPushSender,
+            attachmentStore,
+            apnsVoipTokenStore,
+        )
 
         // Graceful shutdown hook
         Runtime.getRuntime().addShutdownHook(Thread {
@@ -182,6 +193,7 @@ fun Application.signalingModule(
     fcmTokenStore: FcmTokenStore,
     fcmPushSender: FcmPushSender,
     attachmentStore: AttachmentStore? = null,
+    apnsVoipTokenStore: ApnsVoipTokenStore? = null,
 ) {
     // Bloklayan PostgreSQL/Redis cagrilari Netty event-loop'unda calisirsa
     // es zamanlilik cekirdek sayisiyla sinirlanir ve ayni thread'leri
@@ -233,5 +245,12 @@ fun Application.signalingModule(
     }
 
     configureWebSocket(connectionManager, userRegistry)
-    configureRoutes(connectionManager, userRegistry, fcmTokenStore, fcmPushSender, attachmentStore)
+    configureRoutes(
+        connectionManager,
+        userRegistry,
+        fcmTokenStore,
+        fcmPushSender,
+        attachmentStore,
+        apnsVoipTokenStore,
+    )
 }

@@ -44,9 +44,17 @@ class ApnsVoipTokenStoreIntegrationTest {
         ),
     )
 
-    /** Deterministic ama uretimden bagimsiz blind index. */
+    /**
+     * Uretimdeki ayni etiket ve ayni anahtar.
+     *
+     * Test-ozel bir index saglayicisi enjekte etmek daha yalitilmis olurdu
+     * ama yanlis olurdu: hesap silme ve retention yollari artik instance
+     * tasimayan statiklerden geciyor ve onlar `ServerPrivacy` kullaniyor.
+     * Burada ayri bir anahtar kullanmak, o yollarin satiri bulamadigi
+     * gercegini gizlerdi.
+     */
     private fun index(userId: String): String =
-        PrivacyPrimitives(privacyConfig).blindIndex("apns-voip-user", userId)
+        ServerPrivacy.blindIndex(ApnsVoipTokenStore.USER_INDEX_LABEL, userId)
 
     private val token = "a".repeat(64)
     private val other = "b".repeat(64)
@@ -94,8 +102,7 @@ class ApnsVoipTokenStoreIntegrationTest {
     private fun store(nowMillis: () -> Long = System::currentTimeMillis) =
         ApnsVoipTokenStore(
             cipher = cipher,
-            retentionDays = 30,
-            userIndexProvider = ::index,
+            retentionDays = RETENTION_DAYS,
             nowMillis = nowMillis,
         )
 
@@ -150,7 +157,7 @@ class ApnsVoipTokenStoreIntegrationTest {
         val primitives = PrivacyPrimitives(privacyConfig)
         assertNotEquals(
             primitives.blindIndex("push-user", user),
-            primitives.blindIndex("apns-voip-user", user),
+            primitives.blindIndex(ApnsVoipTokenStore.USER_INDEX_LABEL, user),
         )
     }
 
@@ -219,7 +226,7 @@ class ApnsVoipTokenStoreIntegrationTest {
 
         Database.getConnection().use { connection ->
             connection.autoCommit = false
-            assertEquals(1, store.deleteDurableRow(connection, user))
+            assertEquals(1, ApnsVoipTokenStore.deleteAccount(connection, user))
             connection.rollback()
         }
         // Rollback sonrasi satir geri gelir: silme cagiranin transaction'ina bagli.
@@ -227,7 +234,7 @@ class ApnsVoipTokenStoreIntegrationTest {
 
         Database.getConnection().use { connection ->
             connection.autoCommit = false
-            store.deleteDurableRow(connection, user)
+            ApnsVoipTokenStore.deleteAccount(connection, user)
             connection.commit()
         }
         assertEquals(0, store().getTokenCount())
@@ -251,10 +258,7 @@ class ApnsVoipTokenStoreIntegrationTest {
         }
 
         val removed = Database.getConnection().use { connection ->
-            store.purgeExpiredRows(
-                connection,
-                System.currentTimeMillis() - 30L * 86_400_000L,
-            )
+            ApnsVoipTokenStore.purgeExpired(connection, RETENTION_DAYS)
         }
 
         assertEquals(1, removed)
@@ -284,6 +288,22 @@ class ApnsVoipTokenStoreIntegrationTest {
     }
 
     @Test
+    fun `account deletion goes through the same index the registration wrote`() {
+        truncate()
+        val user = UUID.randomUUID().toString()
+        store().registerToken(user, token)
+
+        // Statik silme yolu kendi blind index'ini uretir. Etiket ya da anahtar
+        // kayit yolundan ayrisirsa satir bulunamaz ve silme sessizce 0 doner —
+        // hesap silindigi halde token geride kalir.
+        val removed = Database.getConnection().use { connection ->
+            ApnsVoipTokenStore.deleteAccount(connection, user)
+        }
+        assertEquals(1, removed)
+        assertEquals(0, store().getTokenCount())
+    }
+
+    @Test
     fun `an uppercase token is normalised so the same device is one row`() {
         truncate()
         val user = UUID.randomUUID().toString()
@@ -293,5 +313,9 @@ class ApnsVoipTokenStoreIntegrationTest {
 
         assertEquals("a".repeat(64), store.getToken(user))
         assertEquals(1, storedColumns().third)
+    }
+
+    private companion object {
+        const val RETENTION_DAYS = 30
     }
 }
