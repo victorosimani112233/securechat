@@ -185,3 +185,278 @@ footer.site {
 footer.site a { color: var(--ink-faint); }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ===========================================================================
+   Tanitim sayfasi (index.html, <body class="lp">)
+
+   Duzen: tek kolonluk belge akisi; tek bir tam genislikte panel cihaz ile
+   sunucuyu yan yana koyar. Sayfanin tezi "sunucu ne gorur" oldugu icin bunu
+   anlatmak yerine GOSTERIYOR: insan tarafi degisken genislikli yazi tipiyle,
+   sunucu tarafi monospace ve ciphertext ile. Kontrast tezin kendisi.
+
+   Yazi tipi secimi kisitli ve bilincli: CSP `default-src 'none'` oldugu icin
+   harici font YUKLENEMEZ (Google Fonts dahil). Gizlilik sayfasinin ucuncu
+   tarafa istek atmamasi zaten dogru davranis. Hiyerarsi bu yuzden olcek,
+   agirlik ve harf araligiyla kurulur.
+   =========================================================================== */
+
+:root {
+  --vault: #121a1d;
+  --vault-ink: #d4ded9;
+  --vault-faint: #7d8c89;
+  --vault-rule: #26332f;
+  --cipher: #7fc0a6;
+  --bubble: #e8f1ed;
+  --bubble-ink: #16211d;
+  --mark: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f5f4b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.4'/%3E%3Cpath d='M6.6 9.8 12 13.6l5.4-3.8'/%3E%3Cpath d='M6.6 9.8h10.8v5.1H6.6z'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --vault: #0d1316;
+    --vault-ink: #d4ded9;
+    --vault-faint: #76857f;
+    --vault-rule: #1f2a27;
+    --cipher: #6fc3a4;
+    --bubble: #223029;
+    --bubble-ink: #e4ece7;
+    --mark: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236fc3a4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.4'/%3E%3Cpath d='M6.6 9.8 12 13.6l5.4-3.8'/%3E%3Cpath d='M6.6 9.8h10.8v5.1H6.6z'/%3E%3C/svg%3E");
+  }
+}
+
+:root[data-theme="dark"] {
+  --vault: #0d1316;
+  --vault-ink: #d4ded9;
+  --vault-faint: #76857f;
+  --vault-rule: #1f2a27;
+  --cipher: #6fc3a4;
+  --bubble: #223029;
+  --bubble-ink: #e4ece7;
+  --mark: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236fc3a4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.4'/%3E%3Cpath d='M6.6 9.8 12 13.6l5.4-3.8'/%3E%3Cpath d='M6.6 9.8h10.8v5.1H6.6z'/%3E%3C/svg%3E");
+}
+
+/* Mühür isareti butun sayfalarin basliginda. Inline SVG yerine data URI:
+   CSP img-src 'self' data: izin veriyor ve bes dosyaya ayri ayri SVG
+   gommek yerine tek yerden geliyor. */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.brand::before {
+  content: "";
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  background: var(--mark) center / contain no-repeat;
+}
+
+/* --- Tanitim sayfasi akisi --------------------------------------------- */
+
+.lp .hero { padding-bottom: 0.4rem; }
+
+.lp h1 {
+  font-size: clamp(1.9rem, 6vw, 2.85rem);
+  letter-spacing: -0.028em;
+  margin-bottom: 0.9rem;
+  max-width: 30ch;
+}
+
+.lp .lede {
+  font-size: 1.08rem;
+  line-height: 1.6;
+  max-width: 54ch;
+  margin-bottom: 2rem;
+}
+
+/* Belge sayfalarinda h2 ustunde cizgi var; tanitim sayfasinda bolumler
+   kendi baslik etiketini tasiyor, cizgi gurultu olurdu. */
+.lp h2 {
+  border-top: 0;
+  padding-top: 0;
+  margin: 3.2rem 0 0.8rem;
+  font-size: clamp(1.25rem, 3.4vw, 1.5rem);
+  letter-spacing: -0.015em;
+}
+
+.lp .eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 3.2rem 0 0;
+}
+
+.lp .eyebrow + h2 { margin-top: 0.3rem; }
+
+/* --- Cihaz / sunucu paneli -------------------------------------------- */
+
+.split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 0 0 0.9rem;
+}
+
+@media (min-width: 46rem) {
+  .split { grid-template-columns: 1fr 1fr; }
+}
+
+.pane {
+  min-width: 0;
+  padding: 1.15rem 1.2rem 1.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.pane--device { background: var(--surface); }
+
+.pane--server {
+  background: var(--vault);
+  color: var(--vault-ink);
+}
+
+.pane h3 {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.pane--server h3 { color: var(--vault-faint); }
+
+.bubble {
+  background: var(--bubble);
+  color: var(--bubble-ink);
+  border-radius: 12px 12px 12px 3px;
+  padding: 0.7rem 0.85rem 0.5rem;
+  max-width: 22rem;
+  font-size: 0.97rem;
+  line-height: 1.5;
+}
+
+.bubble .stamp {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sunucu tarafi: gercek satir bicimi. Hizalama icin monospace sart. */
+.wire {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+               "Liberation Mono", monospace;
+  font-size: 0.79rem;
+  line-height: 1.75;
+  overflow-x: auto;
+}
+
+.wire div {
+  display: grid;
+  grid-template-columns: 4.4rem minmax(0, 1fr);
+  gap: 0.2rem 0.7rem;
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--vault-rule);
+}
+
+.wire div:first-child { border-top: 0; }
+.wire b { font-weight: 400; color: var(--vault-faint); }
+.wire code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 1em;
+  color: var(--cipher);
+  word-break: break-all;
+}
+.wire span {
+  grid-column: 2;
+  color: var(--vault-faint);
+  font-size: 0.92em;
+}
+
+.pane .note {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-faint);
+}
+
+.pane--server .note { color: var(--vault-faint); }
+
+.caption {
+  font-size: 0.86rem;
+  color: var(--ink-faint);
+  margin: 0 0 2.4rem;
+}
+
+/* --- Ozellik listesi -------------------------------------------------- */
+
+.cards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  margin: 0 0 1.2rem;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 40rem) {
+  .cards { grid-template-columns: 1fr 1fr; }
+}
+
+.cards li {
+  min-width: 0;
+  margin: 0;
+  padding: 0.95rem 1.05rem 1.05rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+}
+
+.cards h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+
+.cards p { margin: 0; font-size: 0.93rem; }
+
+/* --- "Yok" listesi. Urunun bir bolumu, bulunmayan seylerden olusuyor. - */
+
+.absent {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.4rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.absent li {
+  margin: 0;
+  padding-left: 1.6rem;
+  position: relative;
+  font-size: 0.95rem;
+}
+
+.absent li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 0.85rem;
+  height: 1px;
+  background: var(--accent);
+}
+
+.lp footer.site { margin-top: 3.8rem; }
