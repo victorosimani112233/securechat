@@ -780,6 +780,13 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   func initialize() {
     guard provider == nil else { return }
     let configuration = CXProviderConfiguration(localizedName: "Elçim")
+    // Varsayilani `true`: her arama iPhone'un Telefon > Son Aramalar
+    // listesine dusuyor ve oradan iCloud'a senkronlaniyor. Yani kimin kiminle
+    // ne zaman konustugu, uygulamanin disina ve cihazin disina cikiyor —
+    // icerik sifreli olsa bile metadata sizmis olur. Gizlilik sozlesmesi
+    // "davranis analitigi ve kisi eslesmesi cihazda kalir" dedigi icin bu
+    // kapatilmak zorunda.
+    configuration.includesCallsInRecents = false
     configuration.supportsVideo = true
     configuration.maximumCallGroups = 1
     configuration.maximumCallsPerCallGroup = 2

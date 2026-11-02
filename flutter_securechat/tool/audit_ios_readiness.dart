@@ -111,6 +111,17 @@ IosReadinessResult auditIosReadiness(Directory root) {
   if (androidMissing.isNotEmpty) {
     failures.add('Android channel eksigi: $androidMissing');
   }
+  // CXProviderConfiguration.includesCallsInRecents varsayilani `true`:
+  // aramalar iPhone Telefon > Son Aramalar'a duser ve iCloud'a senkronlanir,
+  // yani cagri metadata'si cihazin disina cikar. Sessizce geri donmesin.
+  if (!RegExp(
+    r'includesCallsInRecents\s*=\s*false',
+  ).hasMatch(swift)) {
+    failures.add(
+      'CallKit aramalari iPhone Son Aramalar listesine ve iCloud\'a sizar: '
+      'includesCallsInRecents = false eksik',
+    );
+  }
   if (!swift.contains('channel.invokeMethod("nativeCallAction"') ||
       !read(
         'lib/src/media/native_call_integration.dart',
