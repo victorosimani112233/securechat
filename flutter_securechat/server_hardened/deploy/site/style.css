@@ -467,3 +467,142 @@ footer.site a { color: var(--ink-faint); }
 }
 
 .lp footer.site { margin-top: 3.8rem; }
+
+/* =======================================================================
+   Hareket
+
+   Hepsi CSS. Sunucudaki CSP `default-src 'none'` oldugu icin sayfada
+   JavaScript CALISMAZ; zaten gerekmiyor.
+
+   Iki kural:
+   1. Sayfa hareketsiz halde TAM. Animasyonlar yalnizca
+      `prefers-reduced-motion: no-preference` altinda tanimli, bu yuzden
+      hicbir icerik "opacity: 0" bekleyerek asili kalmaz. Destegi olmayan
+      ya da hareketi kapatmis bir tarayicida sayfa eksiksiz gorunur.
+   2. Vurgu tek yerde: acilis koreografisi. Gerisi dokunusa cevap veren
+      kucuk gecisler.
+   ======================================================================= */
+
+.cards li,
+nav.site a,
+.brand,
+a {
+  transition: color 160ms ease, border-color 200ms ease,
+              transform 240ms cubic-bezier(.2, .7, .3, 1),
+              box-shadow 240ms ease, background-color 200ms ease;
+}
+
+.cards li:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-strong);
+  box-shadow: 0 10px 30px -18px var(--glow-b);
+}
+
+.brand:hover { transform: translateY(-1px); }
+
+nav.site a {
+  position: relative;
+  padding-bottom: 2px;
+}
+
+/* Alt cizgi sagdan degil ortadan acilir; altini cizmek yerine buyur. */
+nav.site a::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  right: 50%;
+  bottom: 0;
+  height: 1px;
+  background: var(--accent);
+  transition: left 220ms ease, right 220ms ease;
+}
+
+nav.site a:hover::after { left: 0; right: 0; }
+nav.site a[aria-current="page"] { text-decoration: none; }
+nav.site a[aria-current="page"]::after { left: 0; right: 0; }
+
+.absent li::before { transition: width 260ms cubic-bezier(.2, .7, .3, 1); }
+.absent li:hover::before { width: 1.35rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+
+  /* --- Acilis koreografisi -------------------------------------------- */
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  @keyframes seal-in {
+    from { opacity: 0; transform: scale(.94); filter: blur(6px); }
+    to   { opacity: 1; transform: none; filter: none; }
+  }
+
+  /* Ikonun parlamasi yavasca nefes alir. Tek dongusel hareket bu. */
+  @keyframes breathe {
+    0%, 100% { opacity: .75; transform: translateX(-50%) scale(1); }
+    50%      { opacity: 1;   transform: translateX(-50%) scale(1.08); }
+  }
+
+  .lp .hero::before { animation: breathe 9s ease-in-out infinite; }
+
+  .lp .hero img.mark { animation: seal-in 800ms cubic-bezier(.2, .7, .3, 1) both; }
+  .lp .hero h1       { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 120ms both; }
+  .lp .hero .lede    { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 220ms both; }
+  .lp .split         { animation: rise 800ms cubic-bezier(.2, .7, .3, 1) 320ms both; }
+
+  /* Sunucu satirlari sirayla yaziliyormus gibi acilir: paket geldikce
+     dolan bir kayit. Genislik animasyonu metni kirpar, bu yuzden maske
+     kullanilir. */
+  @keyframes wire-in {
+    from { opacity: 0; clip-path: inset(0 100% 0 0); }
+    to   { opacity: 1; clip-path: inset(0 0 0 0); }
+  }
+
+  .wire div {
+    animation: wire-in 520ms cubic-bezier(.2, .7, .3, 1) both;
+  }
+
+  .wire div:nth-child(1) { animation-delay: 620ms; }
+  .wire div:nth-child(2) { animation-delay: 820ms; }
+  .wire div:nth-child(3) { animation-delay: 1020ms; }
+
+  /* Imlec yalnizca son satir yazilirken yanip soner, sonra durur. */
+  @keyframes caret {
+    0%, 45%  { opacity: 1; }
+    50%, 95% { opacity: 0; }
+    100%     { opacity: 0; }
+  }
+
+  .wire div:last-child code::after {
+    content: "\2588";
+    margin-left: 0.15em;
+    color: var(--cipher);
+    animation: caret 900ms steps(1, end) 1220ms 3 both;
+  }
+
+  /* Balon gelen satirlarla ayni anda bir kez parlar. */
+  @keyframes bubble-glow {
+    0%, 100% { box-shadow: 0 6px 20px -10px var(--glow-b); }
+    50%      { box-shadow: 0 8px 34px -8px var(--glow-a); }
+  }
+
+  .bubble { animation: bubble-glow 2.4s ease-in-out 700ms 1; }
+
+  /* --- Kaydirmaya bagli acilma ---------------------------------------- */
+
+  /* `view()` destegi olmayan tarayicida bu blok hic uygulanmaz ve bolumler
+     bastan gorunur durumda kalir. Icerigin gorunurlugu animasyona bagli
+     degildir. */
+  @supports (animation-timeline: view()) {
+    .lp .eyebrow,
+    .lp h2,
+    .lp .cards li,
+    .lp .absent li,
+    .lp .scroll {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 42%;
+    }
+  }
+}
