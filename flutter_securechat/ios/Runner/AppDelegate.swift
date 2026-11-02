@@ -4,6 +4,7 @@ import Contacts
 import ContactsUI
 import CallKit
 import PushKit
+import Security
 import UIKit
 import workmanager_apple
 import firebase_messaging
@@ -224,6 +225,18 @@ enum SecureChatContactsAccess {
         self.localVideoThumbnail(call.arguments, result: result)
       case "shareLocalFile":
         self?.shareLocalFile(call.arguments, result: result)
+      case "getOrCreatePushHintKey":
+        do {
+          result(try SecureChatPushHintKeyStore.getOrCreateEncoded())
+        } catch {
+          // Mesajda yalniz OSStatus kodu var; anahtarin kendisi ya da
+          // Keychain sorgusu hicbir kosulda disa verilmez.
+          result(FlutterError(
+            code: "PUSH_HINT_KEY_FAILED",
+            message: (error as NSError).code.description,
+            details: nil
+          ))
+        }
       case "getDiagnosticsMetadata":
         result([
           "versionName": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
@@ -651,6 +664,90 @@ enum SecureChatContactsAccess {
   private func hidePrivacyOverlay() {
     privacyOverlay?.removeFromSuperview()
     privacyOverlay = nil
+  }
+}
+
+/// Push ipucu anahtari — sunucunun muhurledigi tur ipucunu cozen 32 bayt.
+///
+/// Android karsiligi `PushHintKeyStore`: Keystore anahtariyla sarmalanmis,
+/// URL-safe base64 (padding'siz) olarak donuyor. Sunucu tam 32 bayt bekliyor
+/// (`PushHintCipher`).
+///
+/// Erisilebilirlik sinifi KRITIK: `kSecAttrAccessibleAfterFirstUnlock…`.
+/// `WhenUnlocked` ile anahtar, VoIP push cihaz kilitliyken geldiginde — yani
+/// tam ihtiyac duyulan anda — okunamaz ve ipucu cozulemez.
+///
+/// `ThisDeviceOnly` eki iCloud Keychain senkronunu engeller: anahtarin cihaz
+/// disina cikmamasi gizlilik sozlesmesinin geregi.
+///
+/// Anahtar KALICI olmak zorunda. Sunucu onu kayitla birlikte sakliyor ve
+/// ipucunu onunla muhurluyor; her acilista yeni anahtar uretilirse gelen
+/// butun ipuclari cozulemez hale gelir.
+enum SecureChatPushHintKeyStore {
+  private static let service = "com.securechat.push-hint"
+  private static let account = "device_hint_key_v1"
+  private static let keyByteCount = 32
+
+  static func getOrCreateEncoded() throws -> String {
+    if let existing = try read() { return encode(existing) }
+    var raw = Data(count: keyByteCount)
+    let generated = raw.withUnsafeMutableBytes { buffer -> Int32 in
+      guard let base = buffer.baseAddress else { return errSecParam }
+      return SecRandomCopyBytes(kSecRandomDefault, keyByteCount, base)
+    }
+    guard generated == errSecSuccess else { throw failure(generated) }
+    try write(raw)
+    return encode(raw)
+  }
+
+  private static func read() throws -> Data? {
+    var query = baseQuery()
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    if status == errSecItemNotFound { return nil }
+    guard status == errSecSuccess else { throw failure(status) }
+    // Beklenen uzunlukta olmayan bir kayit bozuk: silinir ve yeniden
+    // uretilir. Yanlis uzunluktaki bir anahtari sunucuya gondermek, hicbir
+    // ipucunun cozulemedigi sessiz bir duruma yol acardi.
+    guard let data = item as? Data, data.count == keyByteCount else {
+      SecItemDelete(baseQuery() as CFDictionary)
+      return nil
+    }
+    return data
+  }
+
+  private static func write(_ raw: Data) throws {
+    var attributes = baseQuery()
+    attributes[kSecValueData as String] = raw
+    attributes[kSecAttrAccessible as String] =
+      kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let status = SecItemAdd(attributes as CFDictionary, nil)
+    if status == errSecDuplicateItem {
+      // Baska bir is parcasi ayni anda yazdi; onun degeri gecerlidir.
+      return
+    }
+    guard status == errSecSuccess else { throw failure(status) }
+  }
+
+  private static func baseQuery() -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
+    ]
+  }
+
+  private static func encode(_ raw: Data) -> String {
+    raw.base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+  }
+
+  private static func failure(_ status: OSStatus) -> NSError {
+    NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: nil)
   }
 }
 

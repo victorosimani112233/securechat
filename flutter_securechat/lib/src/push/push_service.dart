@@ -204,10 +204,13 @@ class PlatformPushHintKeyProvider implements PushHintKeyProvider {
 
   @override
   Future<String?> getOrCreateKey() async {
-    if (kIsWeb || !Platform.isAndroid) return null;
+    // iOS de bu anahtari uretiyor: VoIP push'un govdesindeki tur ipucu
+    // onunla muhurleniyor ve anahtar yoksa push ipucusuz gider — telefon
+    // calar ama istemci turu ancak baglandiktan sonra ogrenir.
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return null;
     final value = await _channel.invokeMethod<String>('getOrCreatePushHintKey');
     if (value == null || value.isEmpty) {
-      throw StateError('Android push hint key is unavailable');
+      throw StateError('Device push hint key is unavailable');
     }
     return value;
   }

@@ -9,6 +9,10 @@ const _dartBridgeSources = [
   // PushKit kanali. Listede olmazsa parity kontrolu bu metotlari hic
   // gormez ve bir taraftaki eksik sessiz kalir: audit yine "30/30" der.
   'lib/src/push/voip_push_service.dart',
+  // `getOrCreatePushHintKey` buradan cagriliyor ve uzun sure parity
+  // kontrolunun disinda kaldi: iOS tarafinda metot hic yokken audit
+  // "iOS method eslesmesi: 30/30" diyordu.
+  'lib/src/push/push_service.dart',
 ];
 
 const _androidOnlyMethods = {
@@ -147,6 +151,16 @@ IosReadinessResult auditIosReadiness(Directory root) {
         !voipDart.contains("'$callback'")) {
       failures.add('PushKit -> Dart $callback sozlesmesi eksik');
     }
+  }
+  // Push ipucu anahtari VoIP push cihaz KILITLIYKEN okunmak zorunda.
+  // `WhenUnlocked` sinifi ile anahtar tam ihtiyac duyulan anda okunamaz ve
+  // ipucu cozulemez; `ThisDeviceOnly` eki ise anahtarin iCloud Keychain ile
+  // cihaz disina cikmasini engeller.
+  if (!swift.contains('kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly')) {
+    failures.add(
+      'Push ipucu anahtari yanlis Keychain erisilebilirlik sinifinda: '
+      'kilitli cihazda okunamaz ya da iCloud ile senkronlanir',
+    );
   }
   // PushKit kaydi guclu bir referansta tutulmali; yerel degiskende kalirsa
   // serbest kalir ve cihaz tokeni hic gelmez.
