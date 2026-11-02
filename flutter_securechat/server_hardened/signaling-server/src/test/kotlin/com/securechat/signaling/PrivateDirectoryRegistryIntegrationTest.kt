@@ -331,6 +331,11 @@ class PrivateDirectoryRegistryIntegrationTest {
                 setOf(
                     "users",
                     "fcm_tokens",
+                    // VoIP token'i ayri tabloda; `fcm_tokens` ile ayni gizlilik
+                    // ozellikleri (blind index + AEAD + gun hassasiyeti) ama
+                    // FARKLI blind index etiketi, yani iki tablo ayni kullanici
+                    // uzerinden eslestirilemez.
+                    "apns_voip_tokens",
                     "registration_grant_use",
                     "directory_quota",
                     "olm_one_time_prekeys",
