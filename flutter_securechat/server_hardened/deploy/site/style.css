@@ -256,17 +256,17 @@ footer.site a { color: var(--ink-faint); }
 /* =======================================================================
    Tanitim sayfasi (index.html, <body class="lp">)
 
-   Duzen: tam genislikte BANTLAR. Her bant ekranin tamamini kaplar, icindeki
-   `.inner` icerigi 76rem'de toplar ve yan boslugu tasir. Hukuki sayfalar
-   `.wrap` ile dar kalir — orada olcut okunabilirlik, burada ekranin
-   kendisi.
+   Burasi kullaniciya bakar, mühendise degil: sayfa urunu GOSTERIR, nasil
+   calistigini anlatmaz. Teknik ayrinit merak edenin yeri Gizlilik
+   Politikasi; oraya bir satirla baglanir.
 
-   Tez "sunucu ne gorur" oldugu icin hero iki kolon: solda insanin okudugu
-   cumle, sagda sunucunun gordugu satirlar. Genis ekranda ikisi yan yana
-   durdugunda karsitlik tek bakista okunuyor.
+   Duzen: tam genislikte bantlar; her bandin icindeki `.inner` icerigi
+   76rem'de toplar ve yan boslugu tasir. Hukuki sayfalar `.wrap` ile dar
+   kalir.
 
-   Yazi tipi sistem yigini: CSP harici font yuklemeye izin vermiyor.
-   Hiyerarsi olcek, agirlik ve harf araligiyla kuruluyor.
+   Gorsel: uygulamanin kendi sohbet ekrani CSS ile kuruluyor — koyu zemin,
+   azure giden balon, tarih cipi. Ekran goruntusu yerine CSS cunku QA
+   goruntuleri test verisi tasiyor.
    ======================================================================= */
 
 .lp { background: var(--paper); }
@@ -280,9 +280,7 @@ footer.site a { color: var(--ink-faint); }
   padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
 }
 
-.band > .inner { padding-block: clamp(3.25rem, 6.5vw, 6rem); }
-
-/* Ikinci zemin: bant sirasi okumayi bolumlere ayirir. */
+.band > .inner { padding-block: clamp(3.5rem, 7vw, 6.5rem); }
 .band--alt { background: var(--surface); border-block: 1px solid var(--rule); }
 
 /* --- Ust cubuk ---------------------------------------------------------- */
@@ -297,21 +295,15 @@ footer.site a { color: var(--ink-faint); }
 }
 
 .topbar > .inner {
-  padding-block: 0.85rem;
+  padding-block: 0.9rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem 2rem;
+  gap: 0.75rem 2rem;
   flex-wrap: wrap;
 }
 
-.topbar nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 1.35rem;
-  font-size: 0.92rem;
-}
-
+.topbar nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1.4rem; font-size: 0.92rem; }
 .topbar nav a { color: var(--ink-faint); text-decoration: none; position: relative; padding-bottom: 2px; }
 .topbar nav a:hover { color: var(--ink); }
 
@@ -331,244 +323,249 @@ footer.site a { color: var(--ink-faint); }
 
 /* --- Hero --------------------------------------------------------------- */
 
-.hero-band {
-  position: relative;
-  overflow: hidden;
-  background: var(--paper);
-}
+.hero-band { position: relative; overflow: hidden; background: var(--paper); }
 
-/* Hale ayri katmanda: bandin kendisine opacity vermek hero metnini de
-   soldururdu. */
 .hero-band::before {
   content: "";
   position: absolute;
-  inset: -20% -10% auto -10%;
-  height: 130%;
-  background: radial-gradient(55rem 30rem at 22% 12%, var(--halo), transparent 70%);
+  inset: -25% -10% auto -10%;
+  height: 140%;
+  background: radial-gradient(50rem 32rem at 20% 15%, var(--halo), transparent 70%);
   pointer-events: none;
 }
 
-.hero-band > .inner { position: relative; }
-
-.hero-band > .inner { padding-block: clamp(3rem, 7vw, 7rem) clamp(3rem, 6vw, 5.5rem); }
+.hero-band > .inner { position: relative; padding-block: clamp(3rem, 7vw, 6.5rem); }
 
 .hero-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: clamp(2.25rem, 4vw, 3.5rem);
+  gap: clamp(2.5rem, 5vw, 4rem);
   align-items: center;
+  justify-items: center;
 }
 
-@media (min-width: 62rem) {
-  .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+@media (min-width: 58rem) {
+  .hero-grid { grid-template-columns: minmax(0, 1fr) auto; justify-items: start; }
 }
 
 .hero-copy { min-width: 0; }
 
 .hero-copy img.mark {
-  width: clamp(3.5rem, 6vw, 4.5rem);
-  height: clamp(3.5rem, 6vw, 4.5rem);
+  width: clamp(3.25rem, 5vw, 4rem);
+  height: clamp(3.25rem, 5vw, 4rem);
   border-radius: 22%;
   display: block;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.4rem;
 }
 
 .lp h1 {
-  font-size: clamp(2.1rem, 5.2vw, 3.6rem);
-  line-height: 1.05;
+  font-size: clamp(2.2rem, 5.4vw, 3.7rem);
+  line-height: 1.04;
   letter-spacing: -0.035em;
   margin: 0 0 1.1rem;
-  max-width: 15ch;
+  max-width: 16ch;
 }
 
 .lp .lede {
-  font-size: clamp(1.02rem, 1.35vw, 1.18rem);
+  font-size: clamp(1.05rem, 1.4vw, 1.22rem);
   line-height: 1.6;
-  max-width: 46ch;
-  margin: 0 0 1.6rem;
+  max-width: 42ch;
+  margin: 0 0 1.9rem;
 }
 
-.hero-meta {
+.cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.8rem 1.4rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
+  color: #06101F;
+  text-decoration: none;
+  font-weight: 650;
+  font-size: 0.98rem;
+  box-shadow: 0 14px 34px -18px var(--glow-b);
+}
+
+.cta-note { margin: 0.9rem 0 0; font-size: 0.86rem; color: var(--ink-faint); }
+
+/* --- Telefon ------------------------------------------------------------ */
+
+.phone {
+  width: min(19rem, 86vw);
+  border-radius: 2.4rem;
+  padding: 0.55rem;
+  background: linear-gradient(160deg, #2A3350, #0B0F1A);
+  box-shadow: 0 50px 90px -50px rgba(0, 0, 0, .85), 0 0 0 1px rgba(255, 255, 255, .06);
+  flex: none;
+}
+
+.screen {
+  border-radius: 2rem;
+  overflow: hidden;
+  background: #0B1017;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.4rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.88rem;
-  color: var(--ink-faint);
+  flex-direction: column;
+  min-height: 29rem;
 }
 
-.hero-meta li { margin: 0; display: flex; align-items: center; gap: 0.45rem; }
+.screen-top {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 1.5rem 0.95rem 0.8rem;
+  border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
 
-.hero-meta li::before {
-  content: "";
-  width: 0.4rem;
-  height: 0.4rem;
+.avatar {
+  width: 2.1rem;
+  height: 2.1rem;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
   flex: none;
 }
 
-/* --- Bolum basliklari --------------------------------------------------- */
+.who { min-width: 0; line-height: 1.25; }
+.who strong { display: block; color: #EAF1F8; font-size: 0.92rem; font-weight: 600; }
+.who span { color: #7C8898; font-size: 0.72rem; }
+
+.thread {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 1rem 0.95rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  background:
+    radial-gradient(30rem 20rem at 85% 8%, rgba(62, 123, 250, .10), transparent 65%),
+    #0B1017;
+}
+
+.daychip {
+  align-self: center;
+  font-size: 0.68rem;
+  color: #8A95A5;
+  background: rgba(255, 255, 255, .05);
+  border-radius: 999px;
+  padding: 0.22rem 0.75rem;
+  margin-bottom: 0.2rem;
+}
+
+.msg {
+  max-width: 78%;
+  padding: 0.55rem 0.7rem 0.4rem;
+  border-radius: 14px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.msg time { display: block; margin-top: 0.2rem; font-size: 0.64rem; opacity: .75; }
+
+.msg.them {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, .055);
+  border: 1px solid rgba(255, 255, 255, .07);
+  border-bottom-left-radius: 4px;
+  color: #DDE5EE;
+}
+
+.msg.me {
+  align-self: flex-end;
+  background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
+  border-bottom-right-radius: 4px;
+  color: #F2F8FF;
+}
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0.75rem 0.95rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 255, 255, .07);
+  color: #788393;
+  font-size: 0.82rem;
+}
+
+.composer::after {
+  content: "";
+  margin-left: auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
+  flex: none;
+}
+
+/* --- Bolumler ----------------------------------------------------------- */
 
 .lp h2 {
   border-top: 0;
   padding-top: 0;
-  margin: 0 0 0.9rem;
-  font-size: clamp(1.45rem, 2.6vw, 2.1rem);
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  margin: 0 0 0.7rem;
+  font-size: clamp(1.5rem, 2.8vw, 2.2rem);
+  letter-spacing: -0.028em;
+  line-height: 1.12;
+  max-width: 20ch;
 }
 
-.lp .eyebrow {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--accent);
-  margin: 0 0 0.6rem;
-}
-
-.lp .prose { max-width: 58ch; margin: 0 0 2rem; }
-.lp .band > .inner > p:last-child { margin-bottom: 0; }
-
-/* --- Cihaz / sunucu paneli --------------------------------------------- */
-
-.split {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1px;
-  background: var(--rule);
-  border: 1px solid var(--rule);
-  border-radius: 14px;
-  overflow: hidden;
-  box-shadow: 0 30px 60px -45px rgba(0, 0, 0, .75);
-  min-width: 0;
-}
-
-@media (min-width: 34rem) and (max-width: 61.99rem) {
-  .split { grid-template-columns: 1fr 1fr; }
-}
-
-.pane {
-  min-width: 0;
-  padding: 1.35rem 1.4rem 1.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-}
-
-.pane--device { background: var(--surface); }
-.pane--server { background: var(--vault); color: var(--vault-ink); }
-
-.pane h3 {
-  margin: 0;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.pane--server h3 { color: var(--vault-faint); }
-
-.bubble {
-  background: linear-gradient(135deg, var(--glow-a), var(--glow-b));
-  color: var(--bubble-ink);
-  border-radius: 16px 16px 16px 4px;
-  padding: 0.8rem 0.95rem 0.6rem;
-  max-width: 24rem;
-  font-size: 1rem;
-  line-height: 1.5;
-  box-shadow: 0 10px 26px -14px var(--glow-b);
-}
-
-.bubble .stamp {
-  display: block;
-  margin-top: 0.35rem;
-  font-size: 0.72rem;
-  color: rgba(255, 255, 255, .8);
-  font-variant-numeric: tabular-nums;
-}
-
-.wire {
-  margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-               "Liberation Mono", monospace;
-  font-size: 0.8rem;
-  line-height: 1.7;
-  overflow-x: auto;
-}
-
-.wire div {
-  display: grid;
-  grid-template-columns: 4.6rem minmax(0, 1fr);
-  gap: 0.15rem 0.75rem;
-  padding: 0.4rem 0;
-  border-top: 1px solid var(--vault-rule);
-}
-
-.wire div:first-child { border-top: 0; }
-.wire b { font-weight: 400; color: var(--vault-faint); }
-.wire code { background: none; border: 0; padding: 0; font-size: 1em; color: var(--cipher); word-break: break-all; }
-.wire span { grid-column: 2; color: var(--vault-faint); font-size: 0.92em; }
-
-.pane .note { margin: 0; font-size: 0.86rem; color: var(--ink-faint); }
-.pane--server .note { color: var(--vault-faint); }
-
-.caption { font-size: 0.86rem; color: var(--ink-faint); margin: 1rem 0 0; }
-
-/* --- Kartlar ------------------------------------------------------------ */
+.lp .prose { max-width: 52ch; margin: 0 0 2.2rem; font-size: 1.02rem; }
+.lp .band > .inner > .prose:last-child { margin-bottom: 0; }
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
   gap: 1rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* Alti kart genis ekranda 4+2 kiriliyordu; uclu iki sira dengeli durur. */
+@media (min-width: 58rem) {
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 .cards li {
   min-width: 0;
   margin: 0;
-  padding: 1.15rem 1.25rem 1.25rem;
+  padding: 1.3rem 1.3rem 1.4rem;
   background: var(--paper);
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .band--alt .cards li { background: var(--paper); }
-.cards h3 { margin: 0 0 0.4rem; font-size: 1rem; color: var(--ink); }
-.cards p { margin: 0; font-size: 0.94rem; }
 
-/* --- Bulunmayanlar ------------------------------------------------------ */
+.cards h3 { margin: 0 0 0.4rem; font-size: 1.04rem; color: var(--ink); letter-spacing: -0.01em; }
+.cards p { margin: 0; font-size: 0.95rem; }
 
-.absent {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-  gap: 0.85rem 2rem;
-}
-
-.absent li { margin: 0; padding-left: 1.8rem; position: relative; font-size: 0.96rem; }
-
-.absent li::before {
+/* Kart basligindaki kucuk marka isareti: tekrar eden ogeler ayni yerde. */
+.cards li::before {
   content: "";
-  position: absolute;
-  left: 0;
-  top: 0.62em;
-  width: 1rem;
-  height: 2px;
-  border-radius: 2px;
+  display: block;
+  width: 1.6rem;
+  height: 3px;
+  border-radius: 3px;
+  margin-bottom: 0.95rem;
   background: linear-gradient(90deg, var(--glow-a), var(--glow-b));
-  transition: width 260ms cubic-bezier(.2, .7, .3, 1);
 }
 
-.absent li:hover::before { width: 1.45rem; }
+/* --- Kapanis ------------------------------------------------------------ */
+
+.closing > .inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem 3rem;
+}
+
+.closing h2 { margin: 0; }
+.closing p { margin: 0.5rem 0 0; max-width: 44ch; }
 
 /* --- Alt bant ----------------------------------------------------------- */
 
@@ -590,81 +587,189 @@ footer.site a { color: var(--ink-faint); }
 .sitefoot a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 /* =======================================================================
-   Hareket — hepsi CSS. CSP `default-src 'none'` oldugu icin sayfada
-   JavaScript calismaz; gerekmiyor da.
-
+   Hareket — hepsi CSS; CSP JavaScript'e izin vermiyor, gerekmiyor da.
    Sayfa hareketsiz halde TAM: animasyonlar yalnizca
-   `prefers-reduced-motion: no-preference` altinda tanimli, hicbir icerik
-   opacity 0'da asili kalmiyor.
+   `prefers-reduced-motion: no-preference` altinda.
    ======================================================================= */
 
-.cards li, .topbar .brand, a {
+.cards li, .cta, .topbar .brand, a {
   transition: color 160ms ease, border-color 200ms ease,
-              transform 240ms cubic-bezier(.2, .7, .3, 1),
-              box-shadow 240ms ease;
+              transform 240ms cubic-bezier(.2, .7, .3, 1), box-shadow 240ms ease;
 }
 
 .cards li:hover {
   transform: translateY(-3px);
   border-color: var(--accent-strong);
-  box-shadow: 0 14px 34px -22px var(--glow-b);
+  box-shadow: 0 16px 36px -24px var(--glow-b);
 }
+
+.cta:hover { transform: translateY(-2px); box-shadow: 0 18px 40px -16px var(--glow-b); }
 
 @media (prefers-reduced-motion: no-preference) {
 
-  @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
   @keyframes seal-in { from { opacity: 0; transform: scale(.94); filter: blur(7px); } to { opacity: 1; transform: none; filter: none; } }
+  @keyframes lift { from { opacity: 0; transform: translateY(26px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes breathe { 0%, 100% { opacity: .78; transform: scale(1); } 50% { opacity: 1; transform: scale(1.05); } }
 
-  /* Hero zeminindeki hale yavasca nefes alir: sayfadaki tek dongu. */
-  @keyframes breathe {
-    0%, 100% { opacity: .78; transform: scale(1); }
-    50%      { opacity: 1;   transform: scale(1.06); }
-  }
-
-  .hero-band::before { animation: breathe 9s ease-in-out infinite; }
+  .hero-band::before { animation: breathe 10s ease-in-out infinite; }
 
   .hero-copy img.mark { animation: seal-in 800ms cubic-bezier(.2, .7, .3, 1) both; }
-  .hero-copy h1       { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 110ms both; }
-  .hero-copy .lede    { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 210ms both; }
-  .hero-copy .hero-meta { animation: rise 700ms cubic-bezier(.2, .7, .3, 1) 300ms both; }
-  .hero-grid .split   { animation: rise 850ms cubic-bezier(.2, .7, .3, 1) 260ms both; }
+  .hero-copy h1       { animation: rise 720ms cubic-bezier(.2, .7, .3, 1) 100ms both; }
+  .hero-copy .lede    { animation: rise 720ms cubic-bezier(.2, .7, .3, 1) 200ms both; }
+  .hero-copy .cta     { animation: rise 720ms cubic-bezier(.2, .7, .3, 1) 290ms both; }
+  .hero-copy .cta-note{ animation: rise 720ms cubic-bezier(.2, .7, .3, 1) 360ms both; }
+  .phone              { animation: lift 900ms cubic-bezier(.2, .7, .3, 1) 240ms both; }
 
-  /* Sunucu satirlari sirayla yazilir: paket satir satir geliyor. */
-  @keyframes wire-in { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+  /* Sohbet kendini yazar: balonlar sirayla gelir. */
+  .thread > *         { animation: pop 420ms cubic-bezier(.2, .7, .3, 1) both; }
+  .thread > *:nth-child(1) { animation-delay: 780ms; }
+  .thread > *:nth-child(2) { animation-delay: 980ms; }
+  .thread > *:nth-child(3) { animation-delay: 1240ms; }
+  .thread > *:nth-child(4) { animation-delay: 1560ms; }
 
-  .wire div { animation: wire-in 520ms cubic-bezier(.2, .7, .3, 1) both; }
-  .wire div:nth-child(1) { animation-delay: 640ms; }
-  .wire div:nth-child(2) { animation-delay: 840ms; }
-  .wire div:nth-child(3) { animation-delay: 1040ms; }
-
-  @keyframes caret { 0%, 45% { opacity: 1; } 50%, 100% { opacity: 0; } }
-
-  .wire div:last-child code::after {
-    content: "\2588";
-    margin-left: .15em;
-    color: var(--cipher);
-    animation: caret 900ms steps(1, end) 1240ms 3 both;
-  }
-
-  @keyframes bubble-glow {
-    0%, 100% { box-shadow: 0 10px 26px -14px var(--glow-b); }
-    50% { box-shadow: 0 14px 40px -10px var(--glow-a); }
-  }
-
-  .bubble { animation: bubble-glow 2.4s ease-in-out 720ms 1; }
-
-  /* Destegi olmayan tarayicida bu blok hic uygulanmaz; bolumler bastan
-     gorunur kalir. */
   @supports (animation-timeline: view()) {
     .band:not(.hero-band) > .inner > .eyebrow,
     .band:not(.hero-band) > .inner > h2,
     .band:not(.hero-band) > .inner > .prose,
-    .cards li,
-    .absent li,
-    .lp .scroll {
+    .cards li {
       animation: rise linear both;
       animation-timeline: view();
       animation-range: entry 0% entry 40%;
+    }
+  }
+}
+
+/* =======================================================================
+   Kayan vitrin — yatay kaydirmali, yapisma noktali ekran galerisi.
+   Telefonda parmakla, masaustunde kaydirma ile gezilir; JavaScript yok.
+   ======================================================================= */
+
+.showcase {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: min(17rem, 72vw);
+  gap: 1.25rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
+  padding: 0.5rem max(1.25rem, env(safe-area-inset-left, 0px)) 1.75rem;
+  margin-inline: calc(-1 * max(1.25rem, env(safe-area-inset-left, 0px)));
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.showcase > * { scroll-snap-align: start; align-self: start; }
+
+.showcase::-webkit-scrollbar { height: 6px; }
+.showcase::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 999px; }
+
+.shot { display: flex; flex-direction: column; gap: 0.85rem; min-width: 0; }
+
+.shot figcaption { min-width: 0; }
+.shot figcaption strong { display: block; color: var(--ink); font-size: 1rem; }
+.shot figcaption span { color: var(--ink-soft); font-size: 0.9rem; }
+
+.phone--sm { width: 100%; border-radius: 2rem; padding: 0.45rem; }
+
+/* Sabit yukseklik: icerik uzunlugu telefon boyunu degistirirse basliklar
+   birbirinden kayar ve serit dagilir. */
+.phone--sm .screen { height: 26rem; min-height: 0; border-radius: 1.65rem; }
+
+/* --- Arama ekrani -------------------------------------------------------- */
+
+.callscreen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 2rem 1rem 2.5rem;
+  text-align: center;
+  background:
+    radial-gradient(22rem 16rem at 50% 18%, rgba(62, 123, 250, .22), transparent 70%),
+    #0B1017;
+}
+
+.callscreen .avatar { width: 4.6rem; height: 4.6rem; margin-bottom: 0.4rem; }
+.callscreen strong { color: #EAF1F8; font-size: 1.05rem; }
+.callscreen span { color: #7C8898; font-size: 0.8rem; }
+
+.callbtns { display: flex; gap: 1.1rem; margin-top: auto; }
+
+.callbtns i {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  display: block;
+  background: rgba(255, 255, 255, .08);
+}
+
+.callbtns i.yes { background: linear-gradient(135deg, #3ddc84, #14a05a); }
+.callbtns i.no { background: linear-gradient(135deg, #ff6b8b, #c0264e); }
+
+/* --- Grup ekrani --------------------------------------------------------- */
+
+/* min-height:0 olmadan icerik sabit yukseklikli ekrandan tasip alt
+   cubugu disari itiyor. */
+.stack { flex: 1; min-height: 0; overflow: hidden; padding: 1.1rem 0.95rem; display: flex; flex-direction: column; gap: 0.55rem; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.6rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .04);
+}
+
+.row .avatar { width: 1.9rem; height: 1.9rem; }
+.row .avatar.b { background: linear-gradient(135deg, #8b7bff, #4b35d6); }
+.row .avatar.c { background: linear-gradient(135deg, #ffb86b, #e0702a); }
+.row b { color: #E3EAF3; font-size: 0.84rem; font-weight: 600; display: block; }
+.row em { color: #7C8898; font-size: 0.74rem; font-style: normal; display: block; }
+.row .when { margin-left: auto; color: #6A7483; font-size: 0.68rem; flex: none; }
+
+/* --- Kapanis cagrisi ----------------------------------------------------- */
+
+.finale {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #111A2E, #080B14);
+  border-top: 1px solid var(--rule);
+}
+
+.finale::before {
+  content: "";
+  position: absolute;
+  inset: -40% -10% auto -10%;
+  height: 180%;
+  background: radial-gradient(40rem 24rem at 70% 20%, rgba(62, 123, 250, .3), transparent 70%);
+  pointer-events: none;
+}
+
+.finale > .inner { position: relative; text-align: center; }
+.finale h2 { color: #F1F6FC; margin-inline: auto; max-width: 18ch; }
+.finale p { color: #9DA8B8; margin: 0.8rem auto 1.8rem; max-width: 42ch; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .finale::before { animation: breathe 10s ease-in-out infinite; }
+
+  @supports (animation-timeline: view()) {
+    /* Dikey eksen: yatay kaydirmaya bagli olsaydi sagdaki telefonlar,
+       kullanici seridi kaydirana kadar gorunmez kalirdi. */
+    .shot {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 45%;
+    }
+
+    .finale h2, .finale p, .finale .cta {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 45%;
     }
   }
 }
