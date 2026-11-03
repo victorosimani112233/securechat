@@ -146,4 +146,4 @@ exec flutter run "--$mode" -d "$device" \
   --dart-define=SECURECHAT_CERT_PIN_HOST="$lan" \
   --dart-define=SECURECHAT_CERT_PIN_SHA256="$primary_pin" \
   --dart-define=SECURECHAT_CERT_PIN_SHA256_BACKUP="$backup_pin" \
-  --dart-define=SECURECHAT_FIREBASE_IOS_APP_ID=1:791820453236:ios:989a9c79e4e79ec3685821
+  --dart-define=SECURECHAT_FIREBASE_IOS_APP_ID=1:791820453236:ios:6cac4b0415538d6b685821

@@ -93,6 +93,13 @@ class SecureChatFirebaseOptions {
     'SECURECHAT_FIREBASE_STORAGE_BUCKET',
     defaultValue: 'chat-3e219.firebasestorage.app',
   );
+  // Firebase API anahtari uygulama bazli. Android anahtarini iOS'ta kullanmak
+  // anahtarda platform kisitlamasi varsa Installations cagrisini reddettirir
+  // ve push jetonu alinamaz. iOS kaydinin kendi anahtari ayri tutuluyor.
+  static const _iosApiKey = String.fromEnvironment(
+    'SECURECHAT_FIREBASE_IOS_API_KEY',
+    defaultValue: 'AIzaSyD_29wbQqshJtq2M435NEw2wF_-t9-B1ec',
+  );
 
   static FirebaseOptions? get current {
     if (kIsWeb) return null;
@@ -116,11 +123,11 @@ class SecureChatFirebaseOptions {
       // varsayilan yapildi; ozel dagitimlar define ile ezebilir.
       const appId = String.fromEnvironment(
         'SECURECHAT_FIREBASE_IOS_APP_ID',
-        defaultValue: '1:791820453236:ios:989a9c79e4e79ec3685821',
+        defaultValue: '1:791820453236:ios:6cac4b0415538d6b685821',
       );
       if (appId.isEmpty) return null;
       return const FirebaseOptions(
-        apiKey: _apiKey,
+        apiKey: _iosApiKey,
         appId: appId,
         messagingSenderId: _senderId,
         projectId: _projectId,
