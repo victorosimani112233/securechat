@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/io.dart';
 
 import '../network/pinned_web_socket.dart';
@@ -157,6 +158,19 @@ class InMemorySignalingService implements SignalingService {
   }
 }
 
+/// VoIP yolu teshisi icin soket izlemesi.
+///
+/// `--dart-define=SECURECHAT_VOIP_TRACE=true` ile aciliyor, varsayilan
+/// kapali. Yalniz asama adi, durum adi ve istisna SINIFI yazilir; adres,
+/// jeton, kullanici kimligi ve mesaj icerigi GECMEZ. Gerekce: `_open`
+/// icinde telemetriye hata YAZMADAN donen dallar var (durum zaten
+/// `connecting`, jeton bos) ve bunlar sahada gorunmez kaliyordu.
+const _socketTrace = bool.fromEnvironment('SECURECHAT_VOIP_TRACE');
+
+void _traceSocket(String stage) {
+  if (_socketTrace) debugPrint('[ws] $stage');
+}
+
 class WebSocketSignalingService implements SignalingService {
   WebSocketSignalingService({
     Random? random,
@@ -275,6 +289,7 @@ class WebSocketSignalingService implements SignalingService {
     _tokenProvider = tokenProvider;
     _refreshToken = refreshToken;
     if (!_networkAvailable) {
+      _traceSocket('connect skipped: network unavailable');
       _setStatus(null, SignalingConnectionState.disconnected);
       return;
     }
@@ -289,21 +304,29 @@ class WebSocketSignalingService implements SignalingService {
         !_networkAvailable ||
         userId == null ||
         url == null) {
+      _traceSocket(
+        'open skipped: disposed=$_disposed manual=$_manualDisconnect '
+        'network=$_networkAvailable hasUser=${userId != null} '
+        'hasUrl=${url != null}',
+      );
       return;
     }
     if (_status.state == SignalingConnectionState.connecting ||
         _status.isConnected) {
+      _traceSocket('open skipped: already ${_status.state.name}');
       return;
     }
 
     final token = await _tokenProvider?.call() ?? _accessToken;
     if (token == null || token.trim().isEmpty) {
+      _traceSocket('open skipped: access token empty');
       _setStatus(
         StateError('Access token unavailable'),
         SignalingConnectionState.error,
       );
       return;
     }
+    _traceSocket('open dialing');
     _accessToken = token;
     _setStatus(null, SignalingConnectionState.connecting);
     final generation = ++_generation;
@@ -357,7 +380,9 @@ class WebSocketSignalingService implements SignalingService {
       }
       _setStatus(null, SignalingConnectionState.connected);
       telemetry.recordConnected();
+      _traceSocket('open connected');
     } catch (error, stackTrace) {
+      _traceSocket('open failed: ${error.runtimeType}');
       if (generation != _generation) return;
       _controller.addError(error, stackTrace);
       telemetry.recordFailure(error);
@@ -574,6 +599,7 @@ class WebSocketSignalingService implements SignalingService {
   @override
   Future<void> onNetworkChanged({required bool isAvailable}) async {
     if (_disposed) return;
+    _traceSocket('network changed: available=$isAvailable');
     _networkAvailable = isAvailable;
     if (!isAvailable) {
       final wasActive = _channel != null || _status.isConnected;
