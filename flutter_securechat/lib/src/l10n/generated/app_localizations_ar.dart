@@ -2085,6 +2085,34 @@ class AppLocalizationsAr extends AppLocalizations {
   String get about_version => 'الإصدار';
 
   @override
+  String get about_connection_title => 'تشخيص الاتصال';
+
+  @override
+  String get about_connection_hint =>
+      'عدادات هذه الجلسة فقط. لا تُسجَّل أي رسائل أو جهات اتصال أو عناوين.';
+
+  @override
+  String get about_connection_connects => 'الاتصالات';
+
+  @override
+  String get about_connection_failures => 'محاولات فاشلة';
+
+  @override
+  String get about_connection_retries => 'إعادة المحاولة';
+
+  @override
+  String get about_connection_auth => 'رفض المصادقة';
+
+  @override
+  String get about_connection_last_failure => 'آخر خطأ';
+
+  @override
+  String get about_connection_none => 'لا يوجد خطأ مسجل';
+
+  @override
+  String get about_connection_unavailable => 'لا تتوفر بيانات تشخيص';
+
+  @override
   String get missed_call => 'مكالمة فائتة';
 
   @override

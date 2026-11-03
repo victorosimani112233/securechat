@@ -2079,6 +2079,34 @@ class AppLocalizationsTr extends AppLocalizations {
   String get about_version => 'Sürüm';
 
   @override
+  String get about_connection_title => 'Bağlantı teşhisi';
+
+  @override
+  String get about_connection_hint =>
+      'Yalnız bu oturumun sayaçları. Mesaj, kişi veya adres kaydedilmez.';
+
+  @override
+  String get about_connection_connects => 'Bağlantı';
+
+  @override
+  String get about_connection_failures => 'Başarısız deneme';
+
+  @override
+  String get about_connection_retries => 'Tekrar deneme';
+
+  @override
+  String get about_connection_auth => 'Kimlik reddi';
+
+  @override
+  String get about_connection_last_failure => 'Son hata';
+
+  @override
+  String get about_connection_none => 'Kayıtlı hata yok';
+
+  @override
+  String get about_connection_unavailable => 'Teşhis verisi yok';
+
+  @override
   String get missed_call => 'Kaçırılan arama';
 
   @override

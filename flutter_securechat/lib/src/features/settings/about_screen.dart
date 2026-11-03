@@ -73,6 +73,8 @@ class AboutScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
+            const _ConnectionDiagnostics(),
+            const SizedBox(height: 14),
             AzureSurface(
               child: ListTile(
                 leading: const Icon(Icons.article_outlined),
@@ -125,4 +127,100 @@ class AboutScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Baglanti sayaclari paneli.
+///
+/// Veriyi `AppContainer.connectionCounters` uzerinden alir; ozellik katmani
+/// `network/` ve `signaling_service.dart`'i import edemez (mimari sinir
+/// testi), cevrim konteynerde yapiliyor.
+class _ConnectionDiagnostics extends StatelessWidget {
+  const _ConnectionDiagnostics();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final counters = AppContainerScope.of(context).connectionCounters;
+
+    return AzureSurface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.about_connection_title,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          if (counters == null)
+            Text(
+              l10n.about_connection_unavailable,
+              style: Theme.of(context).textTheme.bodyMedium,
+            )
+          else
+            StreamBuilder<ConnectionCountersView>(
+              stream: counters.changes,
+              initialData: counters.current,
+              builder: (context, snapshot) {
+                final data = snapshot.data ?? counters.current;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _row(context, l10n.about_connection_connects, '${data.connects}'),
+                    _row(context, l10n.about_connection_failures, '${data.failures}'),
+                    _row(context, l10n.about_connection_retries, '${data.retries}'),
+                    _row(context, l10n.about_connection_auth, '${data.authRejections}'),
+                    _row(
+                      context,
+                      l10n.about_connection_last_failure,
+                      _describe(l10n.about_connection_none, data),
+                    ),
+                  ],
+                );
+              },
+            ),
+          const SizedBox(height: 10),
+          Text(
+            l10n.about_connection_hint,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _describe(String none, ConnectionCountersView data) {
+    final category = data.lastFailureCategory;
+    final at = data.lastFailureAt;
+    if (category == null || at == null) return none;
+    final local = at.toLocal();
+    final clock =
+        '${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}';
+    final status = data.lastFailureStatus;
+    // Kategori ve istisna sinifi teknik terim; cevrilmiyor ki hata
+    // bildiriminde kodla birebir eslessin.
+    return '$category'
+        '${status == null ? '' : ' ($status)'}'
+        '${data.lastFailureType == null ? '' : ' · ${data.lastFailureType}'}'
+        ' · $clock';
+  }
+
+  static Widget _row(BuildContext context, String label, String value) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+            ),
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      );
 }

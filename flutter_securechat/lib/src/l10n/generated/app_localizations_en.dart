@@ -2089,6 +2089,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get about_version => 'Version';
 
   @override
+  String get about_connection_title => 'Connection diagnostics';
+
+  @override
+  String get about_connection_hint =>
+      'Counters for this session only. No messages, contacts or addresses are recorded.';
+
+  @override
+  String get about_connection_connects => 'Connections';
+
+  @override
+  String get about_connection_failures => 'Failed attempts';
+
+  @override
+  String get about_connection_retries => 'Retries';
+
+  @override
+  String get about_connection_auth => 'Auth rejections';
+
+  @override
+  String get about_connection_last_failure => 'Last failure';
+
+  @override
+  String get about_connection_none => 'No failure recorded';
+
+  @override
+  String get about_connection_unavailable => 'No diagnostics available';
+
+  @override
   String get missed_call => 'Missed call';
 
   @override

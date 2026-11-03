@@ -261,6 +261,17 @@ class AppContainer {
   final SignalingService signaling;
   late final AppConnectionStatusSource connectionStatus =
       SignalingConnectionStatusSource(signaling);
+
+  /// Baglanti sayaclari, sunuma uygun bicimde.
+  ///
+  /// Telemetri yalniz gercek soket uygulamasinda var. Hakkinda ekrani
+  /// `network/` ve `signaling_service.dart`'i import EDEMEZ (mimari sinir
+  /// testi), bu yuzden cevrim burada yapilir ve ekrana yalniz duz degerler
+  /// gider.
+  late final ConnectionCounters? connectionCounters = switch (signaling) {
+    final WebSocketSignalingService socket => ConnectionCounters(socket.telemetry),
+    _ => null,
+  };
   late final AppPeerActivitySource? peerActivity = networkRuntime == null
       ? null
       : IncomingPeerActivitySource(
@@ -1375,4 +1386,58 @@ class AppContainerScope extends InheritedWidget {
   @override
   bool updateShouldNotify(AppContainerScope oldWidget) =>
       container != oldWidget.container;
+}
+
+
+/// Hakkinda ekranindaki baglanti teshisi icin okunur gorunum.
+///
+/// Istemci ve sunucu bilerek hicbir sey loglamiyor; bir kullanici
+/// "sunucuya baglanmiyor" dediginde elde belirti olup kanit olmuyordu.
+/// `WebSocketTelemetry` hatayi zaten kategorilere ayiriyordu, yalniz
+/// goruntulenmiyordu. Burada tasinan her sey sayac ya da hata sinifi adi:
+/// mesaj icerigi, kisi ve adres YOK.
+class ConnectionCounters {
+  ConnectionCounters(this._telemetry);
+
+  final WebSocketTelemetry _telemetry;
+
+  ConnectionCountersView get current => _view(_telemetry.current);
+
+  Stream<ConnectionCountersView> get changes => _telemetry.states.map(_view);
+
+  static ConnectionCountersView _view(WebSocketTelemetrySnapshot snapshot) {
+    final failure = snapshot.lastFailure;
+    return ConnectionCountersView(
+      connects: snapshot.connects,
+      failures: snapshot.failures,
+      retries: snapshot.reconnectAttempts,
+      authRejections: snapshot.authRejections,
+      lastFailureCategory: failure?.category.name,
+      lastFailureType: failure?.exceptionType,
+      lastFailureStatus: failure?.httpStatus,
+      lastFailureAt: failure?.timestamp,
+    );
+  }
+}
+
+class ConnectionCountersView {
+  const ConnectionCountersView({
+    required this.connects,
+    required this.failures,
+    required this.retries,
+    required this.authRejections,
+    this.lastFailureCategory,
+    this.lastFailureType,
+    this.lastFailureStatus,
+    this.lastFailureAt,
+  });
+
+  final int connects;
+  final int failures;
+  final int retries;
+  final int authRejections;
+  final String? lastFailureCategory;
+  final String? lastFailureType;
+  final int? lastFailureStatus;
+  final DateTime? lastFailureAt;
 }

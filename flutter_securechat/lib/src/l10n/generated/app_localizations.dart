@@ -3828,6 +3828,60 @@ abstract class AppLocalizations {
   /// **'Version'**
   String get about_version;
 
+  /// No description provided for @about_connection_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection diagnostics'**
+  String get about_connection_title;
+
+  /// No description provided for @about_connection_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Counters for this session only. No messages, contacts or addresses are recorded.'**
+  String get about_connection_hint;
+
+  /// No description provided for @about_connection_connects.
+  ///
+  /// In en, this message translates to:
+  /// **'Connections'**
+  String get about_connection_connects;
+
+  /// No description provided for @about_connection_failures.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed attempts'**
+  String get about_connection_failures;
+
+  /// No description provided for @about_connection_retries.
+  ///
+  /// In en, this message translates to:
+  /// **'Retries'**
+  String get about_connection_retries;
+
+  /// No description provided for @about_connection_auth.
+  ///
+  /// In en, this message translates to:
+  /// **'Auth rejections'**
+  String get about_connection_auth;
+
+  /// No description provided for @about_connection_last_failure.
+  ///
+  /// In en, this message translates to:
+  /// **'Last failure'**
+  String get about_connection_last_failure;
+
+  /// No description provided for @about_connection_none.
+  ///
+  /// In en, this message translates to:
+  /// **'No failure recorded'**
+  String get about_connection_none;
+
+  /// No description provided for @about_connection_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No diagnostics available'**
+  String get about_connection_unavailable;
+
   /// No description provided for @missed_call.
   ///
   /// In en, this message translates to:

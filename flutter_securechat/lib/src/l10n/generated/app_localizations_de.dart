@@ -2116,6 +2116,34 @@ class AppLocalizationsDe extends AppLocalizations {
   String get about_version => 'Version';
 
   @override
+  String get about_connection_title => 'Verbindungsdiagnose';
+
+  @override
+  String get about_connection_hint =>
+      'Zähler nur für diese Sitzung. Es werden keine Nachrichten, Kontakte oder Adressen gespeichert.';
+
+  @override
+  String get about_connection_connects => 'Verbindungen';
+
+  @override
+  String get about_connection_failures => 'Fehlgeschlagene Versuche';
+
+  @override
+  String get about_connection_retries => 'Wiederholungen';
+
+  @override
+  String get about_connection_auth => 'Authentifizierung abgelehnt';
+
+  @override
+  String get about_connection_last_failure => 'Letzter Fehler';
+
+  @override
+  String get about_connection_none => 'Kein Fehler erfasst';
+
+  @override
+  String get about_connection_unavailable => 'Keine Diagnosedaten';
+
+  @override
   String get missed_call => 'Verpasster Anruf';
 
   @override
