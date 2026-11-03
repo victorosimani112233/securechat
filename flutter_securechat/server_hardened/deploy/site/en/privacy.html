@@ -201,9 +201,10 @@ device through Apple's notification service. Apple processes your device push
 token and the delivery of the signal; as above, the signal carries no
 content.</p>
 
-<h3>Brevo</h3>
-<p>Used to send verification codes and account recovery e-mails. Brevo
-processes your e-mail address for that purpose.</p>
+<h3>Gmail SMTP (outgoing e-mail)</h3>
+<p>Verification codes and account recovery e-mails are sent through Google's
+mail server. Google processes your e-mail address and the delivery of the
+message for that purpose.</p>
 
 <h3>Call relay server (TURN)</h3>
 <p>Calls are set up directly between the two devices first. If your network
@@ -222,7 +223,7 @@ with TLS in transit, and the app verifies the server's certificate against a
 fingerprint embedded in the app; a server in the middle cannot establish the
 connection.</p>
 
-<p><strong>Transfer abroad.</strong> Because Google, Apple and Brevo run
+<p><strong>Transfer abroad.</strong> Because Google and Apple run
 servers outside Türkiye, the data listed above for those services (push
 token, Firebase installation ID, the IP address seen while connecting, and
 the e-mail address for verification mail) is transferred abroad. Message,
