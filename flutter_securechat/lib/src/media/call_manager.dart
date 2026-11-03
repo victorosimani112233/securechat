@@ -502,6 +502,16 @@ class CallManager {
   /// Oturumdan once (ya da baska bir callId icin) gelen son native rota
   /// olayi; oturum kurulunca uygulanir.
   (String, bool)? _earlyNativeSpeaker;
+
+  /// CallKit karari, Dart'in arama oturumundan ONCE gelebilir.
+  ///
+  /// VoIP push ile uyanan aramada telefon hemen caliyor, ama `sdp_offer`
+  /// hala sifreli kuyrukta: oturum ancak baglanip kuyruk bosalinca olusuyor
+  /// (sahada 4 saniye olculdu). Kullanici o aralikta kabul ya da reddet
+  /// derse eylem eski kodda SESSIZCE dusuyordu — CallKit aramayi kurulmus
+  /// sayiyor, Dart hicbir sey yapmiyor, arayan taraf RINGING'de kaliyordu.
+  (NativeCallActionType, DateTime)? _earlyNativeDecision;
+  static const earlyNativeDecisionWindow = Duration(seconds: 45);
   bool _isGroupCoordinator = false;
   String? _currentGroupRoutingToken;
   final Map<String, String> _pendingGroupOffers = {};
@@ -1188,6 +1198,7 @@ class CallManager {
     await _incomingNativeReport;
     _missedCalls?.start(incoming);
     await _sendControl(signal.senderId, 'RINGING', reliable: false);
+    _applyEarlyNativeDecision(incoming);
     _startRingTimeout();
   }
 
@@ -1311,7 +1322,20 @@ class CallManager {
 
   Future<void> _handleControl(CallControlSignal signal) async {
     final session = _current;
-    if (session == null) return;
+    if (session == null) {
+      // VoIP push telefonu caldirmis ama `sdp_offer` henuz kuyruktan
+      // cekilmedigi icin oturum yok. Arayan bu arada kapatirsa eski kodda
+      // mesaj dusuyordu ve CallKit arama kimse bitirmedigi icin calmaya
+      // devam ediyordu. Oturum olmadan calan tek sey push aramasi olabilir.
+      switch (signal.action.toUpperCase()) {
+        case 'HANGUP' || 'REJECT' || 'BUSY':
+          _earlyNativeDecision = null;
+          await _dismissBlockedRing();
+        default:
+          break;
+      }
+      return;
+    }
     if (session.isGroupCall) {
       if (!_isCurrentGroupCall(session.callId)) return;
       if (signal.groupId == null ||
@@ -1464,6 +1488,7 @@ class CallManager {
     await _incomingNativeReport;
     _missedCalls?.start(session);
     _startRingTimeout();
+    _applyEarlyNativeDecision(session);
   }
 
   Future<void> _handleGroupError(GroupCallErrorSignal signal) async {
@@ -2055,6 +2080,29 @@ class CallManager {
     _sessions.add(session);
   }
 
+  /// Oturum olusmadan verilmis CallKit kararini uygular.
+  ///
+  /// Pencere disinda kalan karar atilir; yoksa eski bir reddetme, dakikalar
+  /// sonra gelen baska bir aramayi dusururdu.
+  void _applyEarlyNativeDecision(CallSession session) {
+    final decision = _earlyNativeDecision;
+    if (decision == null) return;
+    _earlyNativeDecision = null;
+    if (DateTime.now().difference(decision.$2) > earlyNativeDecisionWindow) {
+      return;
+    }
+    if (session.isTerminal || _current?.callId != session.callId) return;
+    switch (decision.$1) {
+      case NativeCallActionType.answer:
+        _requestCallOpen();
+        _track(_acceptCallOnce(fromNative: true));
+      case NativeCallActionType.end:
+        _track(isUnansweredIncomingCall(session) ? rejectCall() : endCall());
+      default:
+        break;
+    }
+  }
+
   void _handleNativeAction(NativeCallAction action) {
     if (_disposed) return;
     final session = _current;
@@ -2066,6 +2114,14 @@ class CallManager {
           action.callId,
           action.type == NativeCallActionType.speakerOn,
         );
+      }
+      // Kabul/reddet kimlige gore eslenemez: push tarafindaki arama kimligi
+      // yerel uretiliyor ve Dart'in kimligiyle ayni degil. Karar bu yuzden
+      // kisa bir pencerede saklanir ve ilk gelen arama oturumuna uygulanir.
+      if (session == null &&
+          (action.type == NativeCallActionType.answer ||
+              action.type == NativeCallActionType.end)) {
+        _earlyNativeDecision = (action.type, DateTime.now());
       }
       return;
     }
