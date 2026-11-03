@@ -6,7 +6,7 @@
 abstract final class LegalLinks {
   static const base = String.fromEnvironment(
     'SECURECHAT_LEGAL_BASE_URL',
-    defaultValue: 'https://tereaiqos.online',
+    defaultValue: 'https://elcim.com.tr',
   );
 
   static Uri get privacy => Uri.parse('$base/privacy');
