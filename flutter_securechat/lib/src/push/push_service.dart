@@ -125,7 +125,7 @@ class SecureChatFirebaseOptions {
         messagingSenderId: _senderId,
         projectId: _projectId,
         storageBucket: _bucket,
-        iosBundleId: 'com.securechat.app',
+        iosBundleId: 'com.elcim.app',
       );
     }
     return null;

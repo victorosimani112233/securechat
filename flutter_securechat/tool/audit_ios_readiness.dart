@@ -290,8 +290,8 @@ IosReadinessResult auditIosReadiness(Directory root) {
       '(Firebase Swift paketlerinin sarti): $deploymentTargets',
     );
   }
-  if (!project.contains('PRODUCT_BUNDLE_IDENTIFIER = com.securechat.app')) {
-    failures.add('iOS bundle ID com.securechat.app degil');
+  if (!project.contains('PRODUCT_BUNDLE_IDENTIFIER = com.elcim.app')) {
+    failures.add('iOS bundle ID com.elcim.app degil');
   }
 
   // SQLCipher iOS'ta ayri bir sistem kutuphanesi DEGIL; uygulama ikilisine
@@ -404,7 +404,7 @@ IosReadinessResult auditIosReadiness(Directory root) {
 
   final firebase = read('lib/src/push/push_service.dart');
   if (!firebase.contains('SECURECHAT_FIREBASE_IOS_APP_ID') ||
-      !firebase.contains("iosBundleId: 'com.securechat.app'")) {
+      !firebase.contains("iosBundleId: 'com.elcim.app'")) {
     failures.add('Explicit iOS Firebase configuration contract eksik');
   }
 

@@ -71,18 +71,21 @@ jenerik cagri, Dart baglandiktan sonra `CXCallUpdate` ile gercek arayan.
 
 ## 2. Bundle id — ilk is, cunku her seyi etkiliyor
 
-Su anki deger `com.securechat.app`:
+**TAMAM (2026-11-03).** iOS bundle id `com.elcim.app` oldu; App ID Apple
+portalinda bu kimlikle kayitli. `com.securechat.app` kullanilamadi: Apple'da
+baska bir takim tarafindan alinmis ("not available").
 
 ```
-ios/Runner.xcodeproj/project.pbxproj:477   PRODUCT_BUNDLE_IDENTIFIER = com.securechat.app
-android/app/build.gradle.kts:29            applicationId = "com.securechat.app"
+ios/Runner.xcodeproj/project.pbxproj   PRODUCT_BUNDLE_IDENTIFIER = com.elcim.app
+lib/src/push/push_service.dart:128     iosBundleId: 'com.elcim.app'
+android/app/build.gradle.kts:29        applicationId = "com.securechat.app"   (degismedi)
 ```
 
-Magaza karari `com.elcim.app` ve "com.securechat.app ile yukleme yapma" notu
-var. APNs anahtari, App ID ve VoIP topic'i bundle id'ye bagli oldugu icin bu
-degisiklik APNs yapilandirmasindan ONCE yapilmali. Aksi halde topic'i
-`com.securechat.app.voip` olarak kurar, sonra bundle id'yi degistirir ve VoIP
-sessizce calismaz hale gelir.
+Android `applicationId` simdilik ayni kaliyor -- Play sonraki asama. Paket adi
+Play URL'inde gorundugu icin oraya cikmadan hizalanmasi gerekir.
+
+VoIP topic'i bundle id'ye bagli: `APNS_VOIP_TOPIC=com.elcim.app.voip`. Topic
+env'den geliyor, kodda sabit yok.
 
 Dokunulacak yerler: `project.pbxproj` (Runner ve RunnerTests hedefleri),
 `android/app/build.gradle.kts`, Firebase yapilandirmasi (iOS app id

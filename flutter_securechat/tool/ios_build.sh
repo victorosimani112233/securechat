@@ -22,8 +22,8 @@
 # dokunmaz); Linux tarafi oradan okur:
 #   git fetch github-codemagic ios-build-logs && git show FETCH_HEAD:logs/<dosya>
 #
-# Bu derleme `com.securechat.app` kimligiyle cikar: deneme icindir, hicbir
-# magazaya yuklenmez. Ilk yukleme `com.elcim.app` ile olacak.
+# Bu derleme `com.elcim.app` kimligiyle cikar; App Store ID olarak bu
+# kullanilacak (2026-11-03: com.securechat.app Apple'da baska takimda).
 set -euo pipefail
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
@@ -297,7 +297,7 @@ fi
 if [[ -n "$personal_suffix" ]]; then
   step "Kisisel imza (.$personal_suffix)"
   ./tool/ios_personal_signing.sh "$personal_suffix" >/dev/null
-  ok "bundle ID com.securechat.app.$personal_suffix, push kapali (bildirim gelmez)"
+  ok "bundle ID com.elcim.app.$personal_suffix, push kapali (bildirim gelmez)"
   note "Bu degisiklikleri commitlemeyin; betigin bir sonraki kosusu geri alir."
 fi
 
@@ -336,7 +336,7 @@ if [[ "$build_ok" == "0" && -z "$personal_suffix" ]] \
   [[ -n "$personal_suffix" ]] || personal_suffix="dev"
   step "Ucretsiz Apple hesabi: kisisel imzayla tekrar (.$personal_suffix)"
   ./tool/ios_personal_signing.sh "$personal_suffix" >/dev/null
-  ok "bundle ID com.securechat.app.$personal_suffix, push kapali (bildirim gelmez)"
+  ok "bundle ID com.elcim.app.$personal_suffix, push kapali (bildirim gelmez)"
   build_ok=1
   build_release || build_ok=0
 fi

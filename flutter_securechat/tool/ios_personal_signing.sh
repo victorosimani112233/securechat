@@ -9,7 +9,7 @@
 #    Ucretsiz hesap `aps-environment` saglayamiyor; entitlement dosyasinda
 #    durdugu surece profil URETILEMIYOR ve imzalama hic baslamiyor.
 #
-# 2. Bundle ID benzersiz olmali. `com.securechat.app` baska bir takima
+# 2. Bundle ID benzersiz olmali. `com.elcim.app` baska bir takima
 #    kayitli; kisisel takim onu alamaz.
 #
 # Bu degisiklikler YALNIZ SENIN MAKINENDE kalmali — COMMIT ETME. `git pull`
@@ -26,7 +26,7 @@ cd "$project_directory"
 
 readonly entitlements="ios/Runner/Runner.entitlements"
 readonly project_file="ios/Runner.xcodeproj/project.pbxproj"
-readonly base_id="com.securechat.app"
+readonly base_id="com.elcim.app"
 
 if [[ "${1:-}" == "--restore" ]]; then
   git checkout -- "$entitlements" "$project_file"
