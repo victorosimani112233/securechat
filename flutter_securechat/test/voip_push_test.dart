@@ -80,6 +80,25 @@ void main() {
     expect(harness.signaling.currentUserId, 'me');
   });
 
+  test('a wake that arrived before the listener is still handled', () async {
+    final harness = await _Harness.start();
+    addTearDown(harness.close);
+    harness.signaling.setConnected(false);
+    // Uygulama oldurulmusken gelen push: native taraf olayi tamponladi,
+    // Dart handler'i henuz bagli degildi. Tampon cekilmezse kapali
+    // uygulamaya gelen arama hic baglanmaz.
+    harness.transport.pendingWakes.add(
+      const VoipCallWake(callId: 'call-cold', hint: 'sealed'),
+    );
+
+    await harness.coordinator.initialize();
+    await pumpEventQueue();
+
+    expect(harness.signaling.currentStatus.isConnected, isTrue);
+    expect(harness.signaling.currentUserId, 'me');
+    expect(harness.transport.pendingWakes, isEmpty);
+  });
+
   test('a logged out session never registers a device token', () async {
     final harness = await _Harness.start(session: SessionStore());
     addTearDown(harness.close);
@@ -171,6 +190,15 @@ class _FakeVoipTransport implements VoipPushTransport {
 
   @override
   Future<String?> currentToken() async => _token;
+
+  final List<VoipCallWake> pendingWakes = [];
+
+  @override
+  Future<List<VoipCallWake>> drainPendingWakes() async {
+    final drained = List<VoipCallWake>.from(pendingWakes);
+    pendingWakes.clear();
+    return drained;
+  }
 
   void emitToken(String token) {
     _token = token.isEmpty ? null : token;

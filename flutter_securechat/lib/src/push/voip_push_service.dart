@@ -25,6 +25,14 @@ abstract interface class VoipPushTransport {
 
   /// Native tarafin en son gordugu token; henuz yoksa null.
   Future<String?> currentToken();
+
+  /// Dart dinleyicisi baglanmadan once gelen uyandirmalar.
+  ///
+  /// Uygulama oldurulmusken gelen VoIP push'u iOS uygulamayi baslatarak
+  /// teslim ediyor; native taraf kanali hemen kuruyor ama bu sinifin
+  /// handler'i ancak konteyner kurulduktan sonra bagliyor. Arada atilan
+  /// olay aliciSIZ kalip dusuyordu. Tampon acilista bir kez cekilir.
+  Future<List<VoipCallWake>> drainPendingWakes();
 }
 
 class VoipCallWake {
@@ -58,6 +66,24 @@ class MethodChannelVoipPushTransport implements VoipPushTransport {
   Future<String?> currentToken() async {
     if (kIsWeb || !Platform.isIOS) return null;
     return _channel.invokeMethod<String>('getVoipPushToken');
+  }
+
+  @override
+  Future<List<VoipCallWake>> drainPendingWakes() async {
+    if (kIsWeb || !Platform.isIOS) return const [];
+    final raw = await _channel.invokeListMethod<Object?>('drainVoipPushes');
+    if (raw == null) return const [];
+    final wakes = <VoipCallWake>[];
+    for (final entry in raw) {
+      if (entry is! Map) continue;
+      final values = Map<Object?, Object?>.from(entry);
+      final callId = values['callId']?.toString();
+      if (callId == null || callId.isEmpty) continue;
+      wakes.add(
+        VoipCallWake(callId: callId, hint: values['hint']?.toString() ?? ''),
+      );
+    }
+    return wakes;
   }
 
   Future<void> _handle(MethodCall call) async {
@@ -137,7 +163,21 @@ class VoipPushCoordinator {
     _wakeSubscription ??= _transport.callWakes.listen((wake) {
       _operations.run('voip.call-wake', _wake(wake));
     });
+    // Dinleyici kurulmadan gelmis uyandirmalar: bunlari islemek, kapali
+    // uygulamaya gelen aramanin TEK calisan yolu. Hata yolu kayit
+    // tazelemesini engellememeli.
+    for (final wake in await _drainPendingWakes()) {
+      _operations.run('voip.call-wake', _wake(wake));
+    }
     await refreshRegistration();
+  }
+
+  Future<List<VoipCallWake>> _drainPendingWakes() async {
+    try {
+      return await _transport.drainPendingWakes();
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Her acilista cagrilir: native tarafin elindeki token sunucuyla

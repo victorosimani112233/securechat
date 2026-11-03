@@ -55,6 +55,19 @@ enum SecureChatContactsAccess {
   /// gerekir; yoksa ilk kurulumdan sonraki tek token olayi kaybolur ve
   /// kullanici bir daha hic cagri push'u almaz.
   private var pendingVoipToken: String?
+  /// Dart dinleyicisini kurmadan gelen VoIP uyandirmalari.
+  ///
+  /// Uygulama OLDURULMUSKEN iOS onu push icin baslatiyor; `AppDelegate`
+  /// kanali hemen kuruyor ama Dart tarafi handler'ini ancak uygulama
+  /// konteyneri kurulduktan sonra bagliyor. Arada atilan `invokeMethod`
+  /// aliciSIZ kalir ve SESSIZCE dusur: Dart uyanmaz, signaling'e
+  /// baglanmaz, kuyruktaki teklif cozulmez, gercek arama hic raporlanmaz.
+  /// Sonuc sahada "ad jenerik kaliyor, kabul edince karsi taraf calmaya
+  /// devam ediyor" olarak gorunur. Jeton icin ayni sorun `getVoipPushToken`
+  /// ile cozulmustu; uyandirma da ayni sekilde cekilebilir olmali.
+  private var pendingVoipPushes: [[String: String]] = []
+  /// Tampon sinirsiz buyumemeli; eskiyen uyandirmanin degeri de yok.
+  private static let maxPendingVoipPushes = 8
 
   override func application(
     _ application: UIApplication,
@@ -127,6 +140,12 @@ enum SecureChatContactsAccess {
       case "getVoipPushToken":
         // Dart her acilista sunucu kaydini bu deger uzerinden tazeler.
         result(self?.pendingVoipToken)
+      case "drainVoipPushes":
+        // Dart handler'i baglanmadan once gelen uyandirmalar burada
+        // bekliyor; acilista bir kez cekilir ve tampon bosaltilir.
+        let pending = self?.pendingVoipPushes ?? []
+        self?.pendingVoipPushes.removeAll()
+        result(pending)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -810,6 +829,15 @@ extension AppDelegate: PKPushRegistryDelegate {
     ) { [weak self] _ in
       // Cagri bildirimi reddedilse bile completion cagrilmak zorunda; aksi
       // halde iOS push'u tamamlanmamis sayar.
+      // Once tampona, sonra kanala: Dart dinlemiyorsa olay kaybolmaz.
+      if let self {
+        self.pendingVoipPushes.append(["callId": callId, "hint": hint])
+        if self.pendingVoipPushes.count > Self.maxPendingVoipPushes {
+          self.pendingVoipPushes.removeFirst(
+            self.pendingVoipPushes.count - Self.maxPendingVoipPushes
+          )
+        }
+      }
       self?.voipChannel?.invokeMethod("onVoipPush", arguments: [
         "callId": callId,
         "hint": hint,

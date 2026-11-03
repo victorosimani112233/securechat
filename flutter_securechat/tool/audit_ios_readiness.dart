@@ -23,6 +23,7 @@ const _androidOnlyMethods = {
 /// PushKit yalniz iOS'ta var; Android cagri uyandirmasini FCM ile aliyor.
 const _iosOnlyMethods = {
   'getVoipPushToken',
+  'drainVoipPushes',
 };
 
 const _requiredInfoPlistKeys = {
