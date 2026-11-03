@@ -10,6 +10,19 @@ import '../services/session_store.dart';
 import '../services/signaling_service.dart';
 import 'push_service.dart';
 
+/// VoIP yolunun izlenmesi.
+///
+/// Istemci bilerek hicbir sey loglamiyor ve bu, kapali uygulamaya gelen
+/// aramanin neden baglanmadigini sahada gormeyi imkansiz kildi. Bu izleme
+/// `--dart-define=SECURECHAT_VOIP_TRACE=true` ile aciliyor, varsayilan
+/// kapali. Yazilan satirlar yalniz asama adi ve bayrak: arama kimligi,
+/// jeton, kisi ve mesaj icerigi GECMEZ.
+const _voipTrace = bool.fromEnvironment('SECURECHAT_VOIP_TRACE');
+
+void _trace(String stage) {
+  if (_voipTrace) debugPrint('[voip] $stage');
+}
+
 /// iOS PushKit tasimasi.
 ///
 /// Ayri bir kanal kullanilir (`com.securechat/voip`). `com.securechat/native`
@@ -95,6 +108,7 @@ class MethodChannelVoipPushTransport implements VoipPushTransport {
         _tokens.add(values['token']?.toString() ?? '');
       case 'onVoipPush':
         final callId = values['callId']?.toString();
+        _trace('channel onVoipPush; hasCallId=${callId != null && callId.isNotEmpty}');
         if (callId == null || callId.isEmpty) return;
         _wakes.add(
           VoipCallWake(
@@ -166,7 +180,9 @@ class VoipPushCoordinator {
     // Dinleyici kurulmadan gelmis uyandirmalar: bunlari islemek, kapali
     // uygulamaya gelen aramanin TEK calisan yolu. Hata yolu kayit
     // tazelemesini engellememeli.
-    for (final wake in await _drainPendingWakes()) {
+    final pending = await _drainPendingWakes();
+    _trace('initialize; drained=${pending.length}');
+    for (final wake in pending) {
       _operations.run('voip.call-wake', _wake(wake));
     }
     await refreshRegistration();
@@ -244,16 +260,26 @@ class VoipPushCoordinator {
   /// baglanmak: `sdp_offer` sifreli kuyrukta duruyor ve ancak baglandiktan
   /// sonra cozulup gercek arayan CallKit'e yazilabiliyor.
   Future<void> _wake(VoipCallWake wake) async {
-    if (!_session.isLoggedIn) return;
+    _trace('wake received; hint=${wake.hint.isNotEmpty}');
+    if (!_session.isLoggedIn) {
+      _trace('wake aborted: session not logged in');
+      return;
+    }
     if (!_signaling.currentStatus.isConnected) {
+      _trace('wake connecting');
       await _signaling.connect(
         userId: _session.userId!,
         url: AppConfig.current.signalingUrl,
         accessToken: _session.accessToken!,
         tokenProvider: () async => _session.accessToken,
       );
+    } else {
+      _trace('wake already connected');
     }
-    await _signaling.ensureConnected(timeout: const Duration(seconds: 10));
+    final connected = await _signaling.ensureConnected(
+      timeout: const Duration(seconds: 10),
+    );
+    _trace('wake finished; connected=$connected');
   }
 
   Future<void> close() async {

@@ -320,6 +320,7 @@ build_release() {
     --dart-define=SECURECHAT_CERT_PIN_SHA256="$SECURECHAT_CERT_PIN_SHA256" \
     --dart-define=SECURECHAT_CERT_PIN_SHA256_BACKUP="$SECURECHAT_CERT_PIN_SHA256_BACKUP" \
     --dart-define=SECURECHAT_FIREBASE_IOS_APP_ID="$SECURECHAT_FIREBASE_IOS_APP_ID" \
+    --dart-define=SECURECHAT_VOIP_TRACE="${SECURECHAT_VOIP_TRACE:-false}" \
     2>&1 | tee "$build_output"
   return "${PIPESTATUS[0]}"
 }
@@ -368,8 +369,21 @@ $missing_symbols"
 ok "kripto cekirdegi: $(echo "$expected_symbols" | wc -l | tr -d ' ') simge Runner'da"
 
 step "iPhone'a kurulum"
-flutter install --release -d "$device"
-ok "kuruldu"
+# `flutter install` kurulumdan ONCE eski uygulamayi KALDIRIYOR. iOS
+# uygulama silinince keychain kayitlarini da siliyor; master key gidince
+# cihazdaki sifreli veritabani acilamaz ve uygulama her kurulumda sifirdan
+# kayit ister. `devicectl` ayni bundle uzerine YUKSELTME kuruyor: konteyner
+# ve keychain yerinde kalir, hesap korunur.
+app_bundle="build/ios/iphoneos/Runner.app"
+if xcrun devicectl device install app --device "$device" "$app_bundle" \
+    >/dev/null 2>&1; then
+  ok "kuruldu (yukseltme; hesap korundu)"
+else
+  note "devicectl basarisiz; flutter install'a dusuluyor"
+  note "DIKKAT: bu yol uygulamayi kaldirip kurar, cihazdaki hesap SILINIR"
+  flutter install --release -d "$device"
+  ok "kuruldu (yeniden kurulum)"
+fi
 cat <<INFO
 
 Telefonda ilk acilista "Guvenilmeyen gelistirici" cikarsa:
