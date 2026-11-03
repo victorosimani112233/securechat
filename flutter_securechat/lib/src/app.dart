@@ -90,6 +90,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
     _credentialsExpiredSubscription = widget.container.auth?.credentialsExpired
         .listen((_) => _showSessionExpired());
     WidgetsBinding.instance.addObserver(this);
+    _requestNotificationPermissionOnce();
     final lifecycle = widget.container.lifecycleRuntime;
     if (lifecycle != null) {
       _runLifecycle(lifecycle.enterForeground());
@@ -99,6 +100,30 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
             Future.value(),
       );
     }
+  }
+
+  /// Bildirim iznini bir kez ister.
+  ///
+  /// `AppPermission.notifications` tanimliydi ama hicbir yerden
+  /// cagrilmiyordu; sonucta iOS'ta izin HIC istenmiyordu. Izin olmayinca
+  /// APNs jetonu olusmuyor, `FirebaseMessaging.getToken()`
+  /// `FirebaseException` atiyor ve sunucuda FCM kaydi ile push ipucu
+  /// anahtari hic yaratilmiyordu: iOS'ta mesaj bildirimi gelmiyor, arama
+  /// push'unun ipucu bos (`hint=false`) geliyor ve arayan kimligi
+  /// cozulemiyor. VoIP aramasinin calmasi bunu gizliyordu -- PushKit
+  /// bildirim izni gerektirmiyor.
+  ///
+  /// Sistem istemi yalniz bir kez cikar; reddedilirse tekrar sorulmaz ve
+  /// bu cagri sessizce false doner.
+  void _requestNotificationPermissionOnce() {
+    final coordinator = widget.container.pushRuntime?.coordinator;
+    if (coordinator == null) return;
+    if (widget.container.session.userId == null) return;
+    unawaited(
+      coordinator.requestPermissionAndRegister().catchError(
+        (Object _, StackTrace __) => false,
+      ),
+    );
   }
 
   @override
