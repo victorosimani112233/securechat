@@ -320,6 +320,48 @@ void main() {
     );
   });
 
+  test('a second connect while the first is in flight still connects', () async {
+    // Sahada gorulen kilitlenme: VoIP uyandirmasi, acilis yolu daha
+    // baglanirken `connect()` cagiriyordu. Soket kapanip kusak artiyor ama
+    // durum `connecting` kaliyordu; sonraki her `_open` "zaten baglaniyor"
+    // deyip cikiyor ve baglanti BIR DAHA kurulmuyordu.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    // Yukseltme geciktirilir ki ilk deneme `connecting` durumundayken
+    // ikincisi devreye girsin; sahadaki yaris tam boyle olusuyor.
+    server.listen((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await WebSocketTransformer.upgrade(request);
+    });
+
+    final signaling = WebSocketSignalingService();
+    addTearDown(signaling.disconnect);
+    final url = 'ws://${server.address.address}:${server.port}';
+    final first = signaling.connect(
+      userId: 'me',
+      url: url,
+      accessToken: 'access-1',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(
+      signaling.currentStatus.state,
+      SignalingConnectionState.connecting,
+      reason: 'yaris kurulamadi; ilk deneme ucusta olmali',
+    );
+    final second = signaling.connect(
+      userId: 'me',
+      url: url,
+      accessToken: 'access-1',
+    );
+    await Future.wait([first, second]);
+
+    expect(
+      await signaling.ensureConnected(timeout: const Duration(seconds: 5)),
+      isTrue,
+    );
+    expect(signaling.currentStatus.isConnected, isTrue);
+  });
+
   test('websocket signaling sends auth and exchanges typed messages', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);

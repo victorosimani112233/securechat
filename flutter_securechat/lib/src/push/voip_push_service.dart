@@ -265,7 +265,12 @@ class VoipPushCoordinator {
       _trace('wake aborted: session not logged in');
       return;
     }
-    if (!_signaling.currentStatus.isConnected) {
+    final status = _signaling.currentStatus;
+    // Acilis yolu zaten baglaniyorsa onu YIKMA: `connect()` soketi kapatip
+    // yeniden kurar ve neredeyse tamamlanmis bir el sikismayi bosa cikarir.
+    if (status.state == SignalingConnectionState.connecting) {
+      _trace('wake waiting for in-flight connect');
+    } else if (!status.isConnected) {
       _trace('wake connecting');
       await _signaling.connect(
         userId: _session.userId!,

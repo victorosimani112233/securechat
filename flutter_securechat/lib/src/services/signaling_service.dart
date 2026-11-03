@@ -375,6 +375,9 @@ class WebSocketSignalingService implements SignalingService {
       );
       await channel.ready.timeout(const Duration(seconds: 8));
       if (generation != _generation || _manualDisconnect) {
+        // Baska bir deneme devraldi: bu soket kapatilir ve durum ONA
+        // birakilir. Burada durum yazmak devralan denemeyi ezerdi.
+        _traceSocket('open superseded');
         await channel.sink.close();
         return;
       }
@@ -691,7 +694,18 @@ class WebSocketSignalingService implements SignalingService {
   }
 
   Future<void> _closeSocket({bool invalidate = true}) async {
-    if (invalidate) _generation++;
+    if (invalidate) {
+      _generation++;
+      // Kusak artinca devam eden `_open` denemesi sahipligini kaybeder ve
+      // durumu artik GUNCELLEMEZ. Durum `connecting` kalirsa sonraki her
+      // `_open` "zaten baglaniyor" deyip cikar ve baglanti bir daha
+      // kurulmaz. Sahada bu kilitlenme VoIP uyandirmasinda goruldu: acilis
+      // yolu baglanmaya baslarken uyandirma `connect()` cagiriyor, soket
+      // kapaniyor ama durum takili kaliyordu.
+      if (_status.state == SignalingConnectionState.connecting) {
+        _setStatus(null, SignalingConnectionState.disconnected);
+      }
+    }
     final subscription = _subscription;
     final channel = _channel;
     _subscription = null;
