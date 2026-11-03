@@ -805,7 +805,8 @@ extension AppDelegate: PKPushRegistryDelegate {
     callIntegration.reportIncoming(
       callId: callId,
       peerName: "Elçim aramasi",
-      hasVideo: false
+      hasVideo: false,
+      fromPush: true
     ) { [weak self] _ in
       // Cagri bildirimi reddedilse bile completion cagrilmak zorunda; aksi
       // halde iOS push'u tamamlanmamis sayar.
@@ -958,6 +959,24 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   private var callIdByUuid: [UUID: String] = [:]
   private var answerCompletions: [UUID: (Error?) -> Void] = [:]
   private var videoByUuid: [UUID: Bool] = [:]
+  /// CallKit'e bildirilmis ve henuz kapanmamis aramalar.
+  private var reportedUuids: Set<UUID> = []
+  /// VoIP push ile bildirilmis, Dart'in gercek aramasi henuz gelmemis CallKit
+  /// kimligi.
+  ///
+  /// 1:1 aramada `callId` ALICI tarafta yerel uretiliyor (`CallManager`
+  /// `_newId()`); sunucu onu hic gormuyor, `SdpOfferSignal` icinde boyle bir
+  /// alan yok. Dolayisiyla push govdesi arama kimligi tasiyamaz ve push
+  /// tarafinda rastgele bir kimlik uretilir. Devralma olmazsa Dart teklifi
+  /// cozup raporladiginda IKINCI bir CallKit aramasi acilir: telefon ikinci
+  /// kez calar, jenerik adli ilk arama kimse bitirmedigi icin ayakta kalir ve
+  /// o aramaya basilan reddet/cevapla Dart'a hic ulasmaz.
+  private var pendingPushUuid: UUID?
+  /// Push aramasi, Dart raporu gelmeden kullanici tarafindan kapatildiysa
+  /// kapanma ani. Gercek rapor bu pencere icinde gelirse telefon yeniden
+  /// caldirilmaz; karsi tarafa reddetme gitsin diye Dart'a `end` verilir.
+  private var pendingPushEndedAt: Date?
+  private static let pushDeclineWindow: TimeInterval = 60
   private let proximity = SecureChatProximityController()
   private var audioRouteObserver: NSObjectProtocol?
 
@@ -1003,21 +1022,70 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     callId: String,
     peerName: String,
     hasVideo: Bool,
+    fromPush: Bool = false,
     completion: @escaping (Error?) -> Void
   ) {
     initialize()
-    let uuid = remember(callId: callId)
-    videoByUuid[uuid] = hasVideo
     let update = CXCallUpdate()
     update.remoteHandle = CXHandle(type: .generic, value: peerName)
     update.localizedCallerName = peerName
     update.hasVideo = hasVideo
+
+    if !fromPush {
+      // Kullanici push aramasini zaten reddetmis: yeniden caldirmak yerine
+      // Dart'a bitirme eylemi verilir, karsi taraf RINGING'de kalmaz.
+      if let endedAt = pendingPushEndedAt,
+         Date().timeIntervalSince(endedAt) < Self.pushDeclineWindow {
+        pendingPushEndedAt = nil
+        onAction?("end", callId)
+        DispatchQueue.main.async { completion(nil) }
+        return
+      }
+      // Push aramasi hala caliyor: ayni CallKit kimligi DEVRALINIR, yalniz
+      // adi ve video bayragi guncellenir.
+      if let pending = pendingPushUuid {
+        pendingPushUuid = nil
+        rebind(uuid: pending, to: callId)
+        videoByUuid[pending] = hasVideo
+        provider?.reportCall(with: pending, updated: update)
+        DispatchQueue.main.async { completion(nil) }
+        return
+      }
+    }
+
+    let uuid = remember(callId: callId)
+    videoByUuid[uuid] = hasVideo
+    // Ayni kimlik yeniden raporlanirsa yeni arama acmak yerine guncelle;
+    // `reportNewIncomingCall` var olan UUID icin hata verir.
+    if reportedUuids.contains(uuid) {
+      provider?.reportCall(with: uuid, updated: update)
+      DispatchQueue.main.async { completion(nil) }
+      return
+    }
     provider?.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
       DispatchQueue.main.async {
-        if error != nil { self?.forget(uuid: uuid) }
+        // `self` serbest kalsa bile completion CAGRILMAK zorunda: push
+        // yolunda iOS'un completion'i tam bu geri cagrinin icinde ve
+        // cagrilmazsa iOS push'u tamamlanmamis sayip VoIP hakkini geri alir.
+        if error == nil {
+          self?.reportedUuids.insert(uuid)
+          if fromPush { self?.pendingPushUuid = uuid }
+        } else {
+          self?.forget(uuid: uuid)
+        }
         completion(error)
       }
     }
+  }
+
+  /// Devralinan CallKit kimligini Dart'in gercek `callId`'sine tasir; aksi
+  /// halde cevapla/reddet eylemleri push'un rastgele kimligiyle Dart'a gider
+  /// ve orada karsiligi bulunmaz.
+  private func rebind(uuid: UUID, to callId: String) {
+    if let old = callIdByUuid[uuid] { uuidByCallId.removeValue(forKey: old) }
+    if let stale = uuidByCallId[callId], stale != uuid { forget(uuid: stale) }
+    uuidByCallId[callId] = uuid
+    callIdByUuid[uuid] = callId
   }
 
   func reportOutgoing(
@@ -1087,6 +1155,9 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     }
     uuidByCallId.removeAll()
     callIdByUuid.removeAll()
+    reportedUuids.removeAll()
+    pendingPushUuid = nil
+    pendingPushEndedAt = nil
   }
 
   func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
@@ -1117,6 +1188,13 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   }
 
   func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+    // Dart'in gercek aramasi henuz gelmeden push aramasi reddedildi: bunu
+    // isaretle, sonra gelen rapor telefonu yeniden caldirmasin, karsi tarafa
+    // reddetme gonderilsin.
+    if action.callUUID == pendingPushUuid {
+      pendingPushUuid = nil
+      pendingPushEndedAt = Date()
+    }
     if let callId = callIdByUuid[action.callUUID] { onAction?("end", callId) }
     forget(uuid: action.callUUID)
     action.fulfill()
@@ -1175,6 +1253,8 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
 
   private func forget(uuid: UUID) {
     proximity.end(uuid)
+    reportedUuids.remove(uuid)
+    if uuid == pendingPushUuid { pendingPushUuid = nil }
     videoByUuid.removeValue(forKey: uuid)
     completeAnswer(uuid: uuid, error: answerUnavailable())
     guard let callId = callIdByUuid.removeValue(forKey: uuid) else { return }
