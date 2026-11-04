@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 
 import '../core/signal_message.dart';
 import '../services/crypto_service.dart';
@@ -1129,7 +1130,17 @@ class CallManager {
     }
   }
 
+  /// Arama yolunun teshis izi. Kimlik, numara veya SDP ICERMEZ.
+  static const _callTraceEnabled = bool.fromEnvironment(
+    'SECURECHAT_VOIP_TRACE',
+  );
+
+  static void _trace(String stage) {
+    if (_callTraceEnabled) debugPrint('[call] $stage');
+  }
+
   Future<void> _handleOffer(SdpOfferSignal signal) async {
+    _trace('offer received');
     final current = _current;
     // An offer from the current direct peer is not a second incoming call.
     if (_hasLiveCall &&
@@ -1194,10 +1205,12 @@ class CallManager {
     _pendingOffer = signal.sdp;
     _pendingIce.clear();
     _setSession(incoming);
+    _trace('reporting ring to the system');
     _incomingNativeReport = _nativeCalls?.reportIncoming(incoming);
     await _incomingNativeReport;
     _missedCalls?.start(incoming);
     await _sendControl(signal.senderId, 'RINGING', reliable: false);
+    _trace('ring reported; RINGING sent');
     _applyEarlyNativeDecision(incoming);
     _startRingTimeout();
   }
@@ -2108,8 +2121,10 @@ class CallManager {
   /// eylem tamamlanir, kurulamadiysa arama "basarisiz" olarak kapatilir.
   /// Bildirilmezse arayan tarafta calma surer, iOS'ta ekran takilir.
   void _settleNativeAnswer(String callId) {
+    _trace('system answer action');
     _track(
       _acceptCallOnce(fromNative: true).then((accepted) async {
+        _trace('accept finished; accepted=$accepted');
         final native = _nativeCalls;
         if (native == null) return;
         if (accepted) {

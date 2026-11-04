@@ -835,12 +835,19 @@ extension AppDelegate: PKPushRegistryDelegate {
     // ciphertext'i cozdukten sonra `CXCallUpdate` ile yerine konur.
     let callId = (payload.dictionaryPayload["c"] as? String) ?? UUID().uuidString
     let hint = payload.dictionaryPayload["k"] as? String ?? ""
+    SecureChatCallIntegration.trace(
+      "push received; hasCallId=\(payload.dictionaryPayload["c"] != nil) "
+        + "hasHint=\(!hint.isEmpty)"
+    )
     callIntegration.reportIncoming(
       callId: callId,
       peerName: "Elçim aramasi",
       hasVideo: false,
       fromPush: true
-    ) { [weak self] _ in
+    ) { [weak self] error in
+      SecureChatCallIntegration.trace(
+        "push ring reported; error=\(error.map { "\(($0 as NSError).code)" } ?? "none")"
+      )
       // Cagri bildirimi reddedilse bile completion cagrilmak zorunda; aksi
       // halde iOS push'u tamamlanmamis sayar.
       // Once tampona, sonra kanala: Dart dinlemiyorsa olay kaybolmaz.
@@ -1000,6 +1007,11 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   private var uuidByCallId: [String: UUID] = [:]
   private var callIdByUuid: [UUID: String] = [:]
   private var answerCompletions: [UUID: (Error?) -> Void] = [:]
+  /// Arama yolunun teshis izi. Kimlik, numara, ad veya ipucu ICERMEZ:
+  /// yalniz asama adi, mantiksal bayraklar ve hata kodu yazilir.
+  static func trace(_ stage: String) {
+    NSLog("[callkit] %@", stage)
+  }
   /// CallKit ekranindan kabul edilmis, ama henuz baglanti kurulmadigi icin
   /// tamamlanmamis kabul eylemleri. Apple: "If the recipient of a call
   /// answers before the app establishes a connection to your server, don't
@@ -1084,6 +1096,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       if let endedAt = pendingPushEndedAt,
          Date().timeIntervalSince(endedAt) < Self.pushDeclineWindow {
         pendingPushEndedAt = nil
+        Self.trace("report skipped: push ring already declined")
         onAction?("end", callId)
         DispatchQueue.main.async { completion(nil) }
         return
@@ -1092,6 +1105,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       // adi ve video bayragi guncellenir.
       if let pending = pendingPushUuid {
         pendingPushUuid = nil
+        Self.trace("push ring taken over by the Dart call")
         rebind(uuid: pending, to: callId)
         videoByUuid[pending] = hasVideo
         provider?.reportCall(with: pending, updated: update)
@@ -1105,6 +1119,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     // Ayni kimlik yeniden raporlanirsa yeni arama acmak yerine guncelle;
     // `reportNewIncomingCall` var olan UUID icin hata verir.
     if reportedUuids.contains(uuid) {
+      Self.trace("existing ring updated; fromPush=\(fromPush)")
       provider?.reportCall(with: uuid, updated: update)
       DispatchQueue.main.async { completion(nil) }
       return
@@ -1114,6 +1129,10 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
         // `self` serbest kalsa bile completion CAGRILMAK zorunda: push
         // yolunda iOS'un completion'i tam bu geri cagrinin icinde ve
         // cagrilmazsa iOS push'u tamamlanmamis sayip VoIP hakkini geri alir.
+        Self.trace(
+          "new incoming reported; fromPush=\(fromPush) "
+            + "error=\(error.map { "\(($0 as NSError).code)" } ?? "none")"
+        )
         if error == nil {
           self?.reportedUuids.insert(uuid)
           if fromPush { self?.pendingPushUuid = uuid }
@@ -1234,6 +1253,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     // `confirmNativeCallAnswered` diyene kadar bekler; o sirada iOS arama
     // ekraninda "baglaniyor" gosterir.
     pendingAnswerActions[action.callUUID] = action
+    Self.trace("answer parked until the call connects")
     onAction?("answer", callId)
   }
 
@@ -1241,7 +1261,11 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   /// baglanamadiysa arama "basarisiz" olarak kapatilir, yoksa ekran
   /// "baglaniyor"da takilir ve arayan taraf calmaya devam eder.
   func settleAnswer(callId: String, connected: Bool) {
-    guard let uuid = uuidByCallId[callId] else { return }
+    guard let uuid = uuidByCallId[callId] else {
+      Self.trace("answer outcome for an unknown call; connected=\(connected)")
+      return
+    }
+    Self.trace("answer settled; connected=\(connected)")
     let action = pendingAnswerActions.removeValue(forKey: uuid)
     if connected {
       action?.fulfill()
@@ -1280,6 +1304,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       pendingPushUuid = nil
       pendingPushEndedAt = Date()
     }
+    Self.trace("end action; knownToDart=\(callIdByUuid[action.callUUID] != nil)")
     if let callId = callIdByUuid[action.callUUID] { onAction?("end", callId) }
     forget(uuid: action.callUUID)
     action.fulfill()
