@@ -835,9 +835,9 @@ extension AppDelegate: PKPushRegistryDelegate {
     // ciphertext'i cozdukten sonra `CXCallUpdate` ile yerine konur.
     let callId = (payload.dictionaryPayload["c"] as? String) ?? UUID().uuidString
     let hint = payload.dictionaryPayload["k"] as? String ?? ""
-    SecureChatCallIntegration.trace(
-      "push received; hasCallId=\(payload.dictionaryPayload["c"] != nil) "
-        + "hasHint=\(!hint.isEmpty)"
+    let hasCallId = payload.dictionaryPayload["c"] != nil
+    SecureChatCallKitIntegration.trace(
+      "push received; hasCallId=\(hasCallId) hasHint=\(!hint.isEmpty)"
     )
     callIntegration.reportIncoming(
       callId: callId,
@@ -845,9 +845,9 @@ extension AppDelegate: PKPushRegistryDelegate {
       hasVideo: false,
       fromPush: true
     ) { [weak self] error in
-      SecureChatCallIntegration.trace(
-        "push ring reported; error=\(error.map { "\(($0 as NSError).code)" } ?? "none")"
-      )
+      let code = (error as NSError?)?.code
+      let reason = code == nil ? "none" : String(code!)
+      SecureChatCallKitIntegration.trace("push ring reported; error=\(reason)")
       // Cagri bildirimi reddedilse bile completion cagrilmak zorunda; aksi
       // halde iOS push'u tamamlanmamis sayar.
       // Once tampona, sonra kanala: Dart dinlemiyorsa olay kaybolmaz.
@@ -1129,10 +1129,9 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
         // `self` serbest kalsa bile completion CAGRILMAK zorunda: push
         // yolunda iOS'un completion'i tam bu geri cagrinin icinde ve
         // cagrilmazsa iOS push'u tamamlanmamis sayip VoIP hakkini geri alir.
-        Self.trace(
-          "new incoming reported; fromPush=\(fromPush) "
-            + "error=\(error.map { "\(($0 as NSError).code)" } ?? "none")"
-        )
+        let code = (error as NSError?)?.code
+        let reason = code == nil ? "none" : String(code!)
+        Self.trace("new incoming reported; fromPush=\(fromPush) error=\(reason)")
         if error == nil {
           self?.reportedUuids.insert(uuid)
           if fromPush { self?.pendingPushUuid = uuid }
