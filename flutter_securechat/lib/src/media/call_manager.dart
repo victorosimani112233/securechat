@@ -2095,12 +2095,30 @@ class CallManager {
     switch (decision.$1) {
       case NativeCallActionType.answer:
         _requestCallOpen();
-        _track(_acceptCallOnce(fromNative: true));
+        _settleNativeAnswer(session.callId);
       case NativeCallActionType.end:
         _track(isUnansweredIncomingCall(session) ? rejectCall() : endCall());
       default:
         break;
     }
+  }
+
+  /// CallKit kabul eylemi, baglanti kurulana kadar tamamlanmamis durur
+  /// (Apple'in PushKit rehberi). Sonucu buradan bildirilir: kuruldu ise
+  /// eylem tamamlanir, kurulamadiysa arama "basarisiz" olarak kapatilir.
+  /// Bildirilmezse arayan tarafta calma surer, iOS'ta ekran takilir.
+  void _settleNativeAnswer(String callId) {
+    _track(
+      _acceptCallOnce(fromNative: true).then((accepted) async {
+        final native = _nativeCalls;
+        if (native == null) return;
+        if (accepted) {
+          await native.confirmAnswered(callId);
+        } else {
+          await native.reportFailed(callId);
+        }
+      }),
+    );
   }
 
   void _handleNativeAction(NativeCallAction action) {
@@ -2128,7 +2146,7 @@ class CallManager {
     switch (action.type) {
       case NativeCallActionType.answer:
         _requestCallOpen();
-        _track(_acceptCallOnce(fromNative: true));
+        _settleNativeAnswer(action.callId);
       case NativeCallActionType.end:
         // Sistem bildirimindeki "Reddet" ve aktif cagridaki "Kapat" ayni
         // native aksiyona dusuyor. Henuz kabul edilmemis GELEN bir cagriyi

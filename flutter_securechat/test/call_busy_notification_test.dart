@@ -616,6 +616,16 @@ class _FakeNative extends Fake implements NativeCallIntegration {
   Future<void> end(String callId) async {
     events.add('end:$callId');
   }
+
+  @override
+  Future<void> confirmAnswered(String callId) async {
+    events.add('confirm:$callId');
+  }
+
+  @override
+  Future<void> reportFailed(String callId) async {
+    events.add('failed:$callId');
+  }
 }
 
 class _AutoAckSignaling extends InMemorySignalingService {

@@ -30,6 +30,16 @@ abstract interface class NativeCallIntegration {
   Future<bool> setSpeaker(String callId, bool enabled);
   Future<void> end(String callId);
 
+  /// CallKit ekranindan kabul edilen aramada kabul eylemi HEMEN
+  /// tamamlanmaz; Apple baglanti kurulana kadar beklenmesini ister
+  /// ("don't fulfill the CXAnswerCallAction immediately"). Baglanti kurulunca
+  /// bu cagrilir, kurulamazsa [reportFailed].
+  Future<void> confirmAnswered(String callId);
+
+  /// Kabul edilmis ama baglanamamis aramayi CallKit'te "basarisiz" olarak
+  /// kapatir; aksi halde arama ekrani sonsuza kadar "baglaniyor" kalir.
+  Future<void> reportFailed(String callId);
+
   /// Push ile arayan bilinmeden baslamis bir calmayi iz birakmadan kapatir.
   /// Arayan engelliyse kullanilir.
   Future<void> dismissPendingIncoming();
@@ -90,6 +100,14 @@ class MethodChannelNativeCallIntegration implements NativeCallIntegration {
   @override
   Future<void> end(String callId) =>
       _invoke('endNativeCall', {'callId': callId});
+
+  @override
+  Future<void> confirmAnswered(String callId) =>
+      _invoke('confirmNativeCallAnswered', {'callId': callId});
+
+  @override
+  Future<void> reportFailed(String callId) =>
+      _invoke('reportNativeCallFailed', {'callId': callId});
 
   @override
   Future<void> dismissPendingIncoming() => _invoke('dismissIncomingCallHint');

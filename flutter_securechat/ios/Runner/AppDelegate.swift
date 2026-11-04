@@ -191,6 +191,20 @@ enum SecureChatContactsAccess {
         // CallKit owns the call lifecycle, while flutter_webrtc owns the
         // AVAudioSession route. Returning false keeps that route as fallback.
         result(false)
+      case "confirmNativeCallAnswered":
+        guard let callId = (call.arguments as? [String: Any])?["callId"] as? String else {
+          result(FlutterError(code: "INVALID_ARGUMENTS", message: "callId is missing", details: nil))
+          return
+        }
+        self?.callIntegration.settleAnswer(callId: callId, connected: true)
+        result(nil)
+      case "reportNativeCallFailed":
+        guard let callId = (call.arguments as? [String: Any])?["callId"] as? String else {
+          result(FlutterError(code: "INVALID_ARGUMENTS", message: "callId is missing", details: nil))
+          return
+        }
+        self?.callIntegration.settleAnswer(callId: callId, connected: false)
+        result(nil)
       case "endNativeCall":
         self?.handleCallKitState(call.arguments, active: false, result: result)
       case "dismissIncomingCallHint":
@@ -986,6 +1000,11 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   private var uuidByCallId: [String: UUID] = [:]
   private var callIdByUuid: [UUID: String] = [:]
   private var answerCompletions: [UUID: (Error?) -> Void] = [:]
+  /// CallKit ekranindan kabul edilmis, ama henuz baglanti kurulmadigi icin
+  /// tamamlanmamis kabul eylemleri. Apple: "If the recipient of a call
+  /// answers before the app establishes a connection to your server, don't
+  /// fulfill the CXAnswerCallAction object immediately."
+  private var pendingAnswerActions: [UUID: CXAnswerCallAction] = [:]
   private var videoByUuid: [UUID: Bool] = [:]
   /// CallKit'e bildirilmis ve henuz kapanmamis aramalar.
   private var reportedUuids: Set<UUID> = []
@@ -1178,6 +1197,8 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   func providerDidReset(_ provider: CXProvider) {
     proximity.reset()
     videoByUuid.removeAll()
+    for (_, action) in pendingAnswerActions { action.fail() }
+    pendingAnswerActions.removeAll()
     for uuid in Array(answerCompletions.keys) {
       completeAnswer(uuid: uuid, error: answerUnavailable())
     }
@@ -1194,15 +1215,51 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       completeAnswer(uuid: action.callUUID, error: answerUnavailable())
       return
     }
-    if let callId = callIdByUuid[action.callUUID] { onAction?("answer", callId) }
     proximity.start(action.callUUID, hasVideo: videoByUuid[action.callUUID] ?? true)
-    action.fulfill()
-    completeAnswer(uuid: action.callUUID, error: nil)
+    guard let callId = callIdByUuid[action.callUUID] else {
+      // Dart henuz bu aramayi tanimiyor; eylemi tutmanin anlami yok, cunku
+      // sonucu bildirecek kimse yok.
+      action.fulfill()
+      completeAnswer(uuid: action.callUUID, error: nil)
+      return
+    }
+    if answerCompletions[action.callUUID] != nil {
+      // Kabul uygulama icinden geldi: Dart'in oturumu zaten var.
+      onAction?("answer", callId)
+      action.fulfill()
+      completeAnswer(uuid: action.callUUID, error: nil)
+      return
+    }
+    // Kabul CallKit ekranindan geldi. Eylem, Dart baglantiyi kurup
+    // `confirmNativeCallAnswered` diyene kadar bekler; o sirada iOS arama
+    // ekraninda "baglaniyor" gosterir.
+    pendingAnswerActions[action.callUUID] = action
+    onAction?("answer", callId)
+  }
+
+  /// Dart'in kabul sonucu. Baglandiysa bekleyen CallKit eylemi tamamlanir;
+  /// baglanamadiysa arama "basarisiz" olarak kapatilir, yoksa ekran
+  /// "baglaniyor"da takilir ve arayan taraf calmaya devam eder.
+  func settleAnswer(callId: String, connected: Bool) {
+    guard let uuid = uuidByCallId[callId] else { return }
+    let action = pendingAnswerActions.removeValue(forKey: uuid)
+    if connected {
+      action?.fulfill()
+      completeAnswer(uuid: uuid, error: nil)
+      return
+    }
+    action?.fail()
+    completeAnswer(uuid: uuid, error: answerUnavailable())
+    provider?.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+    forget(uuid: uuid)
   }
 
   func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
     if let answer = action as? CXAnswerCallAction {
+      pendingAnswerActions.removeValue(forKey: answer.callUUID)
       completeAnswer(uuid: answer.callUUID, error: answerUnavailable())
+      provider.reportCall(with: answer.callUUID, endedAt: Date(), reason: .failed)
+      forget(uuid: answer.callUUID)
     }
   }
 
@@ -1282,6 +1339,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   private func forget(uuid: UUID) {
     proximity.end(uuid)
     reportedUuids.remove(uuid)
+    pendingAnswerActions.removeValue(forKey: uuid)?.fail()
     if uuid == pendingPushUuid { pendingPushUuid = nil }
     videoByUuid.removeValue(forKey: uuid)
     completeAnswer(uuid: uuid, error: answerUnavailable())

@@ -935,6 +935,12 @@ class _AnswerNative implements NativeCallIntegration {
   Future<void> end(String callId) async {}
 
   @override
+  Future<void> confirmAnswered(String callId) async {}
+
+  @override
+  Future<void> reportFailed(String callId) async {}
+
+  @override
   Future<void> dismissPendingIncoming() async {}
 }
 

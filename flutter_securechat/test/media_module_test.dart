@@ -211,6 +211,53 @@ void main() {
     );
   });
 
+  test('a CallKit answer reports its outcome back to CallKit', () async {
+    // Apple: kabul eylemi baglanti kurulana kadar tamamlanmaz. Sonuc geri
+    // bildirilmezse iOS ekrani "baglaniyor"da takilir ve arayan taraf calmaya
+    // devam eder — sahada gorulen "ios'ta aciyorum, android calmaya devam
+    // ediyor" hatasi tam bu.
+    final fixture = await _Fixture.open();
+    addTearDown(fixture.dispose);
+    final signaling = InMemorySignalingService();
+    await signaling.connect(
+      userId: 'me',
+      url: 'wss://test.invalid',
+      accessToken: 'token',
+    );
+    final nativeCalls = _FakeNativeCalls();
+    final manager = CallManager(
+      session: SessionStore(userId: 'me', accessToken: 'token'),
+      signaling: signaling,
+      media: _FakeMediaEngine(),
+      iceServers: const StaticIceServerProvider([]),
+      callLogs: fixture.database.callLogs,
+      nativeCalls: nativeCalls,
+      terminalVisibility: const Duration(minutes: 1),
+    );
+    addTearDown(manager.dispose);
+
+    signaling.addIncoming(
+      SdpOfferSignal(
+        senderId: 'caller',
+        recipientId: 'me',
+        timestamp: DateTime.now(),
+        sdp: 'remote-offer',
+        callType: 'VOICE',
+      ),
+    );
+    await _flush();
+    final callId = manager.currentSession!.callId;
+
+    nativeCalls.emit(NativeCallActionType.answer, callId);
+    await _flush();
+
+    expect(
+      nativeCalls.answersConfirmed + nativeCalls.answersFailed,
+      1,
+      reason: 'kabul eyleminin sonucu CallKit\'e bildirilmeli',
+    );
+  });
+
   test('native open action requests the active Flutter call route', () async {
     final fixture = await _Fixture.open();
     addTearDown(fixture.dispose);
@@ -1461,6 +1508,8 @@ class _FakeNativeCalls implements NativeCallIntegration {
   Future<void> initialize() async {}
   final reported = <CallSession>[];
   var dismissed = 0;
+  var answersConfirmed = 0;
+  var answersFailed = 0;
 
   @override
   Future<void> reportIncoming(CallSession session) async =>
@@ -1482,6 +1531,12 @@ class _FakeNativeCalls implements NativeCallIntegration {
 
   @override
   Future<void> end(String callId) async {}
+
+  @override
+  Future<void> confirmAnswered(String callId) async => answersConfirmed++;
+
+  @override
+  Future<void> reportFailed(String callId) async => answersFailed++;
 
   @override
   Future<void> dismissPendingIncoming() async => dismissed++;

@@ -108,6 +108,13 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
                     "setCallSpeaker" -> setCallSpeaker(call.arguments, result)
+                    // Kabul sonucunun bildirimi. Telecom'da kabul eylemi
+                    // zaten senkron tamamlanir (iOS'taki CXAnswerCallAction
+                    // bekletmesinin karsiligi yok), bu yuzden burada yalniz
+                    // cagri durumu guncellenir: basarili ise etkin, degilse
+                    // kapatilir.
+                    "confirmNativeCallAnswered" -> updateNativeCall(call.arguments, true, result)
+                    "reportNativeCallFailed" -> updateNativeCall(call.arguments, false, result)
                     "endNativeCall" -> updateNativeCall(call.arguments, false, result)
                     "dismissIncomingCallHint" -> {
                         if (NativeCallRegistry.dismissHint()) callNotifications.cancel()
