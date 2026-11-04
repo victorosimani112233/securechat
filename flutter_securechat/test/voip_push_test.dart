@@ -99,6 +99,28 @@ void main() {
     expect(harness.transport.pendingWakes, isEmpty);
   });
 
+  test('a wake on an existing session reconnects without resetting it', () async {
+    // Saha hatasi: uyandirma `connect()` cagiriyordu ve `refreshToken` geri
+    // cagrisini null'a eziyordu. Sunucu 1008 ("Credentials superseded") ile
+    // kapattiginda jeton bir daha yenilenemiyor, olu jetonla donup duruyordu.
+    final socket = _RecordingSignaling();
+    final harness = await _Harness.start(signaling: socket);
+    addTearDown(harness.close);
+    await socket.connect(userId: 'me', url: 'ws://x', accessToken: 'access');
+    socket.setConnected(false);
+    socket.connectCalls = 0;
+    await harness.coordinator.initialize();
+
+    harness.transport.emitWake(
+      const VoipCallWake(callId: 'call-1', hint: 'sealed'),
+    );
+    await pumpEventQueue();
+
+    expect(socket.retryCalls, 1);
+    expect(socket.connectCalls, 0, reason: 'connect() oturumu sifirlar');
+    expect(socket.currentStatus.isConnected, isTrue);
+  });
+
   test('a logged out session never registers a device token', () async {
     final harness = await _Harness.start(session: SessionStore());
     addTearDown(harness.close);
@@ -126,7 +148,10 @@ class _Harness {
   final InMemorySignalingService signaling;
   final VoipPushCoordinator coordinator;
 
-  static Future<_Harness> start({SessionStore? session}) async {
+  static Future<_Harness> start({
+    SessionStore? session,
+    InMemorySignalingService? signaling,
+  }) async {
     final requests = <_Request>[];
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -142,20 +167,20 @@ class _Harness {
       await request.response.close();
     });
     final transport = _FakeVoipTransport('voip-token-1');
-    final signaling = InMemorySignalingService();
+    final socket = signaling ?? InMemorySignalingService();
     final coordinator = VoipPushCoordinator(
       transport: transport,
       api: PushTokenApi(
         baseUrl: 'http://${server.address.host}:${server.port}',
       ),
       session: session ?? SessionStore(userId: 'me', accessToken: 'access'),
-      signaling: signaling,
+      signaling: socket,
     );
     return _Harness(
       server: server,
       requests: requests,
       transport: transport,
-      signaling: signaling,
+      signaling: socket,
       coordinator: coordinator,
     );
   }
@@ -210,5 +235,34 @@ class _FakeVoipTransport implements VoipPushTransport {
   Future<void> close() async {
     await _tokens.close();
     await _wakes.close();
+  }
+}
+
+class _RecordingSignaling extends InMemorySignalingService {
+  int connectCalls = 0;
+  int retryCalls = 0;
+
+  @override
+  Future<void> connect({
+    required String userId,
+    required String url,
+    required String accessToken,
+    AccessTokenProvider? tokenProvider,
+    AccessTokenProvider? refreshToken,
+  }) {
+    connectCalls++;
+    return super.connect(
+      userId: userId,
+      url: url,
+      accessToken: accessToken,
+      tokenProvider: tokenProvider,
+      refreshToken: refreshToken,
+    );
+  }
+
+  @override
+  Future<void> retryConnection() {
+    retryCalls++;
+    return super.retryConnection();
   }
 }

@@ -271,13 +271,22 @@ class VoipPushCoordinator {
     if (status.state == SignalingConnectionState.connecting) {
       _trace('wake waiting for in-flight connect');
     } else if (!status.isConnected) {
-      _trace('wake connecting');
-      await _signaling.connect(
-        userId: _session.userId!,
-        url: AppConfig.current.signalingUrl,
-        accessToken: _session.accessToken!,
-        tokenProvider: () async => _session.accessToken,
-      );
+      // Oturum zaten bu kullaniciya bagliysa `connect()` CAGRILMAZ: o yol
+      // `refreshToken` geri cagrisini null'a ezer ve sunucu 1008 ile
+      // kapattiginda jeton bir daha yenilenemez. `retryConnection()`
+      // saklanan parametreleri, yenileme geri cagrisi dahil, korur.
+      if (_signaling.currentUserId == _session.userId) {
+        _trace('wake retrying');
+        await _signaling.retryConnection();
+      } else {
+        _trace('wake connecting');
+        await _signaling.connect(
+          userId: _session.userId!,
+          url: AppConfig.current.signalingUrl,
+          accessToken: _session.accessToken!,
+          tokenProvider: () async => _session.accessToken,
+        );
+      }
     } else {
       _trace('wake already connected');
     }
