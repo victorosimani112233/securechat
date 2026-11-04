@@ -33,6 +33,27 @@ void main() {
     },
   );
 
+  // 2026-11-04: betigin varsayilani eski bundle'a (`com.securechat.app`) ait
+  // app id'de kalmisti ve Dart'taki dogru varsayilani define ile EZIYORDU.
+  // Bundle uyusmayinca Firebase jeton vermiyor, FCM kaydi hic yapilmiyor ve
+  // iOS'ta mesaj bildirimi hic gelmiyordu; sunucu kaydinda cihaz yalniz
+  // `apns/voip/register` cagiriyordu.
+  test('the iOS build script ships the Firebase app id the client expects', () {
+    final script = File('tool/ios_build.sh').readAsStringSync();
+    final client = File('lib/src/push/push_service.dart').readAsStringSync();
+
+    final scriptId = RegExp(
+      r'SECURECHAT_FIREBASE_IOS_APP_ID:-([0-9a-zA-Z:._-]+)',
+    ).firstMatch(script)?.group(1);
+    final clientId = RegExp(
+      "'SECURECHAT_FIREBASE_IOS_APP_ID',\\s*defaultValue: '([0-9a-zA-Z:._-]+)'",
+    ).firstMatch(client)?.group(1);
+
+    expect(scriptId, isNotNull, reason: 'betikte varsayilan app id yok');
+    expect(clientId, isNotNull, reason: 'istemcide varsayilan app id yok');
+    expect(scriptId, clientId);
+  });
+
   test('Dart type argument length does not limit method detection', () {
     final type = 'VeryLongTypeName' * 10;
     expect(dartChannelMethods("channel.invokeMethod<$type>('realMethod');"), {

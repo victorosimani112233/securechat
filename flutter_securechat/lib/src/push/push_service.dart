@@ -332,20 +332,31 @@ class PushCoordinator {
         await _session.persist();
       }
     }
-    if (!kIsWeb && Platform.isAndroid) {
-      debugPrint(
-        registered
-            ? 'PUSH-REGISTRATION hint_submitted'
-            : 'PUSH-REGISTRATION request_rejected',
-      );
-    }
+    // Iz BUTUN platformlarda: eskiden yalniz Android yaziyordu ve iOS'ta
+    // kaydin hic yapilmadigi, cihaz kaydinda gorunmeyen bir hataydi.
+    debugPrint(
+      registered
+          ? 'PUSH-REGISTRATION hint_submitted'
+          : 'PUSH-REGISTRATION request_rejected',
+    );
     return registered;
   }
 
   Future<bool> refreshRegistration() async {
     try {
       final token = await _transport.getToken();
-      if (token == null || token.isEmpty) return false;
+      if (token == null || token.isEmpty) {
+        // Sessiz `return false` en pahali hata sinifiydi: jeton alinamayinca
+        // kayit hic yapilmiyor, mesaj push'u hic gelmiyor ve kayitta tek
+        // satir iz kalmiyordu. Firebase app id'si yanlis bundle'a bagliyken
+        // tam bu oluyordu (2026-11-04).
+        await _reportFailure(
+          'push.token-unavailable',
+          StateError('push token unavailable'),
+          StackTrace.current,
+        );
+        return false;
+      }
       return await registerToken(token);
     } catch (error, stackTrace) {
       await _reportFailure('push.register-current-token', error, stackTrace);
