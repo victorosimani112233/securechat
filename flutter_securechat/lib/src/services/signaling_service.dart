@@ -210,6 +210,7 @@ class WebSocketSignalingService implements SignalingService {
   final PinnedWebSocketConnector? _webSocketConnector;
   // A headless message drain has no CallManager and must not consume offers.
   final bool _callCapable;
+  Future<void>? _openInFlight;
   final WebSocketTelemetry telemetry;
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -282,6 +283,9 @@ class WebSocketSignalingService implements SignalingService {
     _cancelReconnectDelay();
     await _closeSocket();
     await _waitForReconnectLoopToStop();
+    // Ucan bir acilis varsa generation'i artik gecersiz; bitmesini bekle,
+    // yoksa asagidaki `_open` onu devralir ve iki soket birden acilir.
+    await _awaitOpenInFlight();
     _manualDisconnect = false;
     _userId = userId;
     _url = url;
@@ -296,7 +300,35 @@ class WebSocketSignalingService implements SignalingService {
     await _open(scheduleOnFailure: true);
   }
 
-  Future<void> _open({required bool scheduleOnFailure}) async {
+  /// Ayni anda yalnizca tek bir acilis denemesi. `_open` icinde ilk
+  /// `await`'ten once durum henuz `connecting` degil; ikinci bir cagri o
+  /// aralikta kontrolu gecip ikinci bir soket aciyordu. Sunucu tek oturum
+  /// kuralliyla birini dusuruyor, yerelde oteki "superseded" olup mesajlari
+  /// atiliyor: `sdp_offer` kuyruktan silinmis halde kayboluyordu.
+  Future<void> _open({required bool scheduleOnFailure}) {
+    final inFlight = _openInFlight;
+    if (inFlight != null) {
+      _traceSocket('open joined in-flight');
+      return inFlight;
+    }
+    final task = _openOnce(scheduleOnFailure: scheduleOnFailure);
+    _openInFlight = task;
+    return task.whenComplete(() {
+      if (identical(_openInFlight, task)) _openInFlight = null;
+    });
+  }
+
+  Future<void> _awaitOpenInFlight() async {
+    final inFlight = _openInFlight;
+    if (inFlight == null) return;
+    try {
+      await inFlight;
+    } catch (_) {
+      // Acilisin kendi hata yolu durumu zaten yazdi.
+    }
+  }
+
+  Future<void> _openOnce({required bool scheduleOnFailure}) async {
     final userId = _userId;
     final url = _url;
     if (_disposed ||
@@ -595,6 +627,7 @@ class WebSocketSignalingService implements SignalingService {
     _cancelReconnectDelay();
     await _closeSocket();
     await _waitForReconnectLoopToStop();
+    await _awaitOpenInFlight();
     _manualDisconnect = false;
     await _open(scheduleOnFailure: true);
   }

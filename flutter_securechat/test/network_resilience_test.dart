@@ -362,6 +362,47 @@ void main() {
     expect(signaling.currentStatus.isConnected, isTrue);
   });
 
+  test('a network change during an in-flight open opens no second socket', () async {
+    // Saha kaydi: `open dialing` 0.7 ms arayla IKI kez. `_open` ilk
+    // `await`'inden once durumu `connecting` yazmadigi icin ikinci cagri
+    // kontrolu geciyordu. Sunucu tek oturum kuraliyla birini dusurur, yerelde
+    // oteki "superseded" olup mesajlari atilir: kuyruktan cekilmis
+    // `sdp_offer` boylece kayboluyordu.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final live = <WebSocket>[];
+    var peak = 0;
+    server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      live.add(socket);
+      if (live.length > peak) peak = live.length;
+      socket.listen((_) {}, onDone: () => live.remove(socket));
+    });
+
+    final signaling = WebSocketSignalingService();
+    addTearDown(signaling.dispose);
+    final url = 'ws://${server.address.address}:${server.port}';
+    // Yavas jeton saglayici, sahadaki yarisi acan pencereyi genisletir.
+    final first = signaling.connect(
+      userId: 'me',
+      url: url,
+      accessToken: 'access-1',
+      tokenProvider: () async {
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        return 'access-1';
+      },
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final second = signaling.onNetworkChanged(isAvailable: true);
+    await Future.wait([first, second]);
+    expect(
+      await signaling.ensureConnected(timeout: const Duration(seconds: 5)),
+      isTrue,
+    );
+
+    expect(peak, 1, reason: 'ayni anda ikinci soket acilmamali');
+  });
+
   test('websocket signaling sends auth and exchanges typed messages', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);
