@@ -820,8 +820,13 @@ class AppContainer {
       // bundan ONCE baglanirsa sunucu kuyrugu bosaltir, yayin akisi gecmisi
       // tutmadigi icin `sdp_offer` hicbir yere gitmez ve Redis'ten silinmis
       // oldugu icin bir daha gelmez.
+      //
+      // Baslatma AuthCoordinator kurulduktan SONRA: uyandirmanin ilk
+      // baglantisi jeton yenileme geri cagrisini aliyor, ama o geri cagri
+      // `refreshForAttachments`'i okuyor ve bu degisken AuthCoordinator
+      // kurulana kadar null. Arada disk islemleri var; o pencerede baslayan
+      // bir uyandirma yine yenileyemezdi. Bkz. asagidaki `startVoipPush()`.
       voipConnectFailed = nativeCalls.dismissPendingIncoming;
-      if (startVoipPush != null) unawaited(startVoipPush());
       try {
         await mediaVault.purgeOpened();
       } catch (error, stackTrace) {
@@ -914,6 +919,9 @@ class AppContainer {
         },
       );
       refreshForAttachments = authCoordinator.refreshAccessToken;
+      // Arama dinleyicisi (CallManager) ve jeton yenileme artik hazir:
+      // uyandirma buradan baslatilir.
+      if (startVoipPush != null) unawaited(startVoipPush());
       final contacts = ContactService(
         deviceContacts: NativeDeviceContactsGateway(),
         api: privateDirectory,

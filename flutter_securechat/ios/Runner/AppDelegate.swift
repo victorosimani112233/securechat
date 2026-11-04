@@ -1283,6 +1283,12 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       self.pendingAnswerActions.removeValue(forKey: parked)?.fail()
       self.completeAnswer(uuid: parked, error: self.answerUnavailable())
       self.provider?.reportCall(with: parked, endedAt: Date(), reason: .failed)
+      // Dart tarafi da bitirilmeli: ekrani kapatmak karsi tarafa kapatma
+      // sinyali gondermez ve Dart'in sakladigi erken kabul karari oldugu
+      // yerde kalir. Ayrica bitis isaretlenir, yoksa 9. saniyede gelen
+      // teklif YENI bir CallKit aramasi acip o karari ona uygulardi.
+      if let callId = self.callIdByUuid[parked] { self.onAction?("end", callId) }
+      self.pendingPushEndedAt = Date()
       self.forget(uuid: parked)
     }
   }
@@ -1304,6 +1310,9 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       self.pendingPushUuid = nil
       Self.trace("pending push ring expired without a Dart call")
       self.provider?.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+      // Gec gelen teklif bu calmayi yeniden acmasin.
+      self.pendingPushEndedAt = Date()
+      if let callId = self.callIdByUuid[uuid] { self.onAction?("end", callId) }
       self.forget(uuid: uuid)
     }
   }

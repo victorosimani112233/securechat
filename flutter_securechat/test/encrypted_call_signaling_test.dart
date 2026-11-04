@@ -68,6 +68,55 @@ void main() {
     return received;
   }
 
+  test('a store failure does not stop the signals behind it', () async {
+    // `_tail = _tail.then(...)` zinciri bir kez hatali bir gelecege
+    // donusurse sonraki BUTUN sinyaller sessizce islenmez: tek bir depo
+    // okuma hatasi arama yolunu kalici olarak oldururdu.
+    final database = await SecureChatDatabase.open(
+      file: File('${root.path}/bob-store-fail.db'),
+      crypto: crypto,
+    );
+    addTearDown(database.close);
+    final inner = InMemorySignalingService();
+    await inner.connect(userId: 'bob', url: 'wss://t', accessToken: 't');
+    addTearDown(inner.dispose);
+    final wrapper = EncryptedCallSignaling(
+      inner: inner,
+      crypto: crypto,
+      cryptoState: _FailOnceCryptoState(database.cryptoState),
+      onFailure: (_, _, _) async {},
+    );
+    addTearDown(wrapper.dispose);
+    final received = <SignalMessage>[];
+    final subscription = wrapper.incoming.listen(received.add);
+    addTearDown(subscription.cancel);
+
+    // Duz teklif: yetenek sorgusu depoya gider ve bir kez firlar.
+    inner.addIncoming(offer());
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    // Arkasindan gelen kapatma sinyali yine islenmeli.
+    inner.addIncoming(
+      CallControlSignal(
+        senderId: 'alice',
+        recipientId: 'bob',
+        timestamp: DateTime(2026),
+        action: 'HANGUP',
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(
+      received.whereType<CallControlSignal>().map((signal) => signal.action),
+      ['HANGUP'],
+      reason: 'depo hatasi kuyrugu durdurmamali',
+    );
+    expect(
+      received.whereType<SdpOfferSignal>(),
+      isEmpty,
+      reason: 'dogrulanamayan duz teklif KABUL EDILMEMELI',
+    );
+  });
+
   test('an unusable session asks the peer for a fresh one', () async {
     // Mesaj yolunda bu onarim vardi, arama yolunda yoktu.
     // Oturum bir kez bozulunca teklif ve butun ICE adaylari sessizce
@@ -283,4 +332,37 @@ class _UnusableSessionCrypto implements CryptoService {
     groupId: groupId,
     envelope: envelope,
   );
+}
+
+/// Ilk okumada firlatir, sonrasinda gercek depoya devreder.
+class _FailOnceCryptoState implements CryptoStateDao {
+  _FailOnceCryptoState(this._inner);
+  final CryptoStateDao _inner;
+  var _failed = false;
+
+  @override
+  Future<String?> get(String key) async {
+    if (!_failed) {
+      _failed = true;
+      throw StateError('gecici okuma hatasi');
+    }
+    return _inner.get(key);
+  }
+
+  @override
+  String? getNow(String key) => _inner.getNow(key);
+
+  @override
+  Future<void> put(String key, String value) => _inner.put(key, value);
+
+  @override
+  Future<void> delete(String key) => _inner.delete(key);
+
+  @override
+  Future<Map<String, String>> getByPrefix(String prefix) =>
+      _inner.getByPrefix(prefix);
+
+  @override
+  Stream<Map<String, String>> watchByPrefix(String prefix) =>
+      _inner.watchByPrefix(prefix);
 }

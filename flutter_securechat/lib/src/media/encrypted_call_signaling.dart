@@ -103,7 +103,10 @@ class EncryptedCallSignaling implements SignalingService {
       if (!controller.isClosed) controller.add(opened);
     } catch (error, stackTrace) {
       _trace('pipeline failed on ${signal.runtimeType}: ${error.runtimeType}');
-      await _report('call-signal.pipeline', error, stackTrace);
+      // Raporlama da sinirli: sinirsiz beklerse arkasindaki HANGUP de
+      // bekler ve kapatma gecikmesi raporlayicinin hizina baglanirdi.
+      await _report('call-signal.pipeline', error, stackTrace)
+          .timeout(pumpTimeout, onTimeout: () {});
     }
   }
 
@@ -214,8 +217,13 @@ class EncryptedCallSignaling implements SignalingService {
           signal.senderId,
         }, callSignalEncryptionCapability);
       } catch (error, stackTrace) {
+        // "Sifrelemeyi desteklemiyor" ile "destekleyip desteklemedigini
+        // OKUYAMADIM" ayri seyler. Ikincisinde duz SDP'yi gecirmek,
+        // sifreleme zorunlulugunu bir okuma hatasina baglayip kaldirirdi.
+        // Bu TEK sinyal dusurulur; kuyruk calismaya devam eder.
+        _trace('reject: capability lookup failed');
         await _report('call-signal.capability-lookup', error, stackTrace);
-        return signal;
+        return null;
       }
       if (encrypts) {
         _trace('reject: plaintext from an encrypting peer');
