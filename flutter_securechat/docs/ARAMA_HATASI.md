@@ -1,0 +1,158 @@
+# iOS arama hatasi — teshis ve cozum
+
+Tarih: 2026-11-04. Durum: dort kok neden bulundu ve duzeltildi, cihaz
+dogrulamasi bekliyor.
+
+## Belirtiler
+
+Kullanicinin bildirdigi sira:
+
+1. iOS'ta gelen arama ekraninda yalniz "acmak icin kaydir" var, arayan adi
+   yerine genel "Elcim Aramasi" yaziyor.
+2. iOS reddediyor, Android calmaya devam ediyor; bir sure sonra iOS yeniden
+   caliyor.
+3. iOS aciyor, Android "caliyor" durumunda kaliyor, arama kurulmuyor.
+4. Android kapatiliyor, iOS calmaya devam ediyor.
+5. "Sunucu baglantisi kesildi" uyarisi; uygulama oldurulup acilinca bir sure
+   sonra baglaniyor.
+
+## Kok nedenler
+
+### 1. Ayni anda iki WebSocket acilmasi  (`efbdf38`)
+
+`WebSocketSignalingService._open` durumu `connecting` olarak **ilk
+`await`'ten sonra** yaziyordu:
+
+```dart
+final token = await _tokenProvider?.call() ?? _accessToken;   // async bosluk
+...
+_setStatus(null, SignalingConnectionState.connecting);
+```
+
+VoIP uyandirmasi ile ag degisikligi bildirimi bu boslukta cakistiginda iki
+cagri da "zaten baglaniyor" kontrolunu geciyor ve iki soket aciliyor. Cihaz
+kaydindaki kanit:
+
+```
+18:24:22.053710  [ws] open dialing     <- uyandirma
+18:24:22.054380  [ws] open dialing     <- ag degisikligi, 0.7 ms sonra
+18:24:22.461     [ws] open connected
+18:24:22.484     [ws] open superseded
+```
+
+Sonucu sunucu tarafi aciklıyor. `ConnectionManager.deliverOfflineMessages`
+kuyruktaki mesaji gonderdikten **hemen sonra** Redis'ten siliyor:
+
+```kotlin
+session.send(Frame.Text(message))
+// Remove only after send.
+RedisManager.use { jedis -> jedis.zrem(key, stored) }
+```
+
+Sira sudur:
+
+1. Soket A baglanir; sunucu `sdp_offer` dahil kuyrugu A'ya basar ve siler.
+2. 0.7 ms sonra soket B baglanir; `connections.put` A'yi `NORMAL
+   "Yeni baglanti"` ile kapatir.
+3. Yerelde A'nin cerceveleri generation kontrolunde atilir.
+4. Teklif ne Redis'te ne istemcide. Ustune `sdp_offer` icin 30 saniyelik
+   bayatlik filtresi var, yani yeniden gonderilse bile atilir.
+
+Teklif gelmediginden CallKit genel adla caliyor ve arama hic kurulmuyor —
+belirti 1 ve 3.
+
+**Duzeltme:** acilislar tek bir `_openInFlight` gelecegi arkasinda siraya
+alindi; `connect()` ve `retryConnection()` ucustaki acilisi bekliyor.
+Regresyon testi duzeltme olmadan `Expected: <1>  Actual: <2>` veriyor.
+
+### 2. Durum `connecting`'de takili kaliyordu  (`23dbf17`)
+
+`_closeSocket` kusagi artiriyor ama durumu `connecting` birakiyordu. Sonraki
+her `_open` "zaten baglaniyor" deyip cikiyor, `/ws` bir daha telde
+gorunmuyordu. Telemetri de hata saymiyordu, cunku hic deneme yoktu —
+belirti 5.
+
+### 3. Uyandirma, jeton yenileme geri cagrisini siliyordu  (`581a3ed`)
+
+VoIP uyandirmasi `connect()` cagiriyor ve `refreshToken` gecirmiyordu; bu,
+uygulamanin kurdugu geri cagriyi `null`'a eziyor. Sunucu
+`VIOLATED_POLICY` (1008, "Credentials superseded") ile kapattiginda istemci
+jetonu yenileyemiyor, ayni olu jetonla donup duruyordu. Cihazdaki sayaclar:
+`baglanti 8 / tekrar deneme 4 / kimlik reddi 3`.
+
+**Duzeltme:** soket zaten bu kullaniciya aitse `retryConnection()`
+kullaniliyor; o, saklanan parametreleri yenileme geri cagrisi dahil koruyor.
+
+### 4. CallKit kabul eylemi cok erken tamamlaniyordu  (`c893bc9`)
+
+Apple'in PushKit rehberi net:
+
+> If the recipient of a call answers before the app establishes a connection
+> to your server, don't fulfill the `CXAnswerCallAction` object sent to the
+> `provider(_:perform:)` method of your delegate immediately. Instead, wait
+> until you establish a connection and then fulfill the object.
+
+Biz `action.fulfill()`'i ayni run loop'ta cagiriyorduk. iOS aramayi
+"cevaplandi" sayiyor, oysa Dart'in oturumu ve soketi yok: `ACCEPT` arayana
+hic gitmiyor, arayan calmaya devam ediyor — belirti 3.
+
+Ayni rehber baglanti kurulamazsa `reportCall(with:endedAt:reason: .failed)`
+cagrilmasini soyluyor. Bunu hic yapmiyorduk, bu yuzden kurulamayan arama
+sonsuza kadar caliyordu — belirti 4.
+
+**Duzeltme:** CallKit ekranindan gelen kabul, Dart sonucu bildirene kadar
+bekletiliyor (`pendingAnswerActions`). Basarili ise eylem tamamlanir;
+basarisizsa ya da CallKit'in kendi eylem zaman asimi dolarsa arama
+"basarisiz" olarak kapatilir. Beklerken iOS ekraninda "baglaniyor" gorunur,
+bu Apple'in tasarladigi davranis.
+
+## Sunucu tarafi temiz
+
+2026-11-04 07:04 UTC olcumleri:
+
+- `securechat_apns_voip_pushes_total{outcome="DELIVERED"} 13`,
+  `FAILED 6` (6'si eski)
+- `apns_voip_tokens` tablosunda gecerli satir var
+- Bir aramanin tam zinciri kayitta gorunuyor:
+  `[call] active session set` -> 10 x `[Q] Alici cevrimdisi, kuyruga eklendi`
+  -> `[+] Kullanici baglandi (toplam: 2)` -> `[D] 10 offline mesaj iletildi`
+- `[!] Connection admission refused` **beklenen** davranis: arka plan izolati
+  `callCapable=false` ile geliyor, arama yapabilen oturum varken reddediliyor
+
+Yani APNs itmesi ulasiyor, iOS uyaniyor, teklif iniyor. Kopma hep bundan
+sonrasindaydi.
+
+## Yanlis izler (tekrar kovalamamak icin)
+
+- nginx kaydinda iPhone `/ws`'i her ~30 saniyede yukseltiyor gorunuyordu ve
+  soket kirilmasi gibi duruyordu. **Reddedilen** baglantilar da `101`
+  logluyor; arka plan izolatinin reddi normal.
+- "Acmak icin kaydir" ve reddet dugmesinin olmamasi hata degil: kilitli
+  ekranda iOS'un normal gelen arama ekrani boyle.
+
+## Yapisal oneri (henuz uygulanmadi)
+
+Mevcut tasarim teklifi pushtan **sonra** sunucudan cekiyor. Apple'in
+rehberi de boyle oneriyor ("establish a connection to your VoIP server in
+parallel"), ama tek kopyali kuyruk + 30 saniyelik bayatlik filtresi bu yolu
+kirilgan yapiyor: tek bir soket kazasi teklifi kalici olarak yok ediyor.
+
+Iki secenek:
+
+1. **Sifreli teklifi VoIP push yukune koymak.** VoIP push yuku 5 KB'a kadar;
+   sifreli bir SDP teklifi genelde sigar, ama olculmeli. Boylece arama
+   ekraninda arayan adi da ilk saniyeden dogru gorunur. Tekrar oynatmaya
+   karsi yuke son kullanma ve nonce konmali.
+2. **Kuyruktan silmeyi istemci onayina baglamak.** `deliverReliableMessages`
+   yolunda bu zaten var (ACK'e kadar silinmiyor); `sdp_offer` da ayni yola
+   tasinabilir.
+
+İkisinden biri yapilmadan, bir soket kazasi yine arama kaybi demek.
+
+## Kaynaklar
+
+- [Responding to VoIP Notifications from PushKit — Apple](https://developer.apple.com/tutorials/data/documentation/pushkit/responding-to-voip-notifications-from-pushkit.md)
+- [WebRTC iOS in 2026: Video Calls, CallKit, SFU — Fora Soft](https://www.forasoft.com/blog/article/webrtc-in-ios-145)
+- [Flutter VoIP App with CallKit & PushKit — Celloip](https://celloip.com/blog/flutter-voip-callkit-pushkit-guide/)
+- [VoIP push notifications — OneSignal](https://documentation.onesignal.com/docs/en/voip-notifications)
+- [PushKit with CallKit — CallKit not shown when app is in background or terminated — Apple Developer Forums](https://developer.apple.com/forums/thread/792115)
