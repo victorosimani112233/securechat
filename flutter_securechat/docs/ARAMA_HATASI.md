@@ -58,8 +58,10 @@ Sira sudur:
 4. Teklif ne Redis'te ne istemcide. Ustune `sdp_offer` icin 30 saniyelik
    bayatlik filtresi var, yani yeniden gonderilse bile atilir.
 
-Teklif gelmediginden CallKit genel adla caliyor ve arama hic kurulmuyor —
-belirti 1 ve 3.
+Teklif gelmediginden arama hic kurulmuyor — belirti 3. Arayan adinin
+jenerik kalmasi ise tek basina kayip kaniti DEGIL: `showNotificationContent`
+kapali oldugunda ad bilerek gizleniyor
+(`native_call_integration.dart`, `redactIdentity`).
 
 **Duzeltme:** acilislar tek bir `_openInFlight` gelecegi arkasinda siraya
 alindi; `connect()` ve `retryConnection()` ucustaki acilisi bekliyor.
@@ -111,7 +113,8 @@ bu Apple'in tasarladigi davranis.
 2026-11-04 07:04 UTC olcumleri:
 
 - `securechat_apns_voip_pushes_total{outcome="DELIVERED"} 13`,
-  `FAILED 6` (6'si eski)
+  `FAILED 6` (6'si eski). **Bu sayac APNs'in HTTP 200 yanitinda artiyor**
+  (`ApnsVoipPushSender.classify`), cihazdan gelen bir teslim onayi degil.
 - `apns_voip_tokens` tablosunda gecerli satir var
 - Bir aramanin tam zinciri kayitta gorunuyor:
   `[call] active session set` -> 10 x `[Q] Alici cevrimdisi, kuyruga eklendi`
@@ -144,10 +147,11 @@ Kapanmayan: **hicbir arama ACTIVE olmuyor.** Dort aramanin dordu
 kuyruktaki `sdp_offer`'i "iletildi" diye logluyor, ama Dart onu islemiyor.
 Kopma noktasi artik soketten sonrasi, teklifin islenmesi.
 
-Ikinci olcum: TC@33'te APNs itmesi 29 saniye gecikti. Sunucunun
-`sdp_offer` bayatlik filtresi 30 saniye, arayanin calma suresi de 30
-saniye. Yani yavas bir itme aramayi kendiliginden olduruyor; bu pencere
-genisletilmeli.
+Ikinci olcum: TC@33'te aramanin baslangici ile iOS'un gozlenen uyanisi
+arasinda 29 saniye var. Bu sure APNs'in payini ayri gostermiyor; icinde
+sunucunun itmeyi gonderme ani da var. Yine de onemli, cunku sunucunun
+`sdp_offer` bayatlik filtresi 30 saniye: o esigin otesinde teklif zaten
+atiliyor. Arayanin calma suresi 60 saniye (`CallManager.ringTimeout`).
 
 Ucuncu olcum: 11:15:54'te `open connected`, 11:16:31'de uyandirma soketi
 dusmus buluyor. Arada kapanis sebebi kaydedilmiyordu; `6111af8` ile
@@ -175,12 +179,52 @@ kapanis kodu ve akis hatasi da izleniyor.
 - "Acmak icin kaydir" ve reddet dugmesinin olmamasi hata degil: kilitli
   ekranda iOS'un normal gelen arama ekrani boyle.
 
+## Ikinci inceleme (2026-11-04) — bes bulgu, hepsi dogrulandi
+
+Bagimsiz bir inceleme bes kusur daha cikardi; besi de kodda dogrulandi ve
+`564a736` ile kapatildi.
+
+1. **Bos native kapatma.** `dismissIncomingCallHint` iOS'ta hicbir sey
+   yapmiyordu; gerekcesi "Dart'tan once calan arama yok"du, PushKit bunu
+   gecersiz kildi. Arayan kapatinca Dart kendi kapatmasini kosuyor, kanal
+   cagrisi bosa dusuyor ve telefon calmaya devam ediyordu — belirti 4.
+   Artik `.remoteEnded` ile kapatiliyor.
+2. **Dinleyici sirasi.** `EncryptedCallSignaling` alt sokete ilk
+   dinleyicinin `onListen`'inde baglaniyor; o dinleyici CallManager ve
+   uyandirmanin `initialize()`'i ondan once baslatiliyordu. Sunucu
+   baglantida kuyrugu bosaltip Redis'ten sildigi ve yayin akisi gecmis
+   tutmadigi icin teklif hicbir yere gitmiyordu. Uyandirma artik
+   CallManager abone olduktan sonra basliyor.
+3. **Kuyrugun kalici olumu.** `_tail = _tail.then(...)` zincirinde
+   firlayan tek bir adim, sonraki butun sinyalleri sessizce atlatiyordu;
+   duz sinyalin yetenek sorgusu da try/catch disindaydi. Her adim artik
+   hic firlatmiyor ve sinirli sureli. Sira korunuyor: ICE adayi tekliften,
+   HANGUP de bitirdigi tekliften once gecmemeli.
+4. **Ilk baglantida yenileme yok.** Jeton yenileme duzeltmesi yalniz
+   yeniden baglanmayi kapsiyordu; uyandirmanin ilk `connect()`'i geri
+   cagri gecmiyor ve yasam dongusu soketi bagli bulunca kendi
+   `connect()`'ini atliyordu. Soguk acilis oturumu bu yuzden hic
+   yenilenemiyordu.
+5. **Bekleyen calmanin sonu yok.** Baglanamayan ya da baglanip teklif
+   almayan bir uyandirma, CallKit'i arayan vazgecene kadar calar
+   birakiyordu. Artik 30 saniyede "basarisiz" olarak kapaniyor.
+
+Kanitlanamayan: 3. maddenin testi. `CryptoStateDao` kapatildiktan sonra
+bile bellek anlik goruntusunden okudugu icin genel arayuzden depo hatasi
+uretemedim; duzeltme olmadan da gecen bir test tutulmadi.
+
 ## Yapisal oneri (henuz uygulanmadi)
 
 Mevcut tasarim teklifi pushtan **sonra** sunucudan cekiyor. Apple'in
 rehberi de boyle oneriyor ("establish a connection to your VoIP server in
 parallel"), ama tek kopyali kuyruk + 30 saniyelik bayatlik filtresi bu yolu
 kirilgan yapiyor: tek bir soket kazasi teklifi kalici olarak yok ediyor.
+
+Not: ikinci inceleme burada ACK yolunu oneriyor ve gerekcesi guclu —
+teklifi push yukune koymak bekleyen kapatma, geri cagri ve dinleyici
+sirasi sorunlarini cozmez. ACK tasarimda tekrar inen sifreli teklifin Olm
+tarafindan yeniden cozulmeden ayiklanmasi ve bitmis aramanin yeniden
+caldirilmamasi da gerekir.
 
 Iki secenek:
 
