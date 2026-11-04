@@ -1,0 +1,13 @@
+# ios_call_log.sh 5m
+# 2026-11-04 11:54:53 +0300, 26.6
+# commit 80966e8
+
+## Dart izleri
+(satir yok)
+
+## Native izler (com.elcim.app)
+Timestamp               Ty Process[PID:TID]
+2026-11-04 11:46:18.022 Df Runner[2484:daf14] [com.elcim.app:callkit] [callkit] end action; knownToDart=true
+==========
+/private/var/folders/_f/8_zl4wh918d9rqv2b665_pcr0000gn/T/securechat-arama.logarchive
+==========
