@@ -105,15 +105,29 @@ upload() {
     GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$(git config user.email || echo ios-call-log@localhost)}" \
     git commit-tree "$tree" ${parent:+-p "$parent"} -m "log: arama kaydi ($(git rev-parse --short HEAD))"
   )" || return 1
-  git push --quiet "$remote" "$commit:refs/heads/$branch" || return 1
-  echo "$name"
+  # `--quiet` YOK ve cikti yakalanmaz: Git'in kullanici adi/jeton istemi
+  # gorunmezse kullanici neden gonderilemedigini anlamiyor.
+  git push "$remote" "$commit:refs/heads/$branch" || return 1
+  printf '%s' "$name" > "$name_file"
 }
 
-uploaded=""
-if uploaded="$(upload 2>&1 | tail -1)" && [[ "$uploaded" == calls/* ]]; then
-  ok "$uploaded"
+name_file="$(mktemp)"
+if upload; then
+  ok "$(cat "$name_file")"
   echo "         Claude'a \"arama kaydina bak\" demen yeterli."
 else
-  echo "    Gonderilemedi (bu Mac'te GitHub yazma yetkisi kayitli degil)."
-  echo "    Su dosyayi yapistirin: $log_file"
+  cat <<INFO
+    Gonderilemedi: bu Mac'te GitHub yazma kimligi yok.
+
+    Bir kez kurmak yeter, sonra her kosu kendiliginden gonderir:
+      brew install gh && gh auth login     # tarayicidan onay, en kolay yol
+    Jetonla yapacaksan: github.com > Settings > Developer settings >
+    Personal access tokens > Fine-grained, yalniz bu depo, Contents: write.
+    Sonra bir kez it, Git jetonu anahtar zincirine yazar:
+      git push https://github.com/victorosimani112233/securechat.git HEAD:refs/heads/ios-build-logs
+      # kullanici adi: GitHub kullanici adin, parola: jeton
+
+    Simdilik su dosyayi yapistirmak da yeter: $log_file
+INFO
 fi
+rm -f "$name_file"
