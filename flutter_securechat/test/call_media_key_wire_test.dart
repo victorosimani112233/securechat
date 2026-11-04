@@ -213,7 +213,7 @@ class _Party {
       database: database,
       store: store,
       preKeyBundles: _DirectoryBundleProvider(party.directory),
-      onPeerIdentityRotated: (peerId) async {},
+      onPeerIdentityRotated: (peerId, {required blocked}) async {},
     );
     return party;
   }

@@ -477,12 +477,12 @@ class AppContainer {
         // degisimi her zaman onay ister; digerlerinde yalniz bu ayar
         // acikken. Bkz. `_acceptsRotationWithoutApproval`.
         requireIdentityApproval: (_) async => session.blockIdentityChanges,
-        onPeerIdentityRotated: (peerId) async {
+        onPeerIdentityRotated: (peerId, {required blocked}) async {
           diagnostics.log(
             'peer-identity-rotated',
             metadata: const {'component': 'signal-session-recovery'},
           );
-          await securityNotices.peerIdentityRotated(peerId);
+          await securityNotices.peerIdentityRotated(peerId, blocked: blocked);
         },
       );
       final phoneSharing = PhoneNumberSharingService(

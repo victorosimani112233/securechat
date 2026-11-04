@@ -2147,6 +2147,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Sessize alınmış veya uygulama içi mesajlar';
 
   @override
+  String get security_number_changed_blocked =>
+      'Güvenlik numarası değişti ve bu sohbet durduruldu: mesaj gönderilemez, arama yapılamaz. Bu kişi uygulamayı yeniden kurmuş olabilir. Devam etmek için sohbet bilgisinden \"Kimliği doğrula\" ile yeni kimliği karşılaştırıp onayla.';
+
+  @override
   String get security_number_changed =>
       'Güvenlik numarası değişti. Bu kişi uygulamayı yeniden kurmuş olabilir. Emin değilsen kimliğini başka bir kanaldan doğrula.';
 

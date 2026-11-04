@@ -2157,6 +2157,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get messages_channel_silent_desc => 'Muted or in-app messages';
 
   @override
+  String get security_number_changed_blocked =>
+      'The security number changed and this conversation is on hold: messages and calls will not go through. This person may have reinstalled the app. To continue, open the chat info, tap Verify identity and approve the new one.';
+
+  @override
   String get security_number_changed =>
       'The security number changed. This person may have reinstalled the app. If unsure, verify their identity through another channel.';
 

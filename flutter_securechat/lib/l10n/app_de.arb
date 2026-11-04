@@ -642,6 +642,7 @@
   "messages_channel_silent": "elçim Nachrichten (stumm)",
   "messages_channel_desc": "Benachrichtigungen für eingehende sichere Nachrichten",
   "messages_channel_silent_desc": "Stummgeschaltete oder In-App-Nachrichten",
+  "security_number_changed_blocked": "Die Sicherheitsnummer hat sich geändert und diese Unterhaltung ist angehalten: Nachrichten und Anrufe gehen nicht durch. Diese Person hat die App möglicherweise neu installiert. Öffne zum Fortfahren die Chat-Info, tippe auf Identität prüfen und bestätige die neue Identität.",
   "security_number_changed": "Die Sicherheitsnummer hat sich geändert. Diese Person hat die App möglicherweise neu installiert. Überprüfe die Identität im Zweifel über einen anderen Kanal.",
   "security_message_unreadable": "Eine Nachricht konnte nicht entschlüsselt werden und wird nicht angezeigt. Bitten Sie den Absender, sie erneut zu senden.",
   "chat_jump_to_replied_message": "Zur beantworteten Nachricht springen",

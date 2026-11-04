@@ -389,6 +389,9 @@ class _Fixture {
   late final VodozemacProtocolStore freshStore;
   final provider = _Provider();
   final notices = <String>[];
+
+  /// "Kimlik degisiminde her zaman engelle" ayari; bu grupta acik.
+  bool requiresIdentityApproval = true;
   final _databases = <SecureChatDatabase>[];
   late final VodozemacCryptoService crypto;
   late final VodozemacCryptoService remote;
@@ -434,7 +437,12 @@ class _Fixture {
       database: database,
       store: store,
       preKeyBundles: f.provider,
-      onPeerIdentityRotated: (id) async => f.notices.add(id),
+      onPeerIdentityRotated: (id, {required blocked}) async =>
+          f.notices.add(id),
+      // Bu grup onay akisini sinar: degisikligin onay BEKLEMESI gerekiyor.
+      // Varsayilan politikada dogrulanmamis bir pin icin degisiklik kabul
+      // edilir (bkz. vodozemac_crypto_service_test).
+      requireIdentityApproval: (_) async => f.requiresIdentityApproval,
     );
     f.remote = VodozemacCryptoService(
       database: newDatabase,

@@ -403,6 +403,7 @@ class _NavigationSettings extends Fake implements SettingsService {
     theme: AppThemePreference.dark,
     language: AppLanguagePreference.tr,
     showNotificationContent: true,
+    blockIdentityChanges: false,
     notificationSound: NotificationSoundPreference.flow,
     useDoodleBackground: true,
     fullscreenMode: false,

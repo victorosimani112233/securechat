@@ -28,12 +28,24 @@ class SecurityNoticeService {
   /// Ayni peer icin ayni gun tekrar tekrar yazilmamasi adina kayit kimligi
   /// peer ve gunden turetilir; boylece tekrar eden rotasyonlar sohbeti
   /// doldurmaz.
-  Future<void> peerIdentityRotated(String peerId, {DateTime? at}) async {
-    final text = (await _strings.load()).security_number_changed;
+  /// [blocked] true ise sohbet onaya kadar DURMUS durumda: uyari bunu ve
+  /// kullanicinin nereye gidecegini soylemek zorunda. Yalniz "numara
+  /// degisti" demek, kullaniciyi mesajlari neden gidemedigini bilmeden
+  /// birakiyordu.
+  Future<void> peerIdentityRotated(
+    String peerId, {
+    bool blocked = false,
+    DateTime? at,
+  }) async {
+    final strings = await _strings.load();
     await _write(
       conversationId: peerId,
-      text: text,
-      scope: 'identity-rotated',
+      text: blocked
+          ? strings.security_number_changed_blocked
+          : strings.security_number_changed,
+      // Iki olay ayri kapsamda: kabul edilen degisimin uyarisi, sonradan
+      // ayni gun engellenen bir degisimin uyarisini bastirmamali.
+      scope: blocked ? 'identity-rotated-blocked' : 'identity-rotated',
       at: at ?? DateTime.now(),
     );
   }

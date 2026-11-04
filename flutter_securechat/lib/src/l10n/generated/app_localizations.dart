@@ -3954,6 +3954,12 @@ abstract class AppLocalizations {
   /// **'Muted or in-app messages'**
   String get messages_channel_silent_desc;
 
+  /// No description provided for @security_number_changed_blocked.
+  ///
+  /// In en, this message translates to:
+  /// **'The security number changed and this conversation is on hold: messages and calls will not go through. This person may have reinstalled the app. To continue, open the chat info, tap Verify identity and approve the new one.'**
+  String get security_number_changed_blocked;
+
   /// No description provided for @security_number_changed.
   ///
   /// In en, this message translates to:

@@ -237,10 +237,12 @@ class VodozemacCryptoService
         !identityBytesEqual(pinned.identityKey, bundle.identityBytes)) {
       // Uyari HER durumda yazilir: degisiklik kabul edilse bile kullanici
       // bunu gormeli, aksi halde araya girme sessizce gecer.
-      await _onPeerIdentityRotated?.call(recipientId);
-      if (!await _acceptsRotationWithoutApproval(recipientId, pinned)) {
-        throw PeerIdentityChangedException(recipientId);
-      }
+      final accepted = await _acceptsRotationWithoutApproval(
+        recipientId,
+        pinned,
+      );
+      await _onPeerIdentityRotated?.call(recipientId, blocked: !accepted);
+      if (!accepted) throw PeerIdentityChangedException(recipientId);
       // Eski kimlige bagli oturumlar yeni kimlikle gecersiz; silmek burada
       // guvenli, cunku degisiklik tek bir cozulemeyen cerceveye degil
       // sunucudan TAZE cekilen bundle'a dayaniyor.
@@ -410,8 +412,9 @@ class VodozemacCryptoService
           // oturumlar SAGLAM ve korunur; silmek, tek bir mesajla saglikli
           // oturumu yok etmeye izin verirdi. Hesap durumu degismedigi icin
           // onaydan sonra ayni zarf cozulebilir.
-          await _onPeerIdentityRotated?.call(senderId);
-          if (await _acceptRotatedInboundIdentity(senderId)) {
+          final accepted = await _acceptRotatedInboundIdentity(senderId);
+          await _onPeerIdentityRotated?.call(senderId, blocked: !accepted);
+          if (accepted) {
             return await _acceptInboundSession(senderId, message.body);
           }
           throw PeerIdentityChangedException(senderId);

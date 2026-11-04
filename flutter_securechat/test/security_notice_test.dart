@@ -50,6 +50,28 @@ void main() {
     expect(conversation.unreadCount, 1, reason: 'kullanicinin dikkatini cekmeli');
   });
 
+  test('engellenen rotasyon ne yapilacagini soyler', () async {
+    await notices.peerIdentityRotated('peer-1', blocked: true);
+    final messages = await database.messages.getMessagesImmediate('peer-1');
+    // Kullanici mesajlarin neden gitmedigini ve nereye gidecegini bu
+    // satirdan ogrenmek zorunda; tek cikis yolu o ekran.
+    expect(messages.single.content, contains('Kimliği doğrula'));
+    expect(messages.single.content, contains('durduruldu'));
+  });
+
+  test('kabul edilen ve engellenen rotasyon ayni gun ayri satir yazar', () async {
+    final now = DateTime(2026, 8, 25, 10);
+    await notices.peerIdentityRotated('peer-1', at: now);
+    await notices.peerIdentityRotated(
+      'peer-1',
+      blocked: true,
+      at: now.add(const Duration(minutes: 5)),
+    );
+    // Once kabul edilen bir degisim, sonradan ayni gun engellenen bir
+    // degisimin uyarisini bastirmamali: ikisi farkli sey soyluyor.
+    expect(await database.messages.getMessagesImmediate('peer-1'), hasLength(2));
+  });
+
   test('ayni gun tekrarlanan rotasyon sohbeti doldurmaz', () async {
     final now = DateTime(2026, 8, 25, 10);
     await notices.peerIdentityRotated('peer-1', at: now);

@@ -2153,6 +2153,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get messages_channel_silent_desc => 'الرسائل المكتومة أو داخل التطبيق';
 
   @override
+  String get security_number_changed_blocked =>
+      'تغيّر رقم الأمان وتم إيقاف هذه المحادثة: لن تُرسل الرسائل ولن تُجرى المكالمات. ربما أعاد هذا الشخص تثبيت التطبيق. للمتابعة، افتح معلومات المحادثة واضغط التحقق من الهوية ثم وافق على الهوية الجديدة.';
+
+  @override
   String get security_number_changed =>
       'تغير رقم الأمان. ربما أعاد هذا الشخص تثبيت التطبيق. إذا لم تكن متأكدًا، فتحقق من هويته عبر قناة أخرى.';
 

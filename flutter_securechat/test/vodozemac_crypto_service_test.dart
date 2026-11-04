@@ -326,7 +326,9 @@ void main() {
         alice.service.rebuildPeerSession('bob'),
         throwsA(isA<PeerIdentityChangedException>()),
       );
-      expect(alice.rotationNotices, ['bob']);
+      // Uyari, sohbetin DURDUGUNU soylemek zorunda: yalniz "numara degisti"
+      // demek kullaniciyi mesajlarin neden gitmedigini bilmeden birakiyordu.
+      expect(alice.rotationNotices, ['bob (engelli)']);
     });
 
     // Eski davranis her kimlik degisiminde fail-closed idi ve cikis yolu
@@ -700,8 +702,8 @@ class _Party {
       database: database,
       store: store,
       preKeyBundles: _DirectoryBundleProvider(party.directory),
-      onPeerIdentityRotated: (peerId) async =>
-          party.rotationNotices.add(peerId),
+      onPeerIdentityRotated: (peerId, {required blocked}) async =>
+          party.rotationNotices.add(blocked ? '$peerId (engelli)' : peerId),
       requireIdentityApproval: (_) async => party.requiresIdentityApproval,
       padDirectFor: (_) async => party.padsOutgoing,
       padGroupFor: (_) async => party.padsOutgoing,

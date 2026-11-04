@@ -51,7 +51,11 @@ abstract interface class PeerSessionRecovery {
 /// gosterilir. Bu callback bildirimdir, guven karari degildir: degisikligin
 /// kabul edilip edilmedigini [IdentityApprovalPolicy] belirler ve uyari her
 /// iki durumda da yazilir.
-typedef PeerIdentityRotationHandler = Future<void> Function(String peerId);
+/// [blocked] true ise degisiklik kabul EDILMEDI: o sohbet kullanici
+/// parmak izlerini karsilastirip onaylayana kadar calismaz ve uyarinin
+/// kullaniciya nereye gidecegini soylemesi gerekir.
+typedef PeerIdentityRotationHandler =
+    Future<void> Function(String peerId, {required bool blocked});
 
 /// Kimlik degisiminin kullanici onayi olmadan kabul edilip edilemeyecegi.
 ///

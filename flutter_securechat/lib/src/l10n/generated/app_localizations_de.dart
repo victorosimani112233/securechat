@@ -2187,6 +2187,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Stummgeschaltete oder In-App-Nachrichten';
 
   @override
+  String get security_number_changed_blocked =>
+      'Die Sicherheitsnummer hat sich geändert und diese Unterhaltung ist angehalten: Nachrichten und Anrufe gehen nicht durch. Diese Person hat die App möglicherweise neu installiert. Öffne zum Fortfahren die Chat-Info, tippe auf Identität prüfen und bestätige die neue Identität.';
+
+  @override
   String get security_number_changed =>
       'Die Sicherheitsnummer hat sich geändert. Diese Person hat die App möglicherweise neu installiert. Überprüfe die Identität im Zweifel über einen anderen Kanal.';
 
