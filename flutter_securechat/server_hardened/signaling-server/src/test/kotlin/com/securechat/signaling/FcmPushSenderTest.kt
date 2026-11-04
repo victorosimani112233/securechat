@@ -402,6 +402,52 @@ class FcmPushSenderTest {
         assertTrue(messageExpiry > callExpiry, "mesaj $messageExpiry <= arama $callExpiry")
     }
 
+    @Test
+    fun `a message wake becomes an alert iOS shows without running the app`() = runBlocking {
+        // Apple `background` push'u kullanicinin kaydirarak kapattigi
+        // uygulamaya HIC teslim etmiyor. Mesajlar bu yolda oldugu icin iOS'ta
+        // uygulama kapaliyken bildirim yapisal olarak gelemiyordu; aramalar
+        // ayni sorunu PushKit ile cozmustu.
+        val key = ByteArray(32) { (it + 3).toByte() }
+        val captured = mutableListOf<Message>()
+        val push = FcmPushSender.forDeliveryTest(
+            { FcmTokenStore.DeviceRegistration("synthetic-apns-alert-token", key) },
+            { captured.add(it) },
+        )
+        assertTrue(push.sendWakeUpPush("synthetic-apns-alert-message", "encrypted_message"))
+        assertTrue(push.sendWakeUpPush("synthetic-apns-alert-control", "call_control"))
+        assertEquals(2, captured.size)
+
+        val message = apns(captured[0])
+        val headers = message["headers"]!!.jsonObject
+        assertEquals("alert", headers["apns-push-type"]?.jsonPrimitive?.content)
+        assertEquals("10", headers["apns-priority"]?.jsonPrimitive?.content)
+        val aps = message["payload"]!!.jsonObject["aps"]!!.jsonObject
+        val alert = aps["alert"]!!.jsonObject
+        // Metin JENERIK kalmali: sunucu duz metni gormuyor ve bildirime
+        // gonderen adi ya da icerik koymasi sizinti olurdu.
+        assertEquals("Yeni mesaj", alert["body"]?.jsonPrimitive?.content)
+        assertEquals(null, aps["content-available"])
+
+        // Gorunmeyen tipler eskisi gibi sessiz uyandirma olarak gider.
+        val control = apns(captured[1])
+        assertEquals(
+            "background",
+            control["headers"]!!.jsonObject["apns-push-type"]?.jsonPrimitive?.content,
+        )
+        assertEquals(
+            1,
+            control["payload"]!!.jsonObject["aps"]!!.jsonObject["content-available"]
+                ?.jsonPrimitive?.content?.toInt(),
+        )
+    }
+
+    /** Yakalanan SDK mesajindan APNs blogunu okur. */
+    private fun apns(message: Message) =
+        Json.parseToJsonElement(GsonFactory.getDefaultInstance().toString(message))
+            .jsonObject["apns"]?.jsonObject
+            ?: error("APNs yapilandirmasi yok")
+
     /** Yakalanan SDK mesajindan APNs saklama suresini okur. */
     private fun apnsExpiration(message: Message): Long {
         val payload = GsonFactory.getDefaultInstance().toString(message)

@@ -4,6 +4,7 @@ import com.google.auth.oauth2.GoogleCredentials
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.ApnsConfig
+import com.google.firebase.messaging.ApsAlert
 import com.google.firebase.messaging.Aps
 import com.google.firebase.messaging.AndroidConfig
 import com.google.firebase.messaging.FirebaseMessaging
@@ -267,6 +268,7 @@ class FcmPushSender private constructor(
             return false
         }
         val isCallSignal = messageType in CALL_SIGNAL_TYPES
+        val userVisible = messageType in APNS_ALERT_TYPES
 
         val fcmToken = registration.token
         val pushHintKey = registration.pushHintKey
@@ -319,7 +321,18 @@ class FcmPushSender private constructor(
                 // istemcisini uyandirmaz.
                 .setApnsConfig(
                     ApnsConfig.builder()
-                        .putHeader("apns-push-type", "background")
+                        // Kullaniciya gorunen mesajlar ALERT gider. Apple
+                        // `background` push'u kullanicinin kaydirarak
+                        // kapattigi uygulamaya HIC teslim etmiyor ve
+                        // kalanlari da kisip erteliyor; yani iOS'ta
+                        // uygulama kapaliyken mesaj bildirimi yapisal
+                        // olarak gelemiyordu. Alert push'u sistemin
+                        // kendisi gosterir, uygulamanin kosmasi gerekmez.
+                        // Aramalar ayni sorunu PushKit ile cozmustu.
+                        .putHeader(
+                            "apns-push-type",
+                            if (userVisible) "alert" else "background",
+                        )
                         // APNs, arka plan bildirimlerinde yalniz priority 5
                         // kabul eder; `background` + `10` kombinasyonu
                         // `BadPriority` ile reddedilir. Onceki deger yuksek
@@ -328,7 +341,11 @@ class FcmPushSender private constructor(
                         // durumlarda iOS push'u sessizce hic ulasmiyordu.
                         // Daha dusuk gecikme gerekirse dogru cozum VoIP ya da
                         // alert push'udur, oncelik yukseltmek degil.
-                        .putHeader("apns-priority", APNS_BACKGROUND_PRIORITY)
+                        .putHeader(
+                            "apns-priority",
+                            if (userVisible) APNS_ALERT_PRIORITY
+                            else APNS_BACKGROUND_PRIORITY,
+                        )
                         // `0`, APNs'in bir kez deneyip push'u atmasi demek.
                         // Aramalar icin 30 sn verilmisti ama mesajlar `0`da
                         // kalmisti: telefon o anda cevrimdisiyse uyandirma
@@ -341,10 +358,40 @@ class FcmPushSender private constructor(
                             "apns-expiration",
                             ((System.currentTimeMillis() / 1000) + (ttlMillis / 1000)).toString(),
                         )
+                        .also { apns ->
+                            // Ayni jenerik metin ust uste yigilmasin: yeni
+                            // bildirim oncekinin yerini alir.
+                            if (userVisible) {
+                                apns.putHeader(
+                                    "apns-collapse-id",
+                                    APNS_MESSAGE_COLLAPSE_ID,
+                                )
+                            }
+                        }
                         .setAps(
-                            // content-available: veri tasiyan sessiz uyandirma.
-                            // Alert/badge/sound yok; payload gizliligi korunur.
-                            Aps.builder().setContentAvailable(true).build(),
+                            if (userVisible) {
+                                // Metin JENERIK. Sunucu duz metni hic
+                                // gormuyor; gonderen ve icerik cihazda,
+                                // kimlik dogrulanmis soket bosaltmasindan
+                                // sonra ogrenilir. `mutable-content`, ileride
+                                // eklenecek bildirim uzantisinin bu metni
+                                // cihazda cozup zenginlestirmesine izin verir
+                                // ve o adim sunucu degisikligi gerektirmez.
+                                Aps.builder()
+                                    .setAlert(
+                                        ApsAlert.builder()
+                                            .setTitle(APNS_ALERT_TITLE)
+                                            .setBody(APNS_ALERT_BODY)
+                                            .build(),
+                                    )
+                                    .setSound("default")
+                                    .setMutableContent(true)
+                                    .build()
+                            } else {
+                                // content-available: veri tasiyan sessiz
+                                // uyandirma. Alert/badge/sound yok.
+                                Aps.builder().setContentAvailable(true).build()
+                            },
                         )
                         .build()
                 )
@@ -457,6 +504,26 @@ class FcmPushSender private constructor(
          * `10` gonderilen istek `BadPriority` ile reddedilir.
          */
         internal const val APNS_BACKGROUND_PRIORITY = "5"
+
+        /**
+         * Alert push'unda oncelik 10 gecerli ve dogru: bildirim kullanicinin
+         * hemen gormesi gereken bir olayi anlatiyor.
+         */
+        internal const val APNS_ALERT_PRIORITY = "10"
+
+        /**
+         * iOS'ta sistemin KENDISININ gosterdigi bildirime donusen tipler.
+         *
+         * Yalniz kullaniciya gorunen olaylar: yeni mesaj ve dosya. Arama
+         * sinyalleri PushKit'ten gidiyor, kontrol ve gecici tipler hic
+         * gorunmemeli.
+         */
+        private val APNS_ALERT_TYPES = setOf("encrypted_message", "file_transfer")
+
+        /** Jenerik bildirim metni; sunucu icerigi bilmiyor. */
+        internal const val APNS_ALERT_TITLE = "ELÇİM"
+        internal const val APNS_ALERT_BODY = "Yeni mesaj"
+        private const val APNS_MESSAGE_COLLAPSE_ID = "elcim-message"
         private const val CALL_PUSH_TTL_MILLIS = 30_000L
 
         private val CALL_SIGNAL_TYPES = setOf(
