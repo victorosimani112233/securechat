@@ -10,8 +10,8 @@
 # burada duruyorlar.
 #
 # Kullanim:
-#   ./tool/ios_call_log.sh              # son 5 dakika
-#   ./tool/ios_call_log.sh 10m          # son 10 dakika
+#   ./tool/ios_call_log.sh              # son 20 dakika
+#   ./tool/ios_call_log.sh 5m           # son 5 dakika
 #
 # Ortam:
 #   IOS_CALL_LOG_NO_UPLOAD=1   kaydi GitHub'a gonderme, yalniz ekrana yaz
@@ -28,7 +28,8 @@ die()  { printf '\033[31m    HATA\033[0m %s\n' "$1" >&2; exit 1; }
 
 [[ "$(uname -s)" == "Darwin" ]] || die "Bu betik macOS icin."
 
-window="${1:-5m}"
+# 5 dakika kisa kaliyor: test ile toplama arasinda hep daha fazla geciyor.
+window="${1:-20m}"
 readonly public_url="${SECURECHAT_PUBLIC_REPO_URL:-https://github.com/victorosimani112233/securechat.git}"
 readonly archive="${TMPDIR:-/tmp}/securechat-arama.logarchive"
 

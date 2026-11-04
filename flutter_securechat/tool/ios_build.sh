@@ -312,6 +312,10 @@ flutter pub get >/dev/null
 ./tool/build_native_crypto.sh ios
 ok "SecureChatCrypto.xcframework hazir"
 
+# Arama izi (`[ws]`, `[voip]`, `[call]`) VARSAYILAN OLARAK ACIK: bu betik
+# yalniz bagli cihaza test derlemesi kuruyor, magaza arsivi degil. Bayragi
+# unutmak arama hatasi avinda tam bir turu bos gecirtti (2026-11-04).
+# Kapatmak icin: SECURECHAT_VOIP_TRACE=false ./tool/ios_build.sh
 build_release() {
   flutter build ios --release \
     --dart-define=SECURECHAT_API_BASE_URL="$SECURECHAT_API_BASE_URL" \
@@ -320,7 +324,7 @@ build_release() {
     --dart-define=SECURECHAT_CERT_PIN_SHA256="$SECURECHAT_CERT_PIN_SHA256" \
     --dart-define=SECURECHAT_CERT_PIN_SHA256_BACKUP="$SECURECHAT_CERT_PIN_SHA256_BACKUP" \
     --dart-define=SECURECHAT_FIREBASE_IOS_APP_ID="$SECURECHAT_FIREBASE_IOS_APP_ID" \
-    --dart-define=SECURECHAT_VOIP_TRACE="${SECURECHAT_VOIP_TRACE:-false}" \
+    --dart-define=SECURECHAT_VOIP_TRACE="${SECURECHAT_VOIP_TRACE:-true}" \
     2>&1 | tee "$build_output"
   return "${PIPESTATUS[0]}"
 }
