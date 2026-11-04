@@ -58,7 +58,26 @@ class FirebasePushTransport implements PushTransport {
   Stream<String> get tokenRefreshes => _messaging.onTokenRefresh;
 
   @override
-  Future<String?> getToken() => _messaging.getToken();
+  Future<String?> getToken() async {
+    // iOS'ta FCM jetonu yalnizca APNs jetonu geldikten sonra uretilebilir;
+    // erken cagri "apns-token-not-set" ile firlar. Bekle, yoksa null don.
+    if (!kIsWeb && Platform.isIOS && await _awaitApnsToken() == null) {
+      return null;
+    }
+    return _messaging.getToken();
+  }
+
+  Future<String?> _awaitApnsToken() async {
+    for (var attempt = 0; attempt < apnsTokenAttempts; attempt++) {
+      final token = await _messaging.getAPNSToken();
+      if (token != null && token.isNotEmpty) return token;
+      await Future<void>.delayed(apnsTokenRetryDelay);
+    }
+    return null;
+  }
+
+  static const apnsTokenAttempts = 10;
+  static const apnsTokenRetryDelay = Duration(milliseconds: 500);
 
   @override
   Future<bool> requestPermission() async {
