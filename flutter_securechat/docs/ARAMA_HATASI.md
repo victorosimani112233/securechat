@@ -1,7 +1,9 @@
 # iOS arama hatasi — teshis ve cozum
 
-Tarih: 2026-11-04. Durum: dort kok neden bulundu ve duzeltildi, cihaz
-dogrulamasi bekliyor.
+Tarih: 2026-11-04. Durum: **cozuldu, cihazda dogrulandi.** Asil neden
+arama yolunda degildi; asagidaki "Gercek kok neden" bolumu once okunmali.
+Oradan onceki alti madde de gercek kusurlardi ve duzeltildi, ama hicbiri
+tek basina aramalari acmiyordu.
 
 ## Belirtiler
 
@@ -15,6 +17,56 @@ Kullanicinin bildirdigi sira:
 4. Android kapatiliyor, iOS calmaya devam ediyor.
 5. "Sunucu baglantisi kesildi" uyarisi; uygulama oldurulup acilinca bir sure
    sonra baglaniyor.
+
+## Gercek kok neden — TOFU kimlik pini  (`f48b5cf`)
+
+Iki telefon arasinda **hicbir sey** calismiyordu: ne arama, ne mesaj, iki
+yonde de. Arama tarafinda gorunen belirti sadece en gurultulu olandi.
+
+Zincir:
+
+1. iOS hesabi silinip yeniden kuruldu; iOS uygulamayla birlikte keychain'i
+   de siliyor, yani Olm kimlik anahtari degisti.
+2. Android eski kimligi `identities` tablosunda pinlemis durumdaydi.
+3. iOS'tan gelen her PreKey oturumu `_acceptInboundSession` icinde
+   `identityMismatch` ile reddedildi (`PeerIdentityChangedException`).
+4. Android'in giden yonu de kapaliydi: `_createOutboundSession` sunucudan
+   gelen bundle'in kimligi pine uymadigi icin ayni istisnayi atiyordu.
+5. Dolayisiyla `5734569` ile arama yoluna eklenen oturum onarimi da hicbir
+   zaman basarili olamadi: `openFreshSession` kimlik pinine carpiyordu.
+
+Kanit, Android'in kendi logu:
+
+```
+15:47:50.539  BG-OUTBOX pending=3     <- 12:40'tan beri ayni uc mesaj
+```
+
+Kayitlar `retainUntilReceipt`; makbuz gelmedigi icin silinmiyorlardi. Yani
+Android gonderiyordu, iOS cozemiyordu.
+
+Davranis **bilerek** fail-closed'di: prekey bundle'ini degistirebilen kotu
+niyetli bir sunucu da tam bu gorunume sahip. Ama cikis yolu yalnizca sohbet
+bilgi ekranindaki "Kimligi dogrula" idi ve sistem mesaji kullaniciya ne
+yapacagini soylemiyordu. Kullanici iki tarafta da onaylayinca her sey ayni
+anda acildi.
+
+Duzeltme (Signal'in uyguladigi ayrim):
+
+- Kullanici o kisinin parmak izini **hic karsilastirmadiysa**
+  (`trustedUnverified`, pin ilk temasta kendiliginden kondu) degisiklik
+  kabul edilir, eski oturumlar silinir, sohbete gorunur uyari yazilir.
+  Gerekce: ilk temas da TOFU'ydu, ayni sunucu ilk seferde de yalan
+  soyleyebilirdi; o pini korumanin kazanci sinirli, bedeli sohbetin kalici
+  olarak olmesi.
+- Kullanici parmak izini **bizzat dogruladiysa** (`trustedVerified`) karar
+  onun: oturum fail-closed kalir.
+- Ayarlar > Gizlilik > "Kimlik degisiminde onay iste" (varsayilan kapali)
+  kati davranisi butun kisilere genisletir (`fbcfda3`).
+- Engellenen durumda sistem mesaji artik sonucu ve cikis yolunu soyluyor
+  (`90622fd`).
+- Onarim basarisiz oldugunda iz birakiyor (`f77f08d`). Onceden tam bu
+  durum — oturum onarilamiyor — kayitta hic gorunmuyordu; teshisin
+  saatlerce arama yolunda aranmasinin nedeni budur.
 
 ## Kok nedenler
 
