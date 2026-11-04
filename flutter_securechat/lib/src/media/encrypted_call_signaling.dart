@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../chat/private_chat_control.dart';
 import '../core/signal_message.dart';
 import '../services/async_operation_tracker.dart';
 import '../services/crypto_service.dart';
@@ -278,9 +279,56 @@ class EncryptedCallSignaling implements SignalingService {
       // Cozulemeyen ya da baglami tutmayan sinyal aramaya ulasmaz.
       _trace('reject: ${error.runtimeType}');
       await _report('call-signal.decrypt', error, stackTrace);
+      if (error is SignalSessionUnusableException) {
+        await _recoverSession(error.peerId, signal.recipientId);
+      }
       return null;
     }
   }
+
+  /// Oturum kullanilamaz durumdaysa karsi taraftan yeni bir oturum ister.
+  ///
+  /// Mesaj yolunda bu onarim var (`IncomingMessageHandler`): cozulemeyen bir
+  /// zarf yeni oturum istegi tetikliyor ve konusma kendini toparliyor. Arama
+  /// yolunda yoktu, bu yuzden oturum bir kez bozulunca mesajlar duzeliyor
+  /// ama aramalar KALICI olarak oluyordu: teklif ve butun ICE adaylari
+  /// sessizce dusuyor, Dart'ta arama oturumu hic olusmuyor ve arayana ne
+  /// ACCEPT ne REJECT gidiyordu (2026-11-04 cihaz olcumu).
+  ///
+  /// Yerel oturumlar SILINMEZ: cerceve gec teslim edilmis, bozuk ya da
+  /// silinmis eski bir oturuma ait olabilir ve silmek saglam konusmayi
+  /// koparirdi. Yeni oturum var olanlarin yanina eklenir.
+  Future<void> _recoverSession(String peerId, String localUserId) async {
+    if (peerId.isEmpty || localUserId.isEmpty || peerId == localUserId) return;
+    // Ayni anda dusen bir yigin ICE adayi karsinin tek kullanimlik
+    // anahtarlarini tuketmesin.
+    final now = DateTime.now();
+    final last = _recoverySentAt[peerId];
+    if (last != null && now.difference(last) < sessionRecoveryInterval) return;
+    _recoverySentAt[peerId] = now;
+    try {
+      if (_crypto case final PeerSessionRecovery recovery) {
+        if (!await recovery.openFreshSession(peerId)) return;
+      }
+      await sendPrivateChatControl(
+        crypto: _crypto,
+        signaling: _inner,
+        control: SessionResetRequestSignal(
+          senderId: localUserId,
+          recipientId: peerId,
+          timestamp: now,
+          reason: 'undecryptable-call-signal',
+        ),
+      );
+      _trace('session recovery requested');
+    } catch (error, stackTrace) {
+      await _report('call-signal.session-recovery', error, stackTrace);
+    }
+  }
+
+  /// Ayni peer icin iki oturum onarimi arasindaki en kisa sure.
+  static const sessionRecoveryInterval = Duration(minutes: 1);
+  final _recoverySentAt = <String, DateTime>{};
 
   SignalMessage? _rejectUnexpected(SignalMessage signal) {
     _trace('reject: unexpected sealed type ${signal.runtimeType}');

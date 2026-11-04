@@ -68,6 +68,48 @@ void main() {
     return received;
   }
 
+  test('an unusable session asks the peer for a fresh one', () async {
+    // Mesaj yolunda bu onarim vardi, arama yolunda yoktu.
+    // Oturum bir kez bozulunca teklif ve butun ICE adaylari sessizce
+    // dusuyor, Dart'ta arama oturumu hic olusmuyor ve arayana ne ACCEPT ne
+    // REJECT gidiyordu.
+    final database = await SecureChatDatabase.open(
+      file: File('${root.path}/bob-unusable.db'),
+      crypto: crypto,
+    );
+    addTearDown(database.close);
+    final bobInner = InMemorySignalingService();
+    await bobInner.connect(userId: 'bob', url: 'wss://t', accessToken: 't');
+    addTearDown(bobInner.dispose);
+    final bob = EncryptedCallSignaling(
+      inner: bobInner,
+      crypto: _UnusableSessionCrypto(crypto),
+      cryptoState: database.cryptoState,
+      onFailure: (_, _, _) async {},
+    );
+    addTearDown(bob.dispose);
+    final subscription = bob.incoming.listen((_) {});
+    addTearDown(subscription.cancel);
+
+    bobInner.addIncoming(
+      SdpOfferSignal(
+        senderId: 'alice',
+        recipientId: 'bob',
+        timestamp: DateTime(2026),
+        sdp: '',
+        callType: 'VOICE',
+        e2ee: 'cozulemeyen-zarf',
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(
+      bobInner.sentMessages.whereType<EncryptedSignalMessage>(),
+      isNotEmpty,
+      reason: 'yeni oturum istegi gonderilmeli',
+    );
+  });
+
   test('offer, answer and ICE travel encrypted to a capable peer', () async {
     final (alice, aliceInner, aliceCaps) = await side('alice');
     final (bob, bobInner, bobCaps) = await side('bob');
@@ -197,4 +239,48 @@ void main() {
     );
     expect(plain.toJson().containsKey('e2ee'), isFalse);
   });
+}
+
+/// Cozmeyi her zaman `SignalSessionUnusableException` ile reddeder; geri
+/// kalan her sey gercek servise devredilir.
+class _UnusableSessionCrypto implements CryptoService {
+  _UnusableSessionCrypto(this._inner);
+  final CryptoService _inner;
+
+  @override
+  Future<String> decryptDirect({
+    required String senderId,
+    required String envelope,
+  }) async => throw SignalSessionUnusableException(
+    peerId: senderId,
+    cause: StateError('test'),
+  );
+
+  @override
+  Future<String> encryptDirect({
+    required String recipientId,
+    required String plaintext,
+  }) => _inner.encryptDirect(recipientId: recipientId, plaintext: plaintext);
+
+  @override
+  Future<String> encryptGroup({
+    required String senderId,
+    required String groupId,
+    required String plaintext,
+  }) => _inner.encryptGroup(
+    senderId: senderId,
+    groupId: groupId,
+    plaintext: plaintext,
+  );
+
+  @override
+  Future<String> decryptGroup({
+    required String senderId,
+    required String groupId,
+    required String envelope,
+  }) => _inner.decryptGroup(
+    senderId: senderId,
+    groupId: groupId,
+    envelope: envelope,
+  );
 }
