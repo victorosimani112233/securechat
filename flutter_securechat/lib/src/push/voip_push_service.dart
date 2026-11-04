@@ -144,12 +144,14 @@ class VoipPushCoordinator {
     required PushTokenApi api,
     required SessionStore session,
     required SignalingService signaling,
+    AccessTokenProvider? refreshToken,
     AsyncOperationFailureHandler? onAsyncFailure,
     DateTime Function() now = DateTime.now,
   }) : _transport = transport,
        _api = api,
        _session = session,
        _signaling = signaling,
+       _refreshToken = refreshToken,
        _now = now,
        _operations = AsyncOperationTracker(onFailure: onAsyncFailure);
 
@@ -160,6 +162,10 @@ class VoipPushCoordinator {
   final PushTokenApi _api;
   final SessionStore _session;
   final SignalingService _signaling;
+  /// Ilk baglantiyi uyandirma kurabiliyor ve yasam dongusu, soketi zaten
+  /// bagli bulursa kendi `connect()` cagrisini atliyor. Geri cagri burada
+  /// verilmezse sunucu 1008 ile kapattiginda jeton bir daha yenilenemez.
+  final AccessTokenProvider? _refreshToken;
   final DateTime Function() _now;
   final AsyncOperationTracker _operations;
 
@@ -285,6 +291,7 @@ class VoipPushCoordinator {
           url: AppConfig.current.signalingUrl,
           accessToken: _session.accessToken!,
           tokenProvider: () async => _session.accessToken,
+          refreshToken: _refreshToken,
         );
       }
     } else {
@@ -294,6 +301,21 @@ class VoipPushCoordinator {
       timeout: const Duration(seconds: 10),
     );
     _trace('wake finished; connected=$connected');
+    if (!connected) {
+      // CallKit zaten caliyor ama teklif asla gelmeyecek. Bildirilmezse
+      // ekran sonsuza kadar calar; Apple da baglanti kurulamadiginda
+      // aramanin basarisiz olarak kapatilmasini istiyor.
+      await _onConnectFailed?.call();
+    }
+  }
+
+  /// Uyandirma baglanamadiginda cagrilir; native taraftaki bekleyen push
+  /// calmasini kapatir.
+  Future<void> Function()? _onConnectFailed;
+
+  // ignore: use_setters_to_change_properties
+  void onConnectFailed(Future<void> Function() handler) {
+    _onConnectFailed = handler;
   }
 
   Future<void> close() async {

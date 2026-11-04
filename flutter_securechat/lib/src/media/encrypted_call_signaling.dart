@@ -56,12 +56,7 @@ class EncryptedCallSignaling implements SignalingService {
       onListen: () {
         _subscription ??= _inner.incoming.listen(
           (signal) {
-            _tail = _tail.then((_) async {
-              final opened = await _open(signal);
-              if (opened != null && !controller.isClosed) {
-                controller.add(opened);
-              }
-            });
+            _tail = _tail.then((_) => _pump(signal, controller));
           },
           onError: (Object error, StackTrace stackTrace) {
             if (!controller.isClosed) controller.addError(error, stackTrace);
@@ -71,6 +66,29 @@ class EncryptedCallSignaling implements SignalingService {
     );
     _incoming = controller;
     return controller.stream;
+  }
+
+  /// Sirayi koruyan kuyrugun TEK adimi ve hic FIRLAMAZ.
+  ///
+  /// `_tail = _tail.then(...)` zinciri bir kez hatali bir gelecege
+  /// donusurse sonraki butun sinyaller sessizce islenmez: bir tek bozuk
+  /// zarf ya da depo hatasi arama yolunu kalici olarak oldurur. Ayrica tek
+  /// bir cozme islemi suresiz beklerse arkasindaki HANGUP de bekler, bu
+  /// yuzden adim sinirli surelidir. Sira BOZULMAZ: ICE adayi tekliften once
+  /// gecmemeli, HANGUP de kendi tekliginin onune gecip telefonu yeniden
+  /// caldirmamali.
+  static const pumpTimeout = Duration(seconds: 10);
+
+  Future<void> _pump(
+    SignalMessage signal,
+    StreamController<SignalMessage> controller,
+  ) async {
+    try {
+      final opened = await _open(signal).timeout(pumpTimeout);
+      if (opened != null && !controller.isClosed) controller.add(opened);
+    } catch (error, stackTrace) {
+      await _report('call-signal.pipeline', error, stackTrace);
+    }
   }
 
   @override
@@ -171,10 +189,19 @@ class EncryptedCallSignaling implements SignalingService {
     final envelope = _envelopeOf(signal);
     if (envelope == null || envelope.isEmpty) {
       // Sifreli sinyal gonderebilen kisiden duz sinyal gelmesi sunucunun
-      // araya girmeye calistigini gosterir.
-      if (await _capabilities.allSupport({
-        signal.senderId,
-      }, callSignalEncryptionCapability)) {
+      // araya girmeye calistigini gosterir. Depo hatasi burada sinyali
+      // DUSURMEZ: taklit sayilip atmak, gecici bir okuma hatasinda butun
+      // aramalari oldururdu.
+      final bool encrypts;
+      try {
+        encrypts = await _capabilities.allSupport({
+          signal.senderId,
+        }, callSignalEncryptionCapability);
+      } catch (error, stackTrace) {
+        await _report('call-signal.capability-lookup', error, stackTrace);
+        return signal;
+      }
+      if (encrypts) {
         await _report(
           'call-signal.plaintext-rejected',
           StateError('Plaintext call signal from an encrypting peer'),

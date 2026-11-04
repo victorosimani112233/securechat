@@ -209,7 +209,10 @@ enum SecureChatContactsAccess {
       case "endNativeCall":
         self?.handleCallKitState(call.arguments, active: false, result: result)
       case "dismissIncomingCallHint":
-        // iOS'ta Dart'tan once kimliksiz calan bir cagri yok; yapilacak is yok.
+        // PushKit yolunda Dart'tan ONCE calan, arayani bilinmeyen bir CallKit
+        // aramasi VAR. Burasi bos birakildiginda, arayan kapatsa bile Dart
+        // oturumu kurulmadiysa iOS calmaya devam ediyordu.
+        self?.callIntegration.dismissPendingPushCall()
         result(nil)
       case "startNativeCallRingback":
         result(self?.callTones.startRingback() ?? false)
@@ -1145,7 +1148,10 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
         Self.trace("new incoming reported; fromPush=\(fromPush) error=\(reason)")
         if error == nil {
           self?.reportedUuids.insert(uuid)
-          if fromPush { self?.pendingPushUuid = uuid }
+          if fromPush {
+            self?.pendingPushUuid = uuid
+            self?.expirePendingPushRing(uuid)
+          }
         } else {
           self?.forget(uuid: uuid)
         }
@@ -1285,6 +1291,42 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   /// ve surume gore degisiyor. Kendi sinirimiz daha kisa olmali ki kullanici
   /// "baglaniyor" ekraninda asili kalmasin.
   static let parkedAnswerTimeout: TimeInterval = 8
+
+  /// Dart oturumu hic olusmazsa calmayi kendiliginden kapatir.
+  ///
+  /// Baglanti kurulsa bile teklif gelmeyebilir: sunucu 30 saniyeden eski
+  /// `sdp_offer`'i bayat sayip atiyor, yani o esikten sonra arama zaten
+  /// kurtarilamaz. Bildirilmezse ekran arayan vazgecene kadar calar.
+  private func expirePendingPushRing(_ uuid: UUID) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.pendingRingTimeout) {
+      [weak self] in
+      guard let self, self.pendingPushUuid == uuid else { return }
+      self.pendingPushUuid = nil
+      Self.trace("pending push ring expired without a Dart call")
+      self.provider?.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+      self.forget(uuid: uuid)
+    }
+  }
+
+  /// Sunucunun bayat teklif esigiyle ayni: o esikten sonra beklemek bos.
+  static let pendingRingTimeout: TimeInterval = 30
+
+  /// Dart'tan once baslamis, arayani bilinmeyen push calmasini sonlandirir.
+  ///
+  /// Arayan kapattiginda ya da arayan engelliyse Dart burayi cagiriyor. Uzak
+  /// tarafin bitirmesi icin Apple'in belirttigi neden `.remoteEnded`: arama
+  /// ekrani oyle kapanir ve kacirilmis arama olarak dogru gorunur.
+  func dismissPendingPushCall() {
+    guard let uuid = pendingPushUuid else {
+      Self.trace("dismiss requested but no push ring is pending")
+      return
+    }
+    pendingPushUuid = nil
+    pendingPushEndedAt = Date()
+    Self.trace("pending push ring dismissed as remote ended")
+    provider?.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
+    forget(uuid: uuid)
+  }
 
   /// Dart'in kabul sonucu. Baglandiysa bekleyen CallKit eylemi tamamlanir;
   /// baglanamadiysa arama "basarisiz" olarak kapatilir, yoksa ekran

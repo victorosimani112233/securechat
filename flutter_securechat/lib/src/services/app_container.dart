@@ -619,6 +619,17 @@ class AppContainer {
       // push'u kapatilmis uygulamaya teslim etmiyor, bu yuzden cagrilar
       // ayri bir PushKit tokeni uzerinden gelir. Android'de boyle bir
       // tasima yok; kanal da yok.
+      // Oturum yenileme asagida kurulan AuthCoordinator'dan gelir. Bildirimi
+      // VoIP blogundan ONCE: ilk baglantiyi uyandirma kurabiliyor ve onun da
+      // yenileme geri cagrisina ihtiyaci var.
+      Future<String?> Function()? refreshForAttachments;
+      // Uyandirmanin soketi acmasina, arama dinleyicisi KURULDUKTAN sonra
+      // izin verilir. `initialize()` burada baslatilmaz: bkz. asagidaki
+      // `startVoipPush`.
+      Future<void> Function()? startVoipPush;
+      // Uyandirma baglanamazsa bekleyen CallKit calmasi kapatilir; kanca
+      // `nativeCalls` kuruldugunda baglanir.
+      Future<void> Function()? voipConnectFailed;
       if (!kIsWeb && Platform.isIOS) {
         final voipTransport = MethodChannelVoipPushTransport();
         final voipCoordinator = VoipPushCoordinator(
@@ -629,14 +640,18 @@ class AppContainer {
           ),
           session: session,
           signaling: signaling,
+          refreshToken: () async => refreshForAttachments?.call(),
           onAsyncFailure: reportAsyncFailure,
         );
-        unawaited(
-          voipCoordinator.initialize().catchError(
+        voipCoordinator.onConnectFailed(() async {
+          await voipConnectFailed?.call();
+        });
+        startVoipPush = () async {
+          await voipCoordinator.initialize().catchError(
             (Object error, StackTrace stackTrace) =>
                 reportAsyncFailure('voip.initialize', error, stackTrace),
-          ),
-        );
+          );
+        };
         resources.register('voip-push-coordinator', () async {
           await voipCoordinator.close();
           await voipTransport.close();
@@ -800,6 +815,13 @@ class AppContainer {
         keyBytes: await storageCrypto.deriveMediaKeyBytes(),
         mediaDirectory: mediaDirectory,
       );
+      // CallManager kurucusunda `signaling.incoming`'e abone oluyor; sifreli
+      // arama katmani da ilk dinleyicide alt sokete baglaniyor. Uyandirma
+      // bundan ONCE baglanirsa sunucu kuyrugu bosaltir, yayin akisi gecmisi
+      // tutmadigi icin `sdp_offer` hicbir yere gitmez ve Redis'ten silinmis
+      // oldugu icin bir daha gelmez.
+      voipConnectFailed = nativeCalls.dismissPendingIncoming;
+      if (startVoipPush != null) unawaited(startVoipPush());
       try {
         await mediaVault.purgeOpened();
       } catch (error, stackTrace) {
@@ -820,8 +842,6 @@ class AppContainer {
         mediaDirectory: mediaDirectory,
         vault: mediaVault,
       );
-      // Oturum yenileme asagida kurulan AuthCoordinator'dan gelir.
-      Future<String?> Function()? refreshForAttachments;
       final fileTransfers = FileTransferManager(
         signaling: signaling,
         crypto: crypto,
