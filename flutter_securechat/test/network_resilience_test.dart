@@ -403,6 +403,82 @@ void main() {
     expect(peak, 1, reason: 'ayni anda ikinci soket acilmamali');
   });
 
+  // Cihaz olcumu (2026-11-04): iOS'ta `connectivity_plus` soket KURULDUKTAN
+  // 13 ms sonra "ag yok" bildirdi. Eski kod calisan soketi kapatiyor ve
+  // yeniden cevirmeyi yasakliyordu; kurtulus yalnizca eklentinin fikrini
+  // degistirmesine kaliyordu ve bu 10 dakika surdu. O pencerede gelen arama
+  // kabul edilemedi: "accept finished; accepted=false".
+  test('a false offline report keeps a live socket usable', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final sent = <String>[];
+    final delivered = Completer<void>();
+    server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((Object? frame) {
+        sent.add('$frame');
+        if (!delivered.isCompleted) delivered.complete();
+      });
+    });
+
+    final signaling = WebSocketSignalingService();
+    addTearDown(signaling.dispose);
+    await signaling.connect(
+      userId: 'me',
+      url: 'ws://${server.address.address}:${server.port}',
+      accessToken: 'access-1',
+    );
+    expect(await signaling.ensureConnected(), isTrue);
+
+    await signaling.onNetworkChanged(isAvailable: false);
+
+    expect(
+      signaling.currentStatus.isConnected,
+      isTrue,
+      reason: 'ipucu kanit degil; calisan soket kapatilmamali',
+    );
+    expect(
+      await signaling.send(
+        CallControlSignal(
+          senderId: 'me',
+          recipientId: 'peer',
+          timestamp: DateTime.fromMillisecondsSinceEpoch(1),
+          action: 'accept',
+        ),
+      ),
+      isTrue,
+      reason: 'kabul gidebilmeli',
+    );
+    await delivered.future.timeout(const Duration(seconds: 5));
+    expect(sent.single, contains('call_control'));
+  });
+
+  test('a connect while the network reports offline still dials', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((_) {});
+    });
+
+    final signaling = WebSocketSignalingService();
+    addTearDown(signaling.dispose);
+    // Acilisin tam durumu: ilk anlik goruntu "ag yok" diyor.
+    await signaling.onNetworkChanged(isAvailable: false);
+
+    await signaling.connect(
+      userId: 'me',
+      url: 'ws://${server.address.address}:${server.port}',
+      accessToken: 'access-1',
+    );
+
+    expect(
+      await signaling.ensureConnected(timeout: const Duration(seconds: 5)),
+      isTrue,
+      reason: 'cevirmenin kendisi tek guvenilir test',
+    );
+  });
+
   test('a network change does not discard a socket the server flushed to', () async {
     // Saha olcumu (2026-11-04): sunucu baglantiyi kabul edip cevrimdisi
     // kuyrugunu ONA bosaltti ve Redis'ten sildi; 3 ms sonra istemci ayni

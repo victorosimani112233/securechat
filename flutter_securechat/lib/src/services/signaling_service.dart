@@ -292,11 +292,6 @@ class WebSocketSignalingService implements SignalingService {
     _accessToken = accessToken;
     _tokenProvider = tokenProvider;
     _refreshToken = refreshToken;
-    if (!_networkAvailable) {
-      _traceSocket('connect skipped: network unavailable');
-      _setStatus(null, SignalingConnectionState.disconnected);
-      return;
-    }
     await _open(scheduleOnFailure: true);
   }
 
@@ -331,11 +326,7 @@ class WebSocketSignalingService implements SignalingService {
   Future<void> _openOnce({required bool scheduleOnFailure}) async {
     final userId = _userId;
     final url = _url;
-    if (_disposed ||
-        _manualDisconnect ||
-        !_networkAvailable ||
-        userId == null ||
-        url == null) {
+    if (_disposed || _manualDisconnect || userId == null || url == null) {
       _traceSocket(
         'open skipped: disposed=$_disposed manual=$_manualDisconnect '
         'network=$_networkAvailable hasUser=${userId != null} '
@@ -506,12 +497,7 @@ class WebSocketSignalingService implements SignalingService {
   }
 
   void _beginReconnect() {
-    if (_reconnectTask != null ||
-        _disposed ||
-        _manualDisconnect ||
-        !_networkAvailable) {
-      return;
-    }
+    if (_reconnectTask != null || _disposed || _manualDisconnect) return;
     late final Future<void> task;
     task = _reconnectLoop().whenComplete(() {
       if (identical(_reconnectTask, task)) _reconnectTask = null;
@@ -525,21 +511,13 @@ class WebSocketSignalingService implements SignalingService {
       if (!await _waitForReconnect(serverShutdownDelay)) return;
       _serverShutdownSeen = false;
     }
-    while (!_disposed &&
-        !_manualDisconnect &&
-        _networkAvailable &&
-        !_status.isConnected) {
+    while (!_disposed && !_manualDisconnect && !_status.isConnected) {
       final jitter = Duration(
         milliseconds: (delay.inMilliseconds * 0.2 * _random.nextDouble())
             .round(),
       );
       if (!await _waitForReconnect(delay + jitter)) return;
-      if (_disposed ||
-          _manualDisconnect ||
-          !_networkAvailable ||
-          _status.isConnected) {
-        return;
-      }
+      if (_disposed || _manualDisconnect || _status.isConnected) return;
       telemetry.recordReconnectAttempt();
       await _open(scheduleOnFailure: false);
       delay = Duration(
@@ -642,7 +620,7 @@ class WebSocketSignalingService implements SignalingService {
   @override
   Future<void> retryConnection() async {
     _ensureUsable();
-    if (!_networkAvailable || _userId == null || _url == null) return;
+    if (_userId == null || _url == null) return;
     _cancelReconnectDelay();
     await _closeSocket();
     await _waitForReconnectLoopToStop();
@@ -657,14 +635,19 @@ class WebSocketSignalingService implements SignalingService {
     _traceSocket('network changed: available=$isAvailable');
     _networkAvailable = isAvailable;
     if (!isAvailable) {
-      final wasActive = _channel != null || _status.isConnected;
-      _cancelReconnectDelay();
-      await _closeSocket();
-      await _waitForReconnectLoopToStop();
-      if (!_manualDisconnect) {
-        _setStatus(null, SignalingConnectionState.disconnected);
-      }
-      if (wasActive) telemetry.recordDisconnected(normal: false);
+      // "Ag yok" bildirimi bir IPUCU, kanit degil. iOS'ta `connectivity_plus`
+      // bunu yanlis bildiriyor: cihaz kaydinda soket basariyla kuruldugu
+      // ANDAN 13 ms sonra geliyor (2026-11-04). Eskiden bu bildirim calisan
+      // soketi kapatiyor, cevirmeyi de yasakliyordu; kurtulus yalnizca
+      // eklentinin fikrini degistirmesine kaliyordu ve kayitta bu 10 dakika
+      // surdu. O pencerede gelen arama kabul edilemiyor, mesaj gidemiyordu.
+      //
+      // Artik soket korunur ve yeniden baglanma dongusu durmaz: cevirmenin
+      // kendisi tek guvenilir testtir, cevrimdisiyken zaten aninda ve bedava
+      // basarisiz olur. Gercekten kopan bir arayuzde yari-acik soketi
+      // sunucunun 60 sn ping / 90 sn pong zaman asimi yakalar ve normal
+      // yeniden baglanma yolu devreye girer.
+      if (!_status.isConnected) _beginReconnect();
       return;
     }
     if (_manualDisconnect || _userId == null || _url == null) return;
