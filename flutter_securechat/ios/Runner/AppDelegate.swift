@@ -10,6 +10,7 @@ import workmanager_apple
 import firebase_messaging
 import LocalAuthentication
 import MessageUI
+import os
 import SQLCipher
 import UserNotifications
 import WebRTC
@@ -1009,8 +1010,18 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   private var answerCompletions: [UUID: (Error?) -> Void] = [:]
   /// Arama yolunun teshis izi. Kimlik, numara, ad veya ipucu ICERMEZ:
   /// yalniz asama adi, mantiksal bayraklar ve hata kodu yazilir.
+  ///
+  /// `NSLog("%@", x)` yolu kullanilmiyor: birlesik kayit sistemi dinamik
+  /// argumani varsayilan olarak OZEL sayip `<private>` ile gizliyor. Burada
+  /// alt sistem acikca veriliyor ve bicim `%{public}@` ile isaretleniyor, ki
+  /// `log show --predicate 'subsystem == "com.elcim.app"'` ile okunabilsin.
+  private static let traceLog = OSLog(
+    subsystem: "com.elcim.app",
+    category: "callkit"
+  )
+
   static func trace(_ stage: String) {
-    NSLog("[callkit] %@", stage)
+    os_log("[callkit] %{public}@", log: traceLog, type: .default, stage)
   }
   /// CallKit ekranindan kabul edilmis, ama henuz baglanti kurulmadigi icin
   /// tamamlanmamis kabul eylemleri. Apple: "If the recipient of a call
