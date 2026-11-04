@@ -1019,6 +1019,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settings_content_visible => 'المحتوى ظاهر';
 
   @override
+  String get settings_block_identity_changes => 'طلب الموافقة عند تغيّر الهوية';
+
+  @override
+  String get settings_block_identity_changes_desc =>
+      'عند التشغيل: إذا تغيّر رقم الأمان لشخص ما، تتوقف المحادثة حتى تتحقق من الهوية الجديدة. عند الإيقاف: تتوقف فقط مع الأشخاص الذين تحققت من بصمتهم بنفسك، ويستمر الحديث مع الآخرين ويظهر التغيّر كتنبيه في المحادثة.';
+
+  @override
   String get settings_privacy => 'الخصوصية';
 
   @override

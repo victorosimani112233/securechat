@@ -1914,6 +1914,18 @@ abstract class AppLocalizations {
   /// **'Content visible'**
   String get settings_content_visible;
 
+  /// No description provided for @settings_block_identity_changes.
+  ///
+  /// In en, this message translates to:
+  /// **'Require approval on identity change'**
+  String get settings_block_identity_changes;
+
+  /// No description provided for @settings_block_identity_changes_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'On: when the security number of a contact changes, the conversation stops until you verify the new identity. Off: it only stops for people whose fingerprint you verified yourself; for everyone else the conversation continues and the change appears as a notice in the chat.'**
+  String get settings_block_identity_changes_desc;
+
   /// No description provided for @settings_privacy.
   ///
   /// In en, this message translates to:

@@ -28,6 +28,7 @@ class SessionStore {
     this.backdrop,
     this.fullscreenMode = false,
     this.scheduledMessagesEnabled = true,
+    this.blockIdentityChanges = false,
   });
 
   String? userId;
@@ -54,6 +55,15 @@ class SessionStore {
   String? backdrop;
   bool fullscreenMode;
   bool scheduledMessagesEnabled;
+
+  /// Kimlik degisimini HER kisi icin kullanici onayina bagla.
+  ///
+  /// Varsayilan kapali: kullanicinin parmak izini hic karsilastirmadigi bir
+  /// kisi telefon degistirdiginde sohbet kesilmez, yalniz gorunur bir uyari
+  /// yazilir. Acildiginda her kimlik degisimi fail-closed olur ve sohbet
+  /// onaya kadar durur. Bizzat dogrulanmis kisiler bu ayardan bagimsiz
+  /// olarak her zaman onay ister.
+  bool blockIdentityChanges;
 
   /// Son basarili push kaydinin ozeti (hesap, jeton ve ipucu anahtari) ve
   /// zamani (ms). Ayni kayit gun icinde yeniden gonderilmez. Yalniz ozet
@@ -117,6 +127,7 @@ class SessionStore {
     backdrop = null;
     fullscreenMode = false;
     scheduledMessagesEnabled = true;
+    blockIdentityChanges = false;
     credentialsExpired = false;
     pushRegistrationFingerprint = null;
     pushRegisteredAt = null;
@@ -198,6 +209,7 @@ class SessionStore {
     'shareProfileName': shareProfileName,
     'themePreference': themePreference,
     'languagePreference': languagePreference,
+    'blockIdentityChanges': blockIdentityChanges,
     'showNotificationContent': showNotificationContent,
     'notificationSound': notificationSound,
     'useDoodleBackground': useDoodleBackground,
@@ -236,6 +248,8 @@ class SessionStore {
       'ar',
     }, 'system');
     showNotificationContent = json['showNotificationContent'] as bool? ?? false;
+    blockIdentityChanges =
+        json['blockIdentityChanges'] as bool? ?? false;
     // Ses adlari `NotificationSoundPreference` ile ayni; burada liste
     // tekrar edilmiyor. Taninmayan deger (eski kayitlardaki 'default' ya da
     // kaldirilmis bir ses) varsayilana duser — bkz. `fromStorage`.

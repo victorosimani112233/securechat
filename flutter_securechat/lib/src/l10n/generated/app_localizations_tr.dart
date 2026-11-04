@@ -1006,6 +1006,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settings_content_visible => 'İçerik görünür';
 
   @override
+  String get settings_block_identity_changes => 'Kimlik değişiminde onay iste';
+
+  @override
+  String get settings_block_identity_changes_desc =>
+      'Açık: bir kişinin güvenlik numarası değiştiğinde sohbet, sen yeni kimliği doğrulayana kadar durur. Kapalı: yalnız parmak izini bizzat doğruladığın kişilerde durur; diğerlerinde sohbet devam eder ve değişiklik sohbette uyarı olarak görünür.';
+
+  @override
   String get settings_privacy => 'Gizlilik';
 
   @override

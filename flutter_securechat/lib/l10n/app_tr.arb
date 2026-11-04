@@ -374,6 +374,8 @@
   "theme_dark": "Koyu",
   "settings_content_hidden": "Mesaj içeriği gizli",
   "settings_content_visible": "İçerik görünür",
+  "settings_block_identity_changes": "Kimlik değişiminde onay iste",
+  "settings_block_identity_changes_desc": "Açık: bir kişinin güvenlik numarası değiştiğinde sohbet, sen yeni kimliği doğrulayana kadar durur. Kapalı: yalnız parmak izini bizzat doğruladığın kişilerde durur; diğerlerinde sohbet devam eder ve değişiklik sohbette uyarı olarak görünür.",
   "settings_privacy": "Gizlilik",
   "settings_last_seen_hidden": "Son görülme paylaşılmıyor",
   "settings_last_seen_shared": "Son görülme paylaşılıyor",

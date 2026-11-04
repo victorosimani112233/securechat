@@ -1016,6 +1016,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settings_content_visible => 'Content visible';
 
   @override
+  String get settings_block_identity_changes =>
+      'Require approval on identity change';
+
+  @override
+  String get settings_block_identity_changes_desc =>
+      'On: when the security number of a contact changes, the conversation stops until you verify the new identity. Off: it only stops for people whose fingerprint you verified yourself; for everyone else the conversation continues and the change appears as a notice in the chat.';
+
+  @override
   String get settings_privacy => 'Privacy';
 
   @override

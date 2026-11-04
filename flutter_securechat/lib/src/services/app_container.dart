@@ -473,6 +473,10 @@ class AppContainer {
         // Karsi tarafin kimlik anahtari degistiginde yeni kimlik otomatik
         // kabul edilmez. Olay teshise ve kullaniciya bildirilir; oturum
         // kullanici onayi/key-transparency olmadan fail-closed kalir.
+        // Kullanicinin parmak izini bizzat dogruladigi kisilerde kimlik
+        // degisimi her zaman onay ister; digerlerinde yalniz bu ayar
+        // acikken. Bkz. `_acceptsRotationWithoutApproval`.
+        requireIdentityApproval: (_) async => session.blockIdentityChanges,
         onPeerIdentityRotated: (peerId) async {
           diagnostics.log(
             'peer-identity-rotated',

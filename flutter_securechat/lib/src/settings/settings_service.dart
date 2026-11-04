@@ -114,6 +114,7 @@ class AppSettingsState {
     this.backdrop = BackdropPreference.defaultBackdrop,
     required this.fullscreenMode,
     required this.scheduledMessagesEnabled,
+    required this.blockIdentityChanges,
     required this.shareLastSeen,
     this.shareOnline = true,
     this.shareReadReceipts = true,
@@ -130,6 +131,7 @@ class AppSettingsState {
   final BackdropPreference backdrop;
   final bool fullscreenMode;
   final bool scheduledMessagesEnabled;
+  final bool blockIdentityChanges;
   final bool shareLastSeen;
   final bool shareOnline;
   final bool shareReadReceipts;
@@ -207,6 +209,7 @@ class SettingsService {
     ),
     fullscreenMode: _session.fullscreenMode,
     scheduledMessagesEnabled: _session.scheduledMessagesEnabled,
+    blockIdentityChanges: _session.blockIdentityChanges,
     shareLastSeen: _session.shareLastSeen,
     shareOnline: _session.shareOnline,
     shareReadReceipts: _session.shareReadReceipts,
@@ -235,6 +238,17 @@ class SettingsService {
 
   Future<void> setLanguage(AppLanguagePreference value) async {
     _session.languagePreference = value.name;
+    await _persistAndEmit();
+  }
+
+  /// Kimlik degisiminde her kisi icin onay istenmesi.
+  ///
+  /// Acildiginda kullanicinin hic dogrulamadigi bir kisi telefon
+  /// degistirdiginde de sohbet onaya kadar durur. Kapaliyken yalniz bizzat
+  /// dogrulanmis kisiler onay ister; digerlerinde degisiklik kabul edilir ve
+  /// sohbete gorunur bir uyari yazilir.
+  Future<void> setBlockIdentityChanges(bool value) async {
+    _session.blockIdentityChanges = value;
     await _persistAndEmit();
   }
 

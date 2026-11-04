@@ -553,6 +553,19 @@ class SettingsScreen extends StatelessWidget {
                 onChanged: (value) =>
                     _run(context, () => service.setShareReadReceipts(value)),
               ),
+              SwitchListTile(
+                key: const ValueKey('settings-block-identity-changes'),
+                secondary: const Icon(Icons.verified_user_outlined),
+                title: Text(context.l10n.settings_block_identity_changes),
+                subtitle: Text(
+                  context.l10n.settings_block_identity_changes_desc,
+                ),
+                value: settings.blockIdentityChanges,
+                onChanged: (value) => _run(
+                  context,
+                  () => service.setBlockIdentityChanges(value),
+                ),
+              ),
               ListTile(
                 leading: const Icon(Icons.screenshot_monitor_outlined),
                 title: Text(context.l10n.settings_screen_protection),

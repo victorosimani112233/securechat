@@ -52,6 +52,19 @@ void main() {
       expect(presence.hideLastSeen, isFalse);
     },
   );
+  // Varsayilan KAPALI olmali: acik bir varsayilan, kisi telefon
+  // degistirdiginde sohbeti kullanici ayari bulana kadar durdururdu.
+  test('kimlik onayi ayari varsayilan kapali ve kalici', () async {
+    final fixture = await _SettingsFixture.open();
+    addTearDown(fixture.close);
+    expect(fixture.settings.current.blockIdentityChanges, isFalse);
+
+    await fixture.settings.setBlockIdentityChanges(true);
+    expect(fixture.settings.current.blockIdentityChanges, isTrue);
+    final restored = SessionStore()..loadJson(fixture.session.toJson());
+    expect(restored.blockIdentityChanges, isTrue);
+  });
+
   setUpAll(() async {
     for (final entry in {
       'Inter': 'assets/fonts/inter_regular.ttf',

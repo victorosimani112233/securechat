@@ -1024,6 +1024,14 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settings_content_visible => 'Inhalt sichtbar';
 
   @override
+  String get settings_block_identity_changes =>
+      'Bestätigung bei Identitätswechsel verlangen';
+
+  @override
+  String get settings_block_identity_changes_desc =>
+      'Ein: Ändert sich die Sicherheitsnummer einer Person, pausiert die Unterhaltung, bis du die neue Identität bestätigst. Aus: Das gilt nur für Personen, deren Fingerprint du selbst geprüft hast; bei allen anderen läuft die Unterhaltung weiter und der Wechsel erscheint als Hinweis im Chat.';
+
+  @override
   String get settings_privacy => 'Datenschutz';
 
   @override
