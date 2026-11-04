@@ -397,6 +397,7 @@ class WebSocketSignalingService implements SignalingService {
       _subscription = channel.stream.listen(
         (event) => _onMessage(event, generation),
         onError: (Object error, StackTrace stackTrace) {
+          _traceSocket('stream error: ${error.runtimeType}');
           if (generation != _generation) return;
           _controller.addError(error, stackTrace);
           telemetry.recordFailure(error);
@@ -441,6 +442,7 @@ class WebSocketSignalingService implements SignalingService {
   void _onDone(int generation) {
     if (_disposed || generation != _generation) return;
     final closeCode = _channel?.closeCode;
+    _traceSocket('closed by peer; code=$closeCode manual=$_manualDisconnect');
     _channel = null;
     _subscription = null;
     if (_manualDisconnect) return;
