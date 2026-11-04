@@ -48,9 +48,18 @@ abstract interface class PeerSessionRecovery {
 /// Karsi tarafin Signal kimlik anahtari degistiginde cagrilir.
 ///
 /// Kullaniciya "guvenlik numarasi degisti" benzeri gorunur bir uyari
-/// gosterilir. Bu callback bildirimdir, guven karari degildir; yeni kimlik
-/// ayrica onaylanmadan kripto servisi tarafindan kabul edilmez.
+/// gosterilir. Bu callback bildirimdir, guven karari degildir: degisikligin
+/// kabul edilip edilmedigini [IdentityApprovalPolicy] belirler ve uyari her
+/// iki durumda da yazilir.
 typedef PeerIdentityRotationHandler = Future<void> Function(String peerId);
+
+/// Kimlik degisiminin kullanici onayi olmadan kabul edilip edilemeyecegi.
+///
+/// `true` donerse degisiklik fail-closed kalir: oturum kurulmaz ve kullanici
+/// parmak izlerini karsilastirip onaylayana kadar o sohbet calismaz. Karar
+/// kullanicinin o kisiyi DAHA ONCE bizzat dogrulayip dogrulamadigina ve
+/// "kimlik degisiminde her zaman engelle" ayarina bakar.
+typedef IdentityApprovalPolicy = Future<bool> Function(String peerId);
 
 abstract interface class CryptoService {
   Future<String> encryptDirect({

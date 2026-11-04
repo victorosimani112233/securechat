@@ -87,12 +87,14 @@ class VodozemacCryptoService
     required VodozemacProtocolStore store,
     required OlmPreKeyBundleProvider preKeyBundles,
     PeerIdentityRotationHandler? onPeerIdentityRotated,
+    IdentityApprovalPolicy? requireIdentityApproval,
     PaddingPolicy? padDirectFor,
     PaddingPolicy? padGroupFor,
   }) : _database = database,
        _store = store,
        _preKeyBundles = preKeyBundles,
        _onPeerIdentityRotated = onPeerIdentityRotated,
+       _requireIdentityApproval = requireIdentityApproval,
        _padDirectFor = padDirectFor,
        _padGroupFor = padGroupFor;
 
@@ -117,6 +119,7 @@ class VodozemacCryptoService
   final VodozemacProtocolStore _store;
   final OlmPreKeyBundleProvider _preKeyBundles;
   final PeerIdentityRotationHandler? _onPeerIdentityRotated;
+  final IdentityApprovalPolicy? _requireIdentityApproval;
 
   /// Alici dolgulu duz metni cozebiliyorsa true (bkz. plaintext_padding).
   final PaddingPolicy? _padDirectFor;
@@ -232,8 +235,23 @@ class VodozemacCryptoService
     final pinned = await _database.identities.get(recipientId);
     if (pinned != null &&
         !identityBytesEqual(pinned.identityKey, bundle.identityBytes)) {
+      // Uyari HER durumda yazilir: degisiklik kabul edilse bile kullanici
+      // bunu gormeli, aksi halde araya girme sessizce gecer.
       await _onPeerIdentityRotated?.call(recipientId);
-      throw PeerIdentityChangedException(recipientId);
+      if (!await _acceptsRotationWithoutApproval(recipientId, pinned)) {
+        throw PeerIdentityChangedException(recipientId);
+      }
+      // Eski kimlige bagli oturumlar yeni kimlikle gecersiz; silmek burada
+      // guvenli, cunku degisiklik tek bir cozulemeyen cerceveye degil
+      // sunucudan TAZE cekilen bundle'a dayaniyor.
+      await _store.deleteSessionsForPeer(recipientId);
+      await _database.identities.insert(
+        IdentityEntity(
+          addressName: recipientId,
+          identityKey: List<int>.from(bundle.identityBytes),
+          trustLevel: TrustLevel.trustedUnverified,
+        ),
+      );
     }
     if (pinned == null) {
       await _database.identities.insert(
@@ -393,6 +411,9 @@ class VodozemacCryptoService
           // oturumu yok etmeye izin verirdi. Hesap durumu degismedigi icin
           // onaydan sonra ayni zarf cozulebilir.
           await _onPeerIdentityRotated?.call(senderId);
+          if (await _acceptRotatedInboundIdentity(senderId)) {
+            return await _acceptInboundSession(senderId, message.body);
+          }
           throw PeerIdentityChangedException(senderId);
         }
         lastError = error;
@@ -420,6 +441,56 @@ class VodozemacCryptoService
     // kurmasini soyler; yeni PreKey oturumu var olanlarin yanina eklenir.
     throw SignalSessionUnusableException(peerId: senderId, cause: error);
   });
+
+  /// Kimlik degisiminin kullanici onayi beklemeden kabul edilebilmesi.
+  ///
+  /// Varsayilan davranis Signal'inkiyle ayni. Kullanici o kisinin parmak
+  /// izini hic karsilastirmadiysa (`trustedUnverified`, yani pin ilk temasta
+  /// kendiliginden kondu) yeni kimlik kabul edilir ve sohbete gorunur bir
+  /// uyari yazilir. Gerekce: ilk temas da TOFU'ydu, ayni sunucu ilk seferde
+  /// de yalan soyleyebilirdi; o pini korumanin guvenlik kazanci sinirli,
+  /// bedeli ise kisi telefonunu degistirdiginde ya da uygulamayi yeniden
+  /// kurdugunda sohbetin KALICI olarak olmesi.
+  ///
+  /// Kullanici parmak izini bizzat karsilastirip onayladiysa
+  /// (`trustedVerified`) karar onundur: oturum fail-closed kalir ve
+  /// `PeerIdentityReviewScreen`'de yeniden onaylanmasi gerekir. Ayarla bu
+  /// kati davranis butun kisiler icin secilebilir.
+  Future<bool> _acceptsRotationWithoutApproval(
+    String peerId,
+    IdentityEntity pinned,
+  ) async {
+    if (pinned.trustLevel == TrustLevel.trustedVerified) return false;
+    return !(await _requireIdentityApproval?.call(peerId) ?? false);
+  }
+
+  /// Gelen PreKey mesaji pinlenen kimlikle uyusmadi.
+  ///
+  /// Degisiklik onay beklemeden kabul edilebiliyorsa sunucudaki guncel
+  /// bundle pinlenir, eski oturumlar silinir ve cagiran ayni zarfi yeni
+  /// pinle yeniden dener. Kabul kararindan once bundle MUTLAKA cekilir:
+  /// kablodaki zarf tek basina yeni kimligi kanitlamaz.
+  Future<bool> _acceptRotatedInboundIdentity(String senderId) async {
+    final pinned = await _database.identities.get(senderId);
+    if (pinned == null) return false;
+    if (!await _acceptsRotationWithoutApproval(senderId, pinned)) return false;
+    final bundle = await _preKeyBundles.fetch(senderId);
+    if (bundle == null) return false;
+    // Sunucu hala eski kimligi veriyorsa yeniden denemek ayni hatayi
+    // uretir: zarf gercekten baska bir kimlikten geliyor demektir.
+    if (identityBytesEqual(pinned.identityKey, bundle.identityBytes)) {
+      return false;
+    }
+    await _store.deleteSessionsForPeer(senderId);
+    await _database.identities.insert(
+      IdentityEntity(
+        addressName: senderId,
+        identityKey: List<int>.from(bundle.identityBytes),
+        trustLevel: TrustLevel.trustedUnverified,
+      ),
+    );
+    return true;
+  }
 
   Future<String> _acceptInboundSession(
     String senderId,

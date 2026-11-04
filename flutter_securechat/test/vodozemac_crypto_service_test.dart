@@ -314,14 +314,70 @@ void main() {
       expect(pinned.trustLevel, TrustLevel.trustedUnverified);
     });
 
-    test('kimlik degisirse oturum kurulmaz — fail closed', () async {
+    test('dogrulanmis kimlik degisirse oturum kurulmaz — fail closed', () async {
       await alice.service.ensureSession('bob');
+      // Alice parmak izini bizzat karsilastirip onaylamis.
+      final review = await alice.service.reviewPeerIdentity('bob');
+      await alice.service.approvePeerIdentity(review);
       // Bob cihaz degistirir: yeni hesap, yeni kimlik.
       await bob.replaceIdentity();
 
       await expectLater(
         alice.service.rebuildPeerSession('bob'),
         throwsA(isA<PeerIdentityChangedException>()),
+      );
+      expect(alice.rotationNotices, ['bob']);
+    });
+
+    // Eski davranis her kimlik degisiminde fail-closed idi ve cikis yolu
+    // yalniz sohbet bilgi ekranindaki onaydi. Kisi telefon degistirdiginde
+    // ya da uygulamayi yeniden kurdugunda sohbet kullanici o ekrani
+    // bulana kadar KALICI olarak oluyordu (2026-11-04 cihaz testi).
+    test('dogrulanmamis kimlik degisimi kabul edilir ama uyari yazilir', () async {
+      await alice.service.ensureSession('bob');
+      final before = await alice.database.identities.get('bob');
+      await bob.replaceIdentity();
+
+      expect(await alice.service.rebuildPeerSession('bob'), isTrue);
+      expect(alice.rotationNotices, ['bob']);
+      final after = await alice.database.identities.get('bob');
+      expect(after!.identityKey, isNot(before!.identityKey));
+      // Kabul guven DEGIL: pin dogrulanmamis kalir.
+      expect(after.trustLevel, TrustLevel.trustedUnverified);
+    });
+
+    test('ayar acikken dogrulanmamis kimlik degisimi de engellenir', () async {
+      await alice.service.ensureSession('bob');
+      alice.requiresIdentityApproval = true;
+      await bob.replaceIdentity();
+
+      await expectLater(
+        alice.service.rebuildPeerSession('bob'),
+        throwsA(isA<PeerIdentityChangedException>()),
+      );
+    });
+
+    test('yeniden kurulan karsi tarafin mesaji cozulur', () async {
+      // Iki yon de kurulu: alice bob'a, bob alice'e yaziyor.
+      await alice.service.ensureSession('bob');
+      final warmup = await alice.service.encryptDirect(
+        recipientId: 'bob',
+        plaintext: 'merhaba',
+      );
+      await bob.service.decryptDirect(senderId: 'alice', envelope: warmup);
+
+      // Bob uygulamayi yeniden kurar: yeni kimlik, yeni oturum. Alice'in
+      // pini eski kimlikte kalir.
+      await bob.replaceIdentity();
+      await bob.service.openFreshSession('alice');
+      final fresh = await bob.service.encryptDirect(
+        recipientId: 'alice',
+        plaintext: 'yeni cihazdan',
+      );
+
+      expect(
+        await alice.service.decryptDirect(senderId: 'bob', envelope: fresh),
+        'yeni cihazdan',
       );
       expect(alice.rotationNotices, ['bob']);
     });
@@ -646,6 +702,7 @@ class _Party {
       preKeyBundles: _DirectoryBundleProvider(party.directory),
       onPeerIdentityRotated: (peerId) async =>
           party.rotationNotices.add(peerId),
+      requireIdentityApproval: (_) async => party.requiresIdentityApproval,
       padDirectFor: (_) async => party.padsOutgoing,
       padGroupFor: (_) async => party.padsOutgoing,
     );
@@ -660,6 +717,9 @@ class _Party {
   final Map<String, _Party> directory;
   final Directory directoryRef;
   final rotationNotices = <String>[];
+
+  /// "Kimlik degisiminde her zaman engelle" ayari.
+  bool requiresIdentityApproval = false;
   late final VodozemacCryptoService service;
 
   /// Karsi taraf dolgu yetenegi bildirmis gibi davran.
