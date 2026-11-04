@@ -122,6 +122,51 @@ bu Apple'in tasarladigi davranis.
 Yani APNs itmesi ulasiyor, iOS uyaniyor, teklif iniyor. Kopma hep bundan
 sonrasindaydi.
 
+## Cihaz olcumu (2026-11-04, duzeltmelerden sonra)
+
+Android arayan, iOS aranan. Android `Telecom` kaydi ile iOS `log collect`
+ayni saat uzerinden eslestirildi.
+
+| Arama | DIALING | DISCONNECTED | Sure | iOS uyanisi |
+|-------|---------|--------------|------|-------------|
+| TC@32 | 10:45:55 | 10:46:16 | 21 s | — |
+| TC@33 | 10:55:21 | 10:55:52 | 31 s | 10:55:50 (**+29 s**) |
+| TC@34 | 10:57:51 | 10:58:09 | 18 s | 10:57:53 (+2,4 s) |
+| TC@35 | 11:02:05 | 11:02:48 | 43 s | 11:02:07 (+2,4 s) |
+
+Dogrulanan: iOS tarafinda `[voip] wake retrying` ve **tek** `[ws] open
+dialing` goruluyor, `connected=true` donuyor, `PUSH-FAIL` kayboldu. Yani
+1, 2 ve 3 numarali kok nedenler sahada kapandi.
+
+Kapanmayan: **hicbir arama ACTIVE olmuyor.** Dort aramanin dordu
+`CONNECTING -> DIALING -> DISCONNECTED` izliyor. iOS kaydinda
+`[call] offer received` satiri **hic yok**: soket baglaniyor, sunucu
+kuyruktaki `sdp_offer`'i "iletildi" diye logluyor, ama Dart onu islemiyor.
+Kopma noktasi artik soketten sonrasi, teklifin islenmesi.
+
+Ikinci olcum: TC@33'te APNs itmesi 29 saniye gecikti. Sunucunun
+`sdp_offer` bayatlik filtresi 30 saniye, arayanin calma suresi de 30
+saniye. Yani yavas bir itme aramayi kendiliginden olduruyor; bu pencere
+genisletilmeli.
+
+Ucuncu olcum: 11:15:54'te `open connected`, 11:16:31'de uyandirma soketi
+dusmus buluyor. Arada kapanis sebebi kaydedilmiyordu; `6111af8` ile
+kapanis kodu ve akis hatasi da izleniyor.
+
+### Teshis araci notlari
+
+- `idevicesyslog` ve `flutter logs` bu iOS surumunde bos akiyor. Calisan
+  yol: `sudo log collect --device --last 5m` + `log show`.
+- `log show --predicate 'process == "Runner"'` yalniz Flutter satirlarini
+  getiriyor, native satirlari disarida birakiyor.
+- `NSLog("%@", x)` yolu kullanilmaz: dinamik arguman birlesik kayitta OZEL
+  sayilip `<private>` ile gizleniyor. Native iz `os_log` ile, alt sistem
+  `com.elcim.app` ve `%{public}@` bicimiyle yaziliyor (`ff4e22a`).
+  Okumak icin: `log show ... --predicate 'subsystem == "com.elcim.app"'`.
+- Swift'te 15 bayttan kisa dizgi literalleri komut akisina gomulur;
+  `strings <ikili> | grep '[callkit]'` bu yuzden **0 dondurur ve hicbir sey
+  kanitlamaz**.
+
 ## Yanlis izler (tekrar kovalamamak icin)
 
 - nginx kaydinda iPhone `/ws`'i her ~30 saniyede yukseltiyor gorunuyordu ve
