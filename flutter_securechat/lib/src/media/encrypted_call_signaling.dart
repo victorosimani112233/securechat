@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../core/signal_message.dart';
 import '../services/async_operation_tracker.dart';
 import '../services/crypto_service.dart';
@@ -68,6 +70,14 @@ class EncryptedCallSignaling implements SignalingService {
     return controller.stream;
   }
 
+  /// Arama sinyali yolunun teshis izi. Kimlik, SDP ya da zarf ICERMEZ:
+  /// yalniz asama adi ve dusurme gerekcesi.
+  static const _traceEnabled = bool.fromEnvironment('SECURECHAT_VOIP_TRACE');
+
+  static void _trace(String stage) {
+    if (_traceEnabled) debugPrint('[call-e2ee] $stage');
+  }
+
   /// Sirayi koruyan kuyrugun TEK adimi ve hic FIRLAMAZ.
   ///
   /// `_tail = _tail.then(...)` zinciri bir kez hatali bir gelecege
@@ -85,8 +95,13 @@ class EncryptedCallSignaling implements SignalingService {
   ) async {
     try {
       final opened = await _open(signal).timeout(pumpTimeout);
-      if (opened != null && !controller.isClosed) controller.add(opened);
+      if (opened == null) {
+        _trace('dropped ${signal.runtimeType}');
+        return;
+      }
+      if (!controller.isClosed) controller.add(opened);
     } catch (error, stackTrace) {
+      _trace('pipeline failed on ${signal.runtimeType}: ${error.runtimeType}');
       await _report('call-signal.pipeline', error, stackTrace);
     }
   }
@@ -202,6 +217,7 @@ class EncryptedCallSignaling implements SignalingService {
         return signal;
       }
       if (encrypts) {
+        _trace('reject: plaintext from an encrypting peer');
         await _report(
           'call-signal.plaintext-rejected',
           StateError('Plaintext call signal from an encrypting peer'),
@@ -256,13 +272,19 @@ class EncryptedCallSignaling implements SignalingService {
           sdpMid: json['sdpMid'] as String?,
           sdpMLineIndex: (json['sdpMLineIndex'] as num).toInt(),
         ),
-        _ => null,
+        _ => _rejectUnexpected(signal),
       };
     } catch (error, stackTrace) {
       // Cozulemeyen ya da baglami tutmayan sinyal aramaya ulasmaz.
+      _trace('reject: ${error.runtimeType}');
       await _report('call-signal.decrypt', error, stackTrace);
       return null;
     }
+  }
+
+  SignalMessage? _rejectUnexpected(SignalMessage signal) {
+    _trace('reject: unexpected sealed type ${signal.runtimeType}');
+    return null;
   }
 
   Future<void> _report(
