@@ -316,7 +316,14 @@ class EncryptedCallSignaling implements SignalingService {
     _recoverySentAt[peerId] = now;
     try {
       if (_crypto case final PeerSessionRecovery recovery) {
-        if (!await recovery.openFreshSession(peerId)) return;
+        if (!await recovery.openFreshSession(peerId)) {
+          // Onceden burada sessiz `return` vardi. Onarimin KENDISININ
+          // basarisiz oldugu durum (karsi tarafin bundle'i yok) kayitta hic
+          // gorunmuyor, yalniz dusen sinyaller goruluyordu; teshis saatlerce
+          // arama yolunda arandi (2026-11-04).
+          _trace('session recovery failed: no fresh session');
+          return;
+        }
       }
       await sendPrivateChatControl(
         crypto: _crypto,

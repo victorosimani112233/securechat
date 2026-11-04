@@ -499,7 +499,31 @@ class IncomingMessageHandler {
     // oturuma ait olabilir ve saglam konusmayi koparirdi (QA 2026-10-13 T16).
     // Yeni oturum var olanlarin yanina eklenir.
     if (_crypto case final PeerSessionRecovery recovery) {
-      if (!await recovery.openFreshSession(peerId)) return;
+      // Onarimin KENDISI basarisiz olabilir: kimlik degisimi onay
+      // bekliyorsa `openFreshSession` firlatir, karsi tarafin bundle'i
+      // yoksa `false` doner. Ikisi de sessizce yutuluyordu; sonuc, oturum
+      // onarilamazken hicbir iz birakmayan bir sohbet oldu ve teshis
+      // saatlerce baska yerde arandi (2026-11-04). Firlayan hata ayrica
+      // buradan cagirana kacip teslim dongusunu kesiyordu.
+      Object? failure;
+      StackTrace failureTrace = StackTrace.current;
+      try {
+        if (!await recovery.openFreshSession(peerId)) {
+          failure = StateError('no fresh session for $peerId');
+        }
+      } catch (error, stackTrace) {
+        failure = error;
+        failureTrace = stackTrace;
+      }
+      if (failure != null) {
+        if (!_closed && !_operations.isClosed) {
+          _operations.run(
+            'incoming-message.session-recovery',
+            Future<void>.error(failure, failureTrace),
+          );
+        }
+        return;
+      }
     }
     // Duz `session_reset_request` sunucuda reddedilir (gizlilik: kontrol
     // cerceveleri yalniz CHATCTRL:v2 icinde tasinir); istek hic ulasmiyordu
