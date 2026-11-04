@@ -429,12 +429,22 @@ class WebSocketSignalingService implements SignalingService {
   }
 
   void _onMessage(dynamic event, int generation) {
-    if (_disposed || generation != _generation || event is! String) return;
+    if (_disposed || generation != _generation || event is! String) {
+      // Sessiz dusurme: eski kusaga ait bir cerceve, kuyruktan cekilmis bir
+      // `sdp_offer` olabilir ve bir daha gonderilmez.
+      _traceSocket(
+        'frame dropped; disposed=$_disposed '
+        'stale=${generation != _generation} text=${event is String}',
+      );
+      return;
+    }
     try {
       final signal = SignalMessage.decode(event);
+      _traceSocket('frame ${signal.runtimeType}');
       if (signal is ServerShutdownSignal) _serverShutdownSeen = true;
       _controller.add(signal);
     } catch (error, stackTrace) {
+      _traceSocket('frame undecodable: ${error.runtimeType}');
       _controller.addError(error, stackTrace);
     }
   }
@@ -442,7 +452,14 @@ class WebSocketSignalingService implements SignalingService {
   void _onDone(int generation) {
     if (_disposed || generation != _generation) return;
     final closeCode = _channel?.closeCode;
-    _traceSocket('closed by peer; code=$closeCode manual=$_manualDisconnect');
+    // Sebep metni sunucunun hangi daldan kapattigini soyluyor
+    // ("Credentials superseded", "Invalid call capability", ...); kodun tek
+    // basina ayirt etmedigi durumlari sunucu kaydina gitmeden coziyor.
+    final closeReason = _channel?.closeReason;
+    _traceSocket(
+      'closed by peer; code=$closeCode reason=$closeReason '
+      'manual=$_manualDisconnect',
+    );
     _channel = null;
     _subscription = null;
     if (_manualDisconnect) return;
@@ -651,6 +668,18 @@ class WebSocketSignalingService implements SignalingService {
       return;
     }
     if (_manualDisconnect || _userId == null || _url == null) return;
+    // Canli ya da el sikismasi suren bir soketi YIKMA. `retryConnection()`
+    // kusagi artirir; o anda ucusta olan soket tamamlandiginda kendini
+    // "superseded" bulup kapanir. Ama sunucu onu kabul etmis ve cevrimdisi
+    // kuyrugunu ONA bosaltip Redis'ten silmis olabilir: `sdp_offer` boylece
+    // kalici olarak kayboluyordu (2026-11-04 cihaz olcumu). Gercek bir
+    // arayuz degisiminde olu soket 20 saniyelik ping ile zaten yakalanir ve
+    // normal yeniden baglanma yolu devreye girer.
+    if (_status.isConnected ||
+        _status.state == SignalingConnectionState.connecting) {
+      _traceSocket('network change ignored: already ${_status.state.name}');
+      return;
+    }
     await retryConnection();
   }
 

@@ -1265,7 +1265,26 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     pendingAnswerActions[action.callUUID] = action
     Self.trace("answer parked until the call connects")
     onAction?("answer", callId)
+    // Dart hic cevap vermeyebilir: teklif kuyruktan dusmusse oturum
+    // kurulmaz ve kabul sonsuza kadar asili kalir. Park edilen eylem bu
+    // yuzden kendi sure sinirina sahip; dolarsa arama "basarisiz" kapanir,
+    // arayan taraf da calmayi birakir.
+    let parked = action.callUUID
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.parkedAnswerTimeout) {
+      [weak self] in
+      guard let self, self.pendingAnswerActions[parked] != nil else { return }
+      Self.trace("parked answer timed out")
+      self.pendingAnswerActions.removeValue(forKey: parked)?.fail()
+      self.completeAnswer(uuid: parked, error: self.answerUnavailable())
+      self.provider?.reportCall(with: parked, endedAt: Date(), reason: .failed)
+      self.forget(uuid: parked)
+    }
   }
+
+  /// CallKit eylemlerin kendi zaman asimina sahip, ama suresi belgelenmemis
+  /// ve surume gore degisiyor. Kendi sinirimiz daha kisa olmali ki kullanici
+  /// "baglaniyor" ekraninda asili kalmasin.
+  static let parkedAnswerTimeout: TimeInterval = 8
 
   /// Dart'in kabul sonucu. Baglandiysa bekleyen CallKit eylemi tamamlanir;
   /// baglanamadiysa arama "basarisiz" olarak kapatilir, yoksa ekran

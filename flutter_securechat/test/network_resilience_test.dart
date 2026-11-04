@@ -403,6 +403,65 @@ void main() {
     expect(peak, 1, reason: 'ayni anda ikinci soket acilmamali');
   });
 
+  test('a network change does not discard a socket the server flushed to', () async {
+    // Saha olcumu (2026-11-04): sunucu baglantiyi kabul edip cevrimdisi
+    // kuyrugunu ONA bosaltti ve Redis'ten sildi; 3 ms sonra istemci ayni
+    // soketi "superseded" diyerek kapatti. Sekiz mesaj, `sdp_offer` dahil,
+    // kalici olarak kayboldu ve arama hic kurulmadi.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    var flushed = false;
+    server.listen((request) async {
+      // Yukseltme geciktirilir: sahadaki ag bildirimi, cevirme BASLADIKTAN
+      // sonra ama el sikismasi bitmeden geliyor. Tetikleyici pencere bu.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final socket = await WebSocketTransformer.upgrade(request);
+      // Gercek sunucu gibi: kuyruk baglanti kurulur kurulmaz bosaltilir ve
+      // Redis'ten SILINIR, yani yalnizca BIR kez gonderilir. Her baglantida
+      // yeniden gondermek sahadaki kalici kaybi gizler.
+      if (flushed) {
+        socket.listen((_) {});
+        return;
+      }
+      flushed = true;
+      socket.add(
+        PresenceUpdateSignal(
+          senderId: 'server',
+          recipientId: 'me',
+          timestamp: DateTime.fromMillisecondsSinceEpoch(1),
+          isOnline: true,
+          lastSeen: null,
+        ).encode(),
+      );
+      socket.listen((_) {});
+    });
+
+    final signaling = WebSocketSignalingService();
+    addTearDown(signaling.dispose);
+    final received = signaling.incoming.first;
+    final url = 'ws://${server.address.address}:${server.port}';
+    final connect = signaling.connect(
+      userId: 'me',
+      url: url,
+      accessToken: 'access-1',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(
+      signaling.currentStatus.state,
+      SignalingConnectionState.connecting,
+      reason: 'yaris kurulamadi; cevirme ucusta olmali',
+    );
+    // Sahadaki tetikleyici: el sikismasi surerken gelen ag bildirimi.
+    final network = signaling.onNetworkChanged(isAvailable: true);
+    await Future.wait([connect, network]);
+
+    expect(
+      await received.timeout(const Duration(seconds: 5)),
+      isA<PresenceUpdateSignal>(),
+      reason: 'sunucunun bosalttigi cerceve atilmamali',
+    );
+  });
+
   test('websocket signaling sends auth and exchanges typed messages', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);
