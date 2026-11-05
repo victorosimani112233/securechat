@@ -267,6 +267,11 @@ class VoipPushCoordinator {
   /// sonra cozulup gercek arayan CallKit'e yazilabiliyor.
   Future<void> _wake(VoipCallWake wake) async {
     _trace('wake received; hint=${wake.hint.isNotEmpty}');
+    // Uyandirma ile acilan uygulama arka planda basliyor ve yasam dongusu
+    // o anda "arama yok" gordugu icin soketi kapatiyordu. Bekleyen
+    // uyandirma da arka plan etkinligi sayilmali; yoksa teklif, sunucu onu
+    // kuyruktan silmis olarak kaybediliyor.
+    _onWakeBegin?.call();
     if (!_session.isLoggedIn) {
       _trace('wake aborted: session not logged in');
       return;
@@ -312,6 +317,13 @@ class VoipPushCoordinator {
   /// Uyandirma baglanamadiginda cagrilir; native taraftaki bekleyen push
   /// calmasini kapatir.
   Future<void> Function()? _onConnectFailed;
+  void Function()? _onWakeBegin;
+
+  /// Bekleyen uyandirma penceresini acar; kanca yasam dongusune baglanir.
+  void onWakeBegin(void Function() handler) {
+    _onWakeBegin = handler;
+  }
+
 
   // ignore: use_setters_to_change_properties
   void onConnectFailed(Future<void> Function() handler) {

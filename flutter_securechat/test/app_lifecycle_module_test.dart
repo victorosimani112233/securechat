@@ -10,6 +10,53 @@ import 'package:flutter_securechat/src/services/session_store.dart';
 import 'package:flutter_securechat/src/services/signaling_service.dart';
 
 void main() {
+  group('bekleyen arama uyandirmasi', () {
+    // Cihaz olcumu (2026-11-05): VoIP push'u ile acilan uygulama ARKA PLANDA
+    // basliyor, iOS hemen bir yasam dongusu olayi gonderiyor ve o an arama
+    // henuz aktif degil (teklif gelmedi). Eski kod bu yuzden uyandirmanin
+    // az once actigi soketi kapatiyordu; sunucu kuyrugu O sokete bosaltip
+    // Redis'ten sildigi icin `sdp_offer` kalici olarak kayboluyordu.
+    // Kayitta telefon caliyor, kabul ediliyor, ama tek bir SdpOfferSignal
+    // yok ve 8 saniye sonra `parked answer timed out`.
+    test('arka plana gecis uyandirmanin soketini kapatmaz', () async {
+      final h = _LifecycleHarness();
+      await h.lifecycle.enterForeground();
+      h.calls.add(false);
+      h.transfers.add(false);
+      await _eventLoop();
+
+      h.lifecycle.beginCallWake();
+      await h.lifecycle.enterBackground();
+
+      expect(
+        h.signaling.currentStatus.isConnected,
+        isTrue,
+        reason: 'teklif bu sokete bosaltiliyor; kapatilirsa bir daha gelmez',
+      );
+      expect(h.signaling.currentUserId, isNotNull);
+    });
+
+    test('cozulmeyen uyandirma soketi sonsuza kadar acik tutmaz', () async {
+      final h = _LifecycleHarness();
+      await h.lifecycle.enterForeground();
+      h.calls.add(false);
+      h.transfers.add(false);
+      await _eventLoop();
+
+      h.lifecycle.beginCallWake();
+      await h.lifecycle.enterBackground();
+      expect(h.signaling.currentStatus.isConnected, isTrue);
+
+      // Pencere, native tarafin bekleyen calmayi bitirdigi sure kadar.
+      await Future<void>.delayed(
+        AppLifecycleCoordinator.callWakeWindow + const Duration(seconds: 1),
+      );
+      await _eventLoop();
+
+      expect(h.signaling.currentStatus.isConnected, isFalse);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+  });
+
   group('transfer activity', () {
     test(
       'retains background transport and monitor but publishes offline',

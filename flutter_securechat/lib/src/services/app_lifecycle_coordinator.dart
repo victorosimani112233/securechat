@@ -130,7 +130,36 @@ class AppLifecycleCoordinator {
   bool get isForeground => _foreground;
 
   bool get _hasBackgroundActivity =>
-      _session.isLoggedIn && (_callActive || _transferActive);
+      _session.isLoggedIn &&
+      (_callActive || _transferActive || _callWakePending);
+
+  /// VoIP uyandirmasi ile acilan uygulama ARKA PLANDA baslar ve iOS hemen bir
+  /// yasam dongusu olayi gonderir. O an arama henuz "aktif" degil, cunku
+  /// teklif gelmedi; eski kod bu yuzden uyandirmanin az once actigi soketi
+  /// kapatiyordu. Sunucu kuyrugu O sokete bosaltip Redis'ten sildigi icin
+  /// `sdp_offer` kalici olarak kayboluyor, telefon caliyor ama arama hic
+  /// kurulmuyordu (2026-11-05 cihaz olcumu: `open superseded` ardindan
+  /// `manual=true hasUser=false`, ve kayitta tek bir SdpOfferSignal yok).
+  bool _callWakePending = false;
+  Timer? _callWakeTimer;
+
+  /// Bekleyen bir arama uyandirmasi baslatir.
+  ///
+  /// Suresiz degil: pencere, native tarafin bekleyen calmayi bitirdigi sure
+  /// ile ayni tutulur. Aksi halde cozulmeyen tek bir uyandirma soketi arka
+  /// planda sonsuza kadar acik tutar.
+  void beginCallWake() {
+    if (_disposed) return;
+    _callWakePending = true;
+    _callWakeTimer?.cancel();
+    _callWakeTimer = Timer(callWakeWindow, () {
+      _callWakePending = false;
+      _callWakeTimer = null;
+      unawaited(_serialize(_releaseBackgroundConnection));
+    });
+  }
+
+  static const callWakeWindow = Duration(seconds: 30);
 
   Future<void> enterForeground() {
     _ensureUsable();
@@ -318,6 +347,9 @@ class AppLifecycleCoordinator {
     final active = _disposeTask;
     if (active != null) return active;
     _disposed = true;
+    _callWakeTimer?.cancel();
+    _callWakeTimer = null;
+    _callWakePending = false;
     final operation = _serialize(() async {
       await _statusSubscription?.cancel();
       _statusSubscription = null;
