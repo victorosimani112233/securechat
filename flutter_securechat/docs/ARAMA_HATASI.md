@@ -68,6 +68,44 @@ Duzeltme (Signal'in uyguladigi ayrim):
   durum — oturum onarilamiyor — kayitta hic gorunmuyordu; teshisin
   saatlerce arama yolunda aranmasinin nedeni budur.
 
+## Kalan tek engel — her 30 saniyede `code=1002` (2026-11-05)
+
+Istemci ve sunucu tarafindaki butun kayip yollari kapatildiktan sonra kalan
+belirti su: arka arkaya yapilan aramalarin ikincisinde iOS hic calmiyor,
+arayan kapatma dugmesine bastigi AN caliyor.
+
+Kayit sebebi soyluyor:
+
+```
+11:43:32.260  [ws] closed by peer; code=1002 reason= manual=false
+11:43:32.295  [callkit] new incoming reported; fromPush=true   <- iOS tam burada caldi
+11:43:42.843  [ws] frame SdpOfferSignal                        <- teklif 10 sn sonra
+```
+
+Kapanmalar DUZENLI: 11:43:32.260 ve 11:44:02.585, yani 30,3 saniye arayla.
+Istemci 20 saniyelik `pingInterval` kullaniyor (`signaling_service.dart`).
+
+Zincir: soket oluyor, sunucu bunu henuz bilmiyor, teklifi o sokete yaziyor
+ve yazma BASARILI donuyor. Teklif kuyruga alinmadigi icin kopyasi da yok;
+telefon hic calmiyor. Arayan kapattiginda soket artik kopmus oluyor, sunucu
+cevrimdisi goruyor ve `call_control` push'u gidiyor -- iOS o anda caliyor.
+
+Iki ayri is:
+
+1. **1002'nin sebebi.** Uygulama kodunda 1002 YOK, sunucu logunda o ana ait
+   uyari yok, nginx yukseltmeden sonra yalniz TCP tuneli oldugu icin
+   WebSocket kapanis cercevesi uretemez. Kalan iki aday: Ktor'un kendi
+   cercevesi ya da `dart:io`'nun gelen veride protokol hatasi gormesi. Bir
+   sonraki deney: istemcide `permessage-deflate` sikistirmasini kapatmak
+   (RSV biti uyusmazligi tam bu hatayi uretir).
+2. **ACK'siz teslim.** Sokete yazmak teslim kaniti degil. Dogru cozum arama
+   acan sinyali hem gondermek hem kuyruga yazip uyandirma push'u atmak;
+   istemci tekrari zaten yok sayiyor (`CallManager._handleOffer`). Bir
+   denemede `BackgroundCallDeliveryIntegrationTest` tum suite kosusunda
+   `awaitOnline`'da dustu ve nedeni ACIKLANAMADI, bu yuzden degisiklik
+   GERI ALINDI. Tekrar denemeden once `addConnection` kabul mantigi ve bu
+   sinifin paylasilan durumu anlasilmali.
+
 ## Kok nedenler
 
 ### 1. Ayni anda iki WebSocket acilmasi  (`efbdf38`)
