@@ -634,10 +634,10 @@ class AppContainer {
       // Uyandirma baglanamazsa bekleyen CallKit calmasi kapatilir; kanca
       // `nativeCalls` kuruldugunda baglanir.
       Future<void> Function()? voipConnectFailed;
-      // Bekleyen uyandirma penceresini acar; kanca yasam dongusu asagida
-      // kuruldugunda baglanir. Olmadan, uyandirma ile arka planda acilan
-      // uygulama kendi soketini kapatiyor ve teklifi kaybediyordu.
-      void Function()? voipWakeBegan;
+      // Bekleyen uyandirmayi yasam dongusune bildiren YUKLEM. Geri cagri
+      // DEGIL: ilk uyandirma `initialize()` icinde, yani kurulum bitmeden
+      // gelebiliyor ve o anda bir kanca henuz baglanmamis olurdu.
+      VoipPushCoordinator? voipPushCoordinator;
       if (!kIsWeb && Platform.isIOS) {
         final voipTransport = MethodChannelVoipPushTransport();
         final voipCoordinator = VoipPushCoordinator(
@@ -654,7 +654,7 @@ class AppContainer {
         voipCoordinator.onConnectFailed(() async {
           await voipConnectFailed?.call();
         });
-        voipCoordinator.onWakeBegin(() => voipWakeBegan?.call());
+        voipPushCoordinator = voipCoordinator;
         startVoipPush = () async {
           await voipCoordinator.initialize().catchError(
             (Object error, StackTrace stackTrace) =>
@@ -1011,6 +1011,10 @@ class AppContainer {
           (call) => call != null && !call.isTerminal,
         ),
         transferActivity: fileTransfers.activity,
+        // Uyandirma ile arka planda acilan uygulama kendi soketini
+        // kapatmasin: teklif o sokete bosaltiliyor ve sunucu onu kuyruktan
+        // siliyor.
+        callWakePending: () => voipPushCoordinator?.wakePending ?? false,
         foregroundMaintenance: backgroundRuntime.runForegroundMaintenance,
         publishCryptoKeys: preKeyPublisher.publishIfNeeded,
         refreshLocalState: database.refreshFromDisk,
@@ -1023,9 +1027,6 @@ class AppContainer {
         onAsyncFailure: reportAsyncFailure,
       );
       resources.register('application-lifecycle', lifecycle.dispose);
-      // Bekleyen uyandirma penceresi: uyandirma ile arka planda acilan
-      // uygulamanin kendi soketini kapatmasini engeller.
-      voipWakeBegan = lifecycle.beginCallWake;
       final container = AppContainer.production(
         session: session,
         conversations: StorageConversationRepository(

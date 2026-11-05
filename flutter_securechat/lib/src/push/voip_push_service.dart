@@ -271,7 +271,11 @@ class VoipPushCoordinator {
     // o anda "arama yok" gordugu icin soketi kapatiyordu. Bekleyen
     // uyandirma da arka plan etkinligi sayilmali; yoksa teklif, sunucu onu
     // kuyruktan silmis olarak kaybediliyor.
-    _onWakeBegin?.call();
+    //
+    // Pencere BURADA tutuluyor, bir geri cagriyla disari verilmiyor: ilk
+    // uyandirma `initialize()` icinde, yani uygulama kurulumu bitmeden
+    // gelebiliyor ve o anda kanca henuz baglanmamis oluyordu (2026-11-05).
+    _wakeAt = DateTime.now();
     if (!_session.isLoggedIn) {
       _trace('wake aborted: session not logged in');
       return;
@@ -317,12 +321,28 @@ class VoipPushCoordinator {
   /// Uyandirma baglanamadiginda cagrilir; native taraftaki bekleyen push
   /// calmasini kapatir.
   Future<void> Function()? _onConnectFailed;
-  void Function()? _onWakeBegin;
+  DateTime? _wakeAt;
 
-  /// Bekleyen uyandirma penceresini acar; kanca yasam dongusune baglanir.
-  void onWakeBegin(void Function() handler) {
-    _onWakeBegin = handler;
+  /// Cozulmeyi bekleyen bir arama uyandirmasi var mi.
+  ///
+  /// Yasam dongusu bunu okuyup soketi arka planda ayakta tutar: teklif o
+  /// sokete bosaltiliyor ve sunucu onu kuyruktan siliyor, yani kapatilan
+  /// soketle birlikte teklif de kalici olarak kayboluyor.
+  ///
+  /// Suresiz degil: pencere, native tarafin bekleyen calmayi bitirdigi sure
+  /// ile ayni. Aksi halde cozulmeyen tek bir uyandirma soketi sonsuza kadar
+  /// acik tutardi.
+  bool get wakePending {
+    final at = _wakeAt;
+    if (at == null) return false;
+    if (DateTime.now().difference(at) >= wakeWindow) {
+      _wakeAt = null;
+      return false;
+    }
+    return true;
   }
+
+  static const wakeWindow = Duration(seconds: 30);
 
 
   // ignore: use_setters_to_change_properties

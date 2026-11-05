@@ -25,7 +25,7 @@ void main() {
       h.transfers.add(false);
       await _eventLoop();
 
-      h.lifecycle.beginCallWake();
+      h.wakePending = true;
       await h.lifecycle.enterBackground();
 
       expect(
@@ -43,18 +43,22 @@ void main() {
       h.transfers.add(false);
       await _eventLoop();
 
-      h.lifecycle.beginCallWake();
+      h.wakePending = true;
       await h.lifecycle.enterBackground();
       expect(h.signaling.currentStatus.isConnected, isTrue);
 
-      // Pencere, native tarafin bekleyen calmayi bitirdigi sure kadar.
+      // Pencere kapandiginda soket bir kez daha gozden gecirilir; aksi
+      // halde cozulmeyen bir uyandirma soketi sonraki yasam dongusu
+      // olayina kadar acik kalirdi.
+      h.wakePending = false;
       await Future<void>.delayed(
-        AppLifecycleCoordinator.callWakeWindow + const Duration(seconds: 1),
+        AppLifecycleCoordinator.wakeRecheckInterval +
+            const Duration(seconds: 1),
       );
       await _eventLoop();
 
       expect(h.signaling.currentStatus.isConnected, isFalse);
-    }, timeout: const Timeout(Duration(seconds: 60)));
+    }, timeout: const Timeout(Duration(seconds: 30)));
   });
 
   group('transfer activity', () {
@@ -527,6 +531,10 @@ void main() {
 }
 
 class _LifecycleHarness {
+  /// Cozulmeyi bekleyen VoIP uyandirmasi; `VoipPushService.wakePending`
+  /// karsiligi.
+  bool wakePending = false;
+
   _LifecycleHarness({
     InMemorySignalingService? signaling,
     AsyncOperationFailureHandler? onAsyncFailure,
@@ -541,6 +549,7 @@ class _LifecycleHarness {
       networkMonitor: monitor,
       callActivity: calls.stream,
       transferActivity: transfers.stream,
+      callWakePending: () => wakePending,
       onAsyncFailure: onAsyncFailure,
     );
     addTearDown(() async {

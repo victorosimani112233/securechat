@@ -22,6 +22,7 @@ class AppLifecycleCoordinator {
     bool allowLoopbackWhenOffline = false,
     Stream<bool>? callActivity,
     Stream<bool>? transferActivity,
+    bool Function()? callWakePending,
     AsyncOperationFailureHandler? onAsyncFailure,
   }) : _session = session,
        _signaling = signaling,
@@ -32,6 +33,7 @@ class AppLifecycleCoordinator {
        _refreshLocalState = refreshLocalState,
        _refreshAccessToken = refreshAccessToken,
        _networkMonitor = networkMonitor,
+       _callWakePending = callWakePending,
        _allowLoopbackWhenOffline = allowLoopbackWhenOffline,
        _onAsyncFailure = onAsyncFailure {
     _callSubscription = callActivity?.distinct().listen((active) {
@@ -115,6 +117,7 @@ class AppLifecycleCoordinator {
   final LifecycleTask? _refreshLocalState;
   final Future<String?> Function()? _refreshAccessToken;
   final NetworkStatusMonitor? _networkMonitor;
+  final bool Function()? _callWakePending;
   final bool _allowLoopbackWhenOffline;
   final AsyncOperationFailureHandler? _onAsyncFailure;
   StreamSubscription<NetworkSnapshot>? _networkSubscription;
@@ -129,10 +132,6 @@ class AppLifecycleCoordinator {
 
   bool get isForeground => _foreground;
 
-  bool get _hasBackgroundActivity =>
-      _session.isLoggedIn &&
-      (_callActive || _transferActive || _callWakePending);
-
   /// VoIP uyandirmasi ile acilan uygulama ARKA PLANDA baslar ve iOS hemen bir
   /// yasam dongusu olayi gonderir. O an arama henuz "aktif" degil, cunku
   /// teklif gelmedi; eski kod bu yuzden uyandirmanin az once actigi soketi
@@ -140,26 +139,18 @@ class AppLifecycleCoordinator {
   /// `sdp_offer` kalici olarak kayboluyor, telefon caliyor ama arama hic
   /// kurulmuyordu (2026-11-05 cihaz olcumu: `open superseded` ardindan
   /// `manual=true hasUser=false`, ve kayitta tek bir SdpOfferSignal yok).
-  bool _callWakePending = false;
-  Timer? _callWakeTimer;
-
-  /// Bekleyen bir arama uyandirmasi baslatir.
   ///
-  /// Suresiz degil: pencere, native tarafin bekleyen calmayi bitirdigi sure
-  /// ile ayni tutulur. Aksi halde cozulmeyen tek bir uyandirma soketi arka
-  /// planda sonsuza kadar acik tutar.
-  void beginCallWake() {
-    if (_disposed) return;
-    _callWakePending = true;
-    _callWakeTimer?.cancel();
-    _callWakeTimer = Timer(callWakeWindow, () {
-      _callWakePending = false;
-      _callWakeTimer = null;
-      unawaited(_serialize(_releaseBackgroundConnection));
-    });
-  }
+  /// Durum YUKLEM olarak okunuyor, bir geri cagriyla yazilmiyor: ilk
+  /// uyandirma uygulama kurulumu bitmeden gelebiliyor ve o anda kanca
+  /// baglanmamis olurdu. Pencerenin sahibi `VoipPushService`.
+  bool get _hasBackgroundActivity =>
+      _session.isLoggedIn &&
+      (_callActive || _transferActive || (_callWakePending?.call() ?? false));
 
-  static const callWakeWindow = Duration(seconds: 30);
+  /// Bekleyen uyandirma penceresi kapandiginda soketi bir kez daha gozden
+  /// gecirir; aksi halde cozulmeyen bir uyandirma soketi arka planda
+  /// sonraki yasam dongusu olayina kadar acik tutardi.
+  Timer? _wakeRecheckTimer;
 
   Future<void> enterForeground() {
     _ensureUsable();
@@ -277,13 +268,29 @@ class AppLifecycleCoordinator {
   }
 
   Future<void> _releaseBackgroundConnection() async {
-    if (!_disposed && (_foreground || _hasBackgroundActivity)) return;
+    if (!_disposed && (_foreground || _hasBackgroundActivity)) {
+      if (!_disposed && !_foreground && (_callWakePending?.call() ?? false)) {
+        _scheduleWakeRecheck();
+      }
+      return;
+    }
     try {
       await _signaling.disconnect();
     } finally {
       await _stopNetworkMonitor();
     }
   }
+
+  void _scheduleWakeRecheck() {
+    if (_wakeRecheckTimer != null) return;
+    _wakeRecheckTimer = Timer(wakeRecheckInterval, () {
+      _wakeRecheckTimer = null;
+      if (_disposed) return;
+      unawaited(_serialize(_releaseBackgroundConnection));
+    });
+  }
+
+  static const wakeRecheckInterval = Duration(seconds: 5);
 
   Future<void> _enterBackground() async {
     if (!_foreground) return _releaseBackgroundConnection();
@@ -347,9 +354,8 @@ class AppLifecycleCoordinator {
     final active = _disposeTask;
     if (active != null) return active;
     _disposed = true;
-    _callWakeTimer?.cancel();
-    _callWakeTimer = null;
-    _callWakePending = false;
+    _wakeRecheckTimer?.cancel();
+    _wakeRecheckTimer = null;
     final operation = _serialize(() async {
       await _statusSubscription?.cancel();
       _statusSubscription = null;
