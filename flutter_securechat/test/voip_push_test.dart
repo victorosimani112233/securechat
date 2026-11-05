@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_securechat/src/core/signal_message.dart';
 import 'package:flutter_securechat/src/push/push_service.dart';
 import 'package:flutter_securechat/src/push/voip_push_service.dart';
 import 'package:flutter_securechat/src/services/session_store.dart';
@@ -119,6 +120,66 @@ void main() {
     expect(socket.retryCalls, 1);
     expect(socket.connectCalls, 0, reason: 'connect() oturumu sifirlar');
     expect(socket.currentStatus.isConnected, isTrue);
+  });
+
+  test('a wake refreshes a socket that carries nothing', () async {
+    // Kuyruk YALNIZ yeni baglanti kabul edilirken bosaltiliyor. Uyandirma
+    // push'u geldigine gore sunucu bu kullaniciyi cevrimdisi saymis ve
+    // teklifi kuyruga yazmis; istemcinin "bagli" demesi ikisinin ayni anda
+    // dogru olamayacagi anlamina geliyor. iOS arka plandaki uygulamayi
+    // donduruyor, TCP acik kaliyor ve o soketle oturmak teklifin HIC
+    // gelmemesi demek (2026-11-05: uyandirmadan 80 saniye sonra uc teklif
+    // birden geldi).
+    final socket = _RecordingSignaling();
+    final harness = await _Harness.start(signaling: socket);
+    addTearDown(harness.close);
+    await socket.connect(userId: 'me', url: 'ws://x', accessToken: 'access');
+    socket.setConnected(true);
+    socket.retryCalls = 0;
+    socket.connectCalls = 0;
+    await harness.coordinator.initialize();
+
+    harness.transport.emitWake(
+      const VoipCallWake(callId: 'call-1', hint: 'sealed'),
+    );
+    await Future<void>.delayed(
+      VoipPushCoordinator.inboundProbeTimeout + const Duration(milliseconds: 300),
+    );
+    await pumpEventQueue();
+
+    expect(socket.retryCalls, 1, reason: 'sessiz soket tazelenmeli');
+  });
+
+  test('a wake keeps a socket that answers', () async {
+    // Soket gercekten calisiyorsa teklif saniyenin altinda geliyor; o zaman
+    // baglantiyi yikmak, sunucunun ONA bosalttigi cerceveleri atmak olurdu.
+    final socket = _RecordingSignaling();
+    final harness = await _Harness.start(signaling: socket);
+    addTearDown(harness.close);
+    await socket.connect(userId: 'me', url: 'ws://x', accessToken: 'access');
+    socket.setConnected(true);
+    socket.retryCalls = 0;
+    await harness.coordinator.initialize();
+
+    harness.transport.emitWake(
+      const VoipCallWake(callId: 'call-1', hint: 'sealed'),
+    );
+    await pumpEventQueue();
+    socket.addIncoming(
+      PresenceUpdateSignal(
+        senderId: 'peer',
+        recipientId: 'me',
+        timestamp: DateTime.fromMillisecondsSinceEpoch(1),
+        isOnline: true,
+        lastSeen: null,
+      ),
+    );
+    await Future<void>.delayed(
+      VoipPushCoordinator.inboundProbeTimeout + const Duration(milliseconds: 300),
+    );
+    await pumpEventQueue();
+
+    expect(socket.retryCalls, 0, reason: 'calisan soket yikilmamali');
   });
 
   test('a logged out session never registers a device token', () async {

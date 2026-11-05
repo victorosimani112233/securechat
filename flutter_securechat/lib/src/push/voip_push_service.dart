@@ -304,7 +304,23 @@ class VoipPushCoordinator {
         );
       }
     } else {
-      _trace('wake already connected');
+      // Soket "bagli" gorunuyor, ama uyandirma push'u geldigine gore sunucu
+      // bu kullaniciyi CEVRIMDISI saymis ve teklifi kuyruga yazmis. Ikisi
+      // ayni anda dogru olamaz: iOS arka plandaki uygulamayi donduruyor,
+      // TCP acik kaliyor ve yerel durum hala "bagli" diyor.
+      //
+      // Kuyruk YALNIZ yeni baglanti kabul edilirken bosaltiliyor
+      // (`ConnectionManager.addConnection`), yani bu soketle oturmak
+      // teklifin hic gelmemesi demek. Once kisa bir sure cerceve beklenir --
+      // soket gercekten calisiyorsa teklif saniyenin altinda gelir ve
+      // baglantiyi yikmaya gerek kalmaz. Gelmezse soket tazelenir ve kuyruk
+      // o yeni baglantida bosaltilir (2026-11-05 cihaz olcumu: uyandirmadan
+      // 80 saniye sonra uc teklif birden geldi).
+      _trace('wake already connected; probing');
+      if (!await _awaitInboundFrame()) {
+        _trace('wake refreshing a silent socket');
+        await _signaling.retryConnection();
+      }
     }
     final connected = await _signaling.ensureConnected(
       timeout: const Duration(seconds: 10),
@@ -350,6 +366,22 @@ class VoipPushCoordinator {
   /// oluyor. Calan arama penceresi degil, `callActivity` tarafindan ayakta
   /// tutulur.
   static const wakeWindow = Duration(seconds: 10);
+
+  /// "Bagli" gorunen soketin gercekten cerceve tasidigini sinar.
+  ///
+  /// Saglikli bir soketten teklif, uyandirmadan sonra saniyenin altinda
+  /// geliyor; bu yuzden pencere kisa. Donmus soket hicbir sey tasimaz ve
+  /// cagiran onu tazeler.
+  static const inboundProbeTimeout = Duration(milliseconds: 1500);
+
+  Future<bool> _awaitInboundFrame() async {
+    try {
+      await _signaling.incoming.first.timeout(inboundProbeTimeout);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
 
   // ignore: use_setters_to_change_properties
