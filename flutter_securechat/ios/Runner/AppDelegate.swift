@@ -1090,8 +1090,20 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   /// Push aramasi, Dart raporu gelmeden kullanici tarafindan kapatildiysa
   /// kapanma ani. Gercek rapor bu pencere icinde gelirse telefon yeniden
   /// caldirilmaz; karsi tarafa reddetme gitsin diye Dart'a `end` verilir.
+  /// Yalniz O ANKI push calmasi icin gecerli. Yeni bir push calmasi
+  /// bildirildiginde SIFIRLANIR: yeni push yeni bir arama demek ve onceki
+  /// aramanin reddi onu baglamaz.
+  ///
+  /// Eskiden global bir damgaydi ve penceresi 60 saniyeydi: ust uste yapilan
+  /// aramalarda onceki aramanin bitisi, SONRAKI aramanin Dart raporunu
+  /// yutuyordu. Sonuc iki katli oluyordu -- gercek arayan adini tasiyan
+  /// devralma hic olmuyor (ekranda jenerik ad kaliyor) ve Dart'a `end`
+  /// verildigi icin arama oluyordu (2026-11-05 cihaz olcumu:
+  /// "report skipped: push ring already declined" ardindan "end action").
   private var pendingPushEndedAt: Date?
-  private static let pushDeclineWindow: TimeInterval = 60
+  /// Dart raporu, reddedilen calmadan hemen sonra gelir. Onceki 60 saniye
+  /// bir aramanin suresinden uzundu ve sonraki aramayi kapsiyordu.
+  private static let pushDeclineWindow: TimeInterval = 10
   private let proximity = SecureChatProximityController()
   private var audioRouteObserver: NSObjectProtocol?
 
@@ -1192,6 +1204,8 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
           self?.reportedUuids.insert(uuid)
           if fromPush {
             self?.pendingPushUuid = uuid
+            // Yeni arama, onceki aramanin reddini gecersiz kilar.
+            self?.pendingPushEndedAt = nil
             self?.expirePendingPushRing(uuid)
           }
         } else {
