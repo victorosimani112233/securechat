@@ -68,7 +68,38 @@ Duzeltme (Signal'in uyguladigi ayrim):
   durum — oturum onarilamiyor — kayitta hic gorunmuyordu; teshisin
   saatlerce arama yolunda aranmasinin nedeni budur.
 
-## Kalan tek engel — her 30 saniyede `code=1002` (2026-11-05)
+## `code=1002` COZULDU: protokol hatasi degil, tasima kopmasi (2026-11-05)
+
+`dart:io` soket akisindan gelen her hatayi -- TCP sifirlamasi, TLS hatasi,
+okuma hatasi -- `FormatException` degilse 1002'ye ceviriyor
+(`websocket_impl.dart`, `onError` dali: `_close(WebSocketStatus.protocolError)`).
+Yani 1002 burada "karsi taraf protokolu ihlal etti" DEMIYOR; baglanti
+tasima seviyesinde koptu demek.
+
+Uc gozlem bunu dogruluyor:
+
+- nginx ile Ktor arasindaki tam trafik yakalamasinda **tek bir 1002
+  cercevesi yok**. Yakalanan butun kapanislar: `1008 Gecersiz token`,
+  `1013 Call-capable session active`, `1000 Yeni baglanti`,
+  `1000 Client disconnect`.
+- Sebep alani her zaman BOS; gerceklten gonderilen bir close cercevesi
+  olsa sebep tasirdi.
+- Zamanlama: baglandiktan 17-32 saniye sonra. iOS'un VoIP uyandirmasindan
+  sonra verdigi arka plan calisma butcesiyle ayni mertebe.
+
+Yani soketi olduren sey iOS'un uygulamayi askiya alip baglantisini
+kapatmasi. Duzeltilecek bir kusur degil.
+
+Kusur SONUCUNDA: sunucu askiya alinmis bir uygulamanin soketini canli
+sayiyor, teklifi ona yaziyor, yazma BASARILI donuyor ve teklif yok oluyor.
+Soket zaten olmusse teklif kuyruga girip uyandirma push'u ile geliyor.
+Cihazdaki "bazen caliyor, bazen ancak arayan kapatinca caliyor" davranisi
+bu ikiliğin sonucu.
+
+Ayrica elenen hipotezler: istemci sikistirmasi (yakalamada butun
+cerceveler `rsv=0`), ve `permessage-deflate` uyusmazligi.
+
+## Eski bolum — `code=1002` ilk gozlem (2026-11-05)
 
 Istemci ve sunucu tarafindaki butun kayip yollari kapatildiktan sonra kalan
 belirti su: arka arkaya yapilan aramalarin ikincisinde iOS hic calmiyor,
