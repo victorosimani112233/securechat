@@ -1,0 +1,28 @@
+# ios_call_log.sh 10m
+# 2026-11-05 10:41:25 +0300, 26.6
+# commit 66c633f
+
+## Dart izleri
+2026-11-05 10:32:44.436 Df Runner[3349:14926c] (Flutter) flutter: [ws] network changed: available=false
+2026-11-05 10:32:44.440 Df Runner[3349:14926c] (Flutter) flutter: [ws] open dialing
+2026-11-05 10:32:44.672 Df Runner[3349:14926c] (Flutter) flutter: [ws] open connected
+2026-11-05 10:32:44.740 Df Runner[3349:14926c] (Flutter) flutter: [ws] frame PresenceUpdateSignal
+2026-11-05 10:40:04.482 Df Runner[3389:14b3cc] (Flutter) flutter: [voip] initialize; drained=0
+2026-11-05 10:40:04.498 Df Runner[3389:14b3cc] (Flutter) flutter: [ws] network changed: available=true
+2026-11-05 10:40:04.499 Df Runner[3389:14b3cc] (Flutter) flutter: [ws] open dialing
+2026-11-05 10:40:04.752 Df Runner[3389:14b3cc] (Flutter) flutter: [ws] open connected
+2026-11-05 10:40:09.510 Df Runner[3389:14b3cc] (Flutter) flutter: PUSH-FAIL [push.token-unavailable]: StateError
+2026-11-05 10:40:09.531 Df Runner[3389:14b3cc] (Flutter) flutter: PUSH-FAIL [push.token-unavailable]: StateError
+2026-11-05 10:40:09.792 Df Runner[3389:14b3cc] (Flutter) flutter: PUSH-FAIL [push.token-unavailable]: StateError
+2026-11-05 10:40:24.575 Df Runner[3389:14b3cc] (Flutter) flutter: [ws] network changed: available=false
+2026-11-05 10:40:24.580 Df Runner[3389:14b3cc] (Flutter) flutter: [ws] open dialing
+2026-11-05 10:40:24.782 Df Runner[3389:14b3cc] (Flutter) flutter: [ws] open connected
+2026-11-05 10:40:29.822 Df Runner[3389:14b3cc] (Flutter) flutter: PUSH-FAIL [push.token-unavailable]: StateError
+2026-11-05 10:40:29.833 Df Runner[3389:14b3cc] (Flutter) flutter: [ws] network changed: available=true
+2026-11-05 10:40:29.833 Df Runner[3389:14b3cc] (Flutter) flutter: [ws] network change ignored: already connected
+
+## Native izler (com.elcim.app)
+Timestamp               Ty Process[PID:TID]
+==========
+/private/var/folders/_f/8_zl4wh918d9rqv2b665_pcr0000gn/T/securechat-arama.logarchive
+==========
