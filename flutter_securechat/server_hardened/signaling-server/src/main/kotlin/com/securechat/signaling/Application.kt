@@ -218,8 +218,25 @@ fun Application.signalingModule(
         })
     }
     install(WebSockets) {
-        pingPeriod = Duration.ofSeconds(60)  // Server her 60sn ping atar
-        timeout = Duration.ofSeconds(90)     // 90sn pong gelmezse drop
+        // Donmus bir iOS uygulamasini YALNIZ bu yakalar.
+        //
+        // iOS arka plandaki uygulamayi donduruyor; TCP baglantisi acik
+        // kaliyor, sunucunun yazmasi BASARILI donuyor ve veri cekirdek
+        // tamponunda bekliyor. Pong'u uygulama katmani uretir, cekirdek
+        // uretmez; donmus uygulama pong gondermez. Yani pong'un gelmemesi
+        // "uygulama donmus" demenin tek guvenilir yolu.
+        //
+        // 60/90 saniyeyken sunucu olu soketi en kotu 90 saniye canli
+        // sayiyordu ve o pencerede gelen her arama teklifi okunmayan bir
+        // sokete yazilip kayboluyordu: telefon hic calmiyor, Dart teklifi
+        // hic gormedigi icin kabul/reddet de karsi tarafa gidemiyordu
+        // (2026-11-05 cihaz olcumu: uyandirmadan 80 saniye sonra uc teklif
+        // birden geldi). Pencere 20 saniyeye iniyor.
+        //
+        // Istemcinin kendi ping araligi 20 saniye, yani saglikli bir
+        // istemci bu sure icinde zaten trafik uretiyor.
+        pingPeriod = Duration.ofSeconds(15)
+        timeout = Duration.ofSeconds(20)
         // GUVENLIK (M14 fix): 256 KB frame limit — saldirgan tek frame ile RAM tuketmesin.
         // Tek otoritatif limit; WebSocketRoutes.kt'de MAX_MESSAGE_BYTES ayni deger.
         // SDP Offer ~10 KB, encrypted envelope ~64 KB, file_transfer chunk 128 KB — limit yeterli.
