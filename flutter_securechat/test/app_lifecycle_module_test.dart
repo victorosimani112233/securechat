@@ -36,6 +36,32 @@ void main() {
       expect(h.signaling.currentUserId, isNotNull);
     });
 
+    test('arama bitince soket arka planda beklemeden kapanir', () async {
+      // Pencere bir arama bittikten sonra da soketi ayakta tutarsa, iOS
+      // uygulamayi askiya alana kadar soket SUNUCUDA KAYITLI kaliyor ve
+      // sunucu sonraki teklifi o olu sokete yaziyor. Teklif kuyruga da
+      // girmedigi icin telefon hic calmiyor; kullanicinin gordugu "ilk
+      // arama caliyor, sonrakiler calmiyor" davranisi bu (2026-11-05).
+      final h = _LifecycleHarness();
+      await h.lifecycle.enterForeground();
+      h.wakePending = true;
+      h.calls.add(true);
+      h.transfers.add(false);
+      await _eventLoop();
+      await h.lifecycle.enterBackground();
+      expect(h.signaling.currentStatus.isConnected, isTrue);
+
+      // Arama bitti; uyandirma penceresi HALA acik.
+      h.calls.add(false);
+      await _eventLoop();
+
+      expect(
+        h.signaling.currentStatus.isConnected,
+        isFalse,
+        reason: 'sunucu telefonu cevrimici sanmaya devam etmemeli',
+      );
+    });
+
     test('cozulmeyen uyandirma soketi sonsuza kadar acik tutmaz', () async {
       final h = _LifecycleHarness();
       await h.lifecycle.enterForeground();

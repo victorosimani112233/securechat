@@ -342,7 +342,14 @@ class VoipPushCoordinator {
     return true;
   }
 
-  static const wakeWindow = Duration(seconds: 30);
+  /// Pencerenin tek isi "uyandirma geldi" ile "arama oturumu kuruldu"
+  /// arasini koprulemek; olcumde teklif, baglantidan ~0,3 saniye sonra
+  /// geliyor. Once 30 saniyeydi ve asil zarari o veriyordu: iOS uygulamayi
+  /// askiya alana kadar soket SUNUCUDA KAYITLI kaliyor, sunucu telefonu
+  /// cevrimici sayip sonraki teklifi o olu sokete yaziyor ve teklif yok
+  /// oluyor. Calan arama penceresi degil, `callActivity` tarafindan ayakta
+  /// tutulur.
+  static const wakeWindow = Duration(seconds: 10);
 
 
   // ignore: use_setters_to_change_properties

@@ -248,6 +248,14 @@ class AppLifecycleCoordinator {
           _transferActive = active;
         }
         if (_foreground) return;
+        // Arama bitti: uyandirmanin cevabi artik kesin, pencereyi beklemenin
+        // anlami yok. Beklemek soketi iOS askiya alana kadar sunucuda
+        // KAYITLI tutuyor ve sunucu bir sonraki teklifi o olu sokete
+        // yaziyor; teklif kuyruga da girmedigi icin telefon hic calmiyor.
+        if (isCall && !active) {
+          await _releaseBackgroundConnection(ignorePendingWake: true);
+          return;
+        }
         if (_hasBackgroundActivity) {
           await _startNetworkMonitor();
         } else {
@@ -267,9 +275,17 @@ class AppLifecycleCoordinator {
     }
   }
 
-  Future<void> _releaseBackgroundConnection() async {
-    if (!_disposed && (_foreground || _hasBackgroundActivity)) {
-      if (!_disposed && !_foreground && (_callWakePending?.call() ?? false)) {
+  Future<void> _releaseBackgroundConnection({
+    bool ignorePendingWake = false,
+  }) async {
+    final busy = ignorePendingWake
+        ? _session.isLoggedIn && (_callActive || _transferActive)
+        : _hasBackgroundActivity;
+    if (!_disposed && (_foreground || busy)) {
+      if (!_disposed &&
+          !_foreground &&
+          !ignorePendingWake &&
+          (_callWakePending?.call() ?? false)) {
         _scheduleWakeRecheck();
       }
       return;
