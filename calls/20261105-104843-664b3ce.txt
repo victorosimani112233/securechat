@@ -1,0 +1,18 @@
+# ios_call_log.sh 5m
+# 2026-11-05 10:48:43 +0300, 26.6
+# commit 664b3ce
+
+## Dart izleri
+2026-11-05 10:47:53.430 Df Runner[3412:14c51f] (Flutter) flutter: [voip] initialize; drained=0
+2026-11-05 10:47:53.456 Df Runner[3412:14c51f] (Flutter) flutter: [ws] network changed: available=true
+2026-11-05 10:47:53.460 Df Runner[3412:14c51f] (Flutter) flutter: [ws] open dialing
+2026-11-05 10:47:53.650 Df Runner[3412:14c51f] (Flutter) flutter: [ws] open connected
+2026-11-05 10:47:57.845 Df Runner[3412:14c51f] (Flutter) flutter: PUSH-REGISTRATION hint_submitted
+2026-11-05 10:47:57.894 Df Runner[3412:14c51f] (Flutter) flutter: PUSH-REGISTRATION hint_submitted
+
+## Native izler (com.elcim.app)
+Timestamp               Ty Process[PID:TID]
+2026-11-05 10:47:53.386 Df Runner[3412:14c51f] [com.elcim.app:callkit] [callkit] remote notification registration requested
+==========
+/private/var/folders/_f/8_zl4wh918d9rqv2b665_pcr0000gn/T/securechat-arama.logarchive
+==========
