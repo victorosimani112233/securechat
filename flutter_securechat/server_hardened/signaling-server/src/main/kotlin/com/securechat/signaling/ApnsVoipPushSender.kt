@@ -94,6 +94,20 @@ internal class ApnsVoipPushSender internal constructor(
     fun send(deviceToken: String, hint: String?, ttlSeconds: Long): Outcome {
         require(ttlSeconds in 1..3600) { "VoIP push TTL out of range" }
         val first = attempt(deviceToken, hint, ttlSeconds, renewToken = false)
+        // Tasima hatasinda BIR kez yeniden denenir.
+        //
+        // Apple bosta kalan HTTP/2 baglantisini kapatiyor ve JDK istemcisi
+        // bunu ancak SONRAKI istekte istisna olarak bildiriyor. Tek deneme
+        // oldugu surece bu, kaybedilen bir arama uyandirmasi demek:
+        // uygulama kapatilmisken calmanin tek yolu VoIP push'u ve o
+        // gidemeyince telefon hic calmiyor. Olcum, canli sunucuda 22
+        // push'un 7'sinin boyle dustugunu gosterdi (2026-11-05).
+        //
+        // Istek idempotent: ayni cagri icin ikinci bir push, istemcinin
+        // zaten devraldigi ayni calmayi bildirir.
+        if (first == Outcome.FAILED && lastAttemptWasTransportError) {
+            return attempt(deviceToken, hint, ttlSeconds, renewToken = false)
+        }
         // `ExpiredProviderToken` yalniz saat kaymasi ya da 1 saatlik pencerenin
         // sinirinda olusur. Tek bir yenileme ile tekrar denemek, aksi halde
         // kaybedilecek bir cagri uyandirmasini kurtarir.
@@ -106,6 +120,10 @@ internal class ApnsVoipPushSender internal constructor(
     @Volatile
     private var lastReasonWasExpiredToken = false
 
+    /** Son denemede istek hic gonderilemedi (bkz. [send] yeniden deneme). */
+    @Volatile
+    private var lastAttemptWasTransportError = false
+
     private fun attempt(
         deviceToken: String,
         hint: String?,
@@ -113,6 +131,7 @@ internal class ApnsVoipPushSender internal constructor(
         renewToken: Boolean,
     ): Outcome {
         lastReasonWasExpiredToken = false
+        lastAttemptWasTransportError = false
         val expiration = (nowMillis() / 1000) + ttlSeconds
         val request = Request(
             url = "https://${config.host}/3/device/$deviceToken",
@@ -136,6 +155,7 @@ internal class ApnsVoipPushSender internal constructor(
             transport.send(request)
         } catch (error: Exception) {
             Metrics.apnsVoipPushes("transport_error").increment()
+            lastAttemptWasTransportError = true
             log.warn("[APNs] VoIP push basarisiz; error={}", error.javaClass.simpleName)
             return Outcome.FAILED
         }

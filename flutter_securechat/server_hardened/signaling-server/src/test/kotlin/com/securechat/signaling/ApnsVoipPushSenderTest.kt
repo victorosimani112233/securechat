@@ -148,6 +148,45 @@ class ApnsVoipPushSenderTest {
     }
 
     @Test
+    fun `a transport failure is retried once and the wake is delivered`() {
+        // Apple bosta kalan HTTP/2 baglantisini kapatiyor ve JDK istemcisi
+        // bunu ancak SONRAKI istekte istisna olarak bildiriyor. Tek deneme
+        // oldugu surece bu, kaybedilen bir arama uyandirmasi demek:
+        // uygulama kapatilmisken calmanin tek yolu VoIP push'u. Canli
+        // sunucuda 22 push'un 7'si boyle dustu (2026-11-05).
+        var attempts = 0
+        val transport = ApnsVoipPushSender.Transport { _ ->
+            attempts++
+            if (attempts == 1) throw java.io.IOException("GOAWAY received")
+            ApnsVoipPushSender.Response(200, "")
+        }
+        val sender = ApnsVoipPushSender(config(), transport)
+
+        assertEquals(
+            ApnsVoipPushSender.Outcome.DELIVERED,
+            sender.send("device-token-abc", null, ttlSeconds = 30),
+        )
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun `a transport failure is retried only once`() {
+        // Sonsuz yeniden deneme APNs'i kisitlatir.
+        var attempts = 0
+        val transport = ApnsVoipPushSender.Transport { _ ->
+            attempts++
+            throw java.io.IOException("GOAWAY received")
+        }
+        val sender = ApnsVoipPushSender(config(), transport)
+
+        assertEquals(
+            ApnsVoipPushSender.Outcome.FAILED,
+            sender.send("device-token-abc", null, ttlSeconds = 30),
+        )
+        assertEquals(2, attempts)
+    }
+
+    @Test
     fun `an expired provider token is renewed and the wake is retried once`() {
         val recorder = Recorder(
             mutableListOf(
