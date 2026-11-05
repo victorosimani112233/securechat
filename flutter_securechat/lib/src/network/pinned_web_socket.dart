@@ -96,6 +96,14 @@ class PinnedWebSocketConnector {
       return WebSocket.fromUpgradedSocket(
         _UpgradedSocket(socket, subscription, leftover),
         serverSide: false,
+        // El sikisma `permessage-deflate` TEKLIF ETMIYOR (bkz. `_request`),
+        // bu yuzden soket de sikistirmasiz kurulur. Niyetin acik yazilmasi:
+        // anlasilmamis bir eklentinin RSV1 biti protokol ihlalidir ve karsi
+        // taraf baglantiyi kapatir. Olcum, bu yolda sikistirmanin zaten
+        // etkin OLMADIGINI gosterdi (bkz. pinned_web_socket_test.dart), yani
+        // bu satir bilinen bir hatanin duzeltmesi degil; varsayilan degisirse
+        // sessizce bozulmayi onleyen bir kilit.
+        compression: CompressionOptions.compressionOff,
       );
     } catch (_) {
       socket.destroy();

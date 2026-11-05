@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -29,6 +30,10 @@ void main() {
   late Uri wsUri;
   late String correctPin;
 
+  /// Sunucunun istemciden ALDIGI cerceveler ve kapanis kodlari.
+  late StreamController<String> received;
+  late List<int?> serverCloseCodes;
+
   // Sunucunun 101'den HEMEN sonra gonderecegi cerceve; bos birakilirsa
   // gondermez.
   late String immediateFrame;
@@ -53,6 +58,12 @@ void main() {
           )
           .bytes,
     );
+    // Yayin tipi: cogu test bu akisi dinlemiyor ve tek abonelikli bir
+    // denetleyicinin `close()`'u dinleyici olmadan tamamlanmadigi icin
+    // tearDown butun suite'i askiya aliyordu.
+    received = StreamController<String>.broadcast();
+    addTearDown(received.close);
+    serverCloseCodes = [];
     server.listen((request) async {
       if (statusFor() != 101) {
         request.response.statusCode = statusFor();
@@ -61,6 +72,11 @@ void main() {
       }
       final socket = await WebSocketTransformer.upgrade(request);
       if (immediateFrame.isNotEmpty) socket.add(immediateFrame);
+      socket.listen(
+        (Object? frame) => received.add('$frame'),
+        onError: (Object error) => received.addError(error),
+        onDone: () => serverCloseCodes.add(socket.closeCode),
+      );
     });
     addTearDown(() => server.close(force: true));
   });
@@ -76,6 +92,31 @@ void main() {
 
     expect(socket.readyState, WebSocket.open);
     await socket.close();
+  });
+
+  test('gonderilen cerceve sunucuda protokol hatasi uretmez', () async {
+    // El sikisma `permessage-deflate` TEKLIF ETMIYOR. Soket yine de
+    // sikistirmali kurulsaydi giden cerceve deflate edilip RSV1 biti
+    // isaretlenirdi; anlasilmamis bir eklentinin rezerve biti protokol
+    // ihlalidir ve karsi taraf baglantiyi kapatir.
+    //
+    // Bu test 2026-11-05'te `code=1002` kapanmalarinin sikistirmadan
+    // gelebilecegi supheyle yazildi. SUPHE DOGRULANMADI: cerceve
+    // `compression` ayari verilmeden de sorunsuz gidiyor, yani bu yolda
+    // deflate zaten etkin degil. Test yine duruyor: niyetin kilidi.
+    final socket = await connectorWith([
+      correctPin,
+      _otherPin,
+    ]).connect(wsUri, headers: {'Authorization': 'Bearer t'});
+    addTearDown(() async => socket.close());
+
+    socket.add('merhaba');
+
+    expect(
+      await received.stream.first.timeout(const Duration(seconds: 5)),
+      'merhaba',
+    );
+    expect(socket.closeCode, isNull, reason: 'soket ayakta kalmali');
   });
 
   test('yanlis pin REDDEDILIR', () async {
