@@ -297,6 +297,22 @@ class ConnectionManager(
                 recipientSession.send(Frame.Text(messageJson))
                 Metrics.messagesRouted.increment()
                 log.info("[>] Mesaj iletildi")
+                // Sokete YAZMAK teslim KANITI degil: iOS arka plandaki
+                // uygulamayi donduruyor, TCP acik kaliyor, yazma basarili
+                // donuyor ve veri okunmayan bir tamponda kaliyor. Arama acan
+                // sinyal boyle kaybolunca telefon hic calmiyor ve kuyrukta
+                // kopya olmadigi icin bir daha hic gelmiyor (2026-11-05:
+                // uyandirmadan 80 saniye sonra uc teklif birden geldi).
+                //
+                // Bu yuzden arama acan sinyal AYRICA kuyruga yazilir ve
+                // uyandirma push'u gonderilir. Saglikli alici teklifi iki kez
+                // gorur; istemci ayni arayandan gelen tekrari zaten yok
+                // sayiyor (`CallManager._handleOffer`) ve 30 saniyeden eski
+                // `sdp_offer` kuyruktan dusuruluyor, yani gec bir kopya
+                // telefonu caldirmiyor.
+                if (messageType == CALL_OPENING_TYPE) {
+                    queueAndNotify(recipientId, messageJson)
+                }
             } catch (e: Exception) {
                 log.warn("[!] Mesaj gonderilemedi: ${e.javaClass.simpleName}")
                 queueAndNotify(recipientId, messageJson)
@@ -757,6 +773,12 @@ class ConnectionManager(
     companion object {
         private const val ACTIVE_CALL_TTL_SECONDS = 300L
         private const val RELIABLE_MESSAGE_TYPE = "encrypted_message"
+
+        /**
+         * Aramayi acan sinyal. Kaybi en pahali olan tek cerceve: o gelmezse
+         * telefon hic calmaz, kullanici aramanin varligini hic ogrenmez.
+         */
+        private const val CALL_OPENING_TYPE = "sdp_offer"
         private const val LEGACY_SENDER_ID = "legacy"
         private val DELIVERY_ID_REGEX = Regex("^[A-Za-z0-9_-]{43}$")
         /**
