@@ -1,0 +1,144 @@
+# ios_call_log.sh 10m
+# 2026-11-05 15:02:46 +0300, 26.6
+# commit 4208924
+
+## Dart izleri
+2026-11-05 15:00:05.075 Df Runner[3785:16965a] (Flutter) flutter: [voip] initialize; drained=0
+2026-11-05 15:00:05.085 Df Runner[3785:16965a] (Flutter) flutter: [ws] network changed: available=true
+2026-11-05 15:00:05.087 Df Runner[3785:16965a] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:00:05.328 Df Runner[3785:16965a] (Flutter) flutter: [ws] open connected
+2026-11-05 15:00:08.282 Df Runner[3787:1696a6] (Flutter) flutter: [voip] initialize; drained=0
+2026-11-05 15:00:08.291 Df Runner[3787:1696a6] (Flutter) flutter: [ws] network changed: available=true
+2026-11-05 15:00:08.292 Df Runner[3787:1696a6] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:00:08.584 Df Runner[3787:1696a6] (Flutter) flutter: [ws] open connected
+2026-11-05 15:00:09.934 Df Runner[3787:1696a6] (Flutter) flutter: [ws] frame PresenceUpdateSignal
+2026-11-05 15:00:17.382 Df Runner[3789:1697ae] (Flutter) flutter: [voip] initialize; drained=0
+2026-11-05 15:00:17.385 Df Runner[3789:1697ae] (Flutter) flutter: [voip] channel onVoipPush; hasCallId=true
+2026-11-05 15:00:17.385 Df Runner[3789:1697ae] (Flutter) flutter: [voip] wake received; hint=false
+2026-11-05 15:00:17.385 Df Runner[3789:1697ae] (Flutter) flutter: [voip] wake connecting
+2026-11-05 15:00:17.386 Df Runner[3789:1697ae] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:00:17.395 Df Runner[3789:1697ae] (Flutter) flutter: [ws] network changed: available=true
+2026-11-05 15:00:17.826 Df Runner[3789:1697ae] (Flutter) flutter: [ws] open superseded
+2026-11-05 15:00:17.827 Df Runner[3789:1697ae] (Flutter) flutter: [ws] open skipped: disposed=false manual=true network=true hasUser=false hasUrl=true
+2026-11-05 15:00:17.833 Df Runner[3789:1697ae] (Flutter) flutter: [ws] open joined in-flight
+2026-11-05 15:00:17.860 Df Runner[3789:1697ae] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:00:18.069 Df Runner[3789:1697ae] (Flutter) flutter: [ws] open connected
+2026-11-05 15:00:18.070 Df Runner[3789:1697ae] (Flutter) flutter: [voip] wake finished; connected=true
+2026-11-05 15:00:42.152 Df Runner[3789:1697ae] (Flutter) flutter: [ws] closed by peer; code=1002 reason= manual=false
+2026-11-05 15:00:44.423 Df Runner[3789:1697ae] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:00:44.640 Df Runner[3789:1697ae] (Flutter) flutter: [ws] open connected
+2026-11-05 15:00:44.683 Df Runner[3789:1697ae] (Flutter) flutter: [ws] frame PresenceUpdateSignal
+2026-11-05 15:00:46.144 Df Runner[3789:1697ae] (Flutter) flutter: [ws] frame PresenceUpdateSignal
+2026-11-05 15:00:52.014 Df Runner[3801:169ddd] (Flutter) flutter: [voip] initialize; drained=0
+2026-11-05 15:00:52.021 Df Runner[3801:169ddd] (Flutter) flutter: [voip] channel onVoipPush; hasCallId=true
+2026-11-05 15:00:52.021 Df Runner[3801:169ddd] (Flutter) flutter: [voip] wake received; hint=false
+2026-11-05 15:00:52.021 Df Runner[3801:169ddd] (Flutter) flutter: [voip] wake connecting
+2026-11-05 15:00:52.021 Df Runner[3801:169ddd] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:00:52.030 Df Runner[3801:169ddd] (Flutter) flutter: [ws] network changed: available=true
+2026-11-05 15:00:52.490 Df Runner[3801:169ddd] (Flutter) flutter: [ws] open superseded
+2026-11-05 15:00:52.490 Df Runner[3801:169ddd] (Flutter) flutter: [ws] open skipped: disposed=false manual=true network=true hasUser=false hasUrl=true
+2026-11-05 15:00:52.490 Df Runner[3801:169ddd] (Flutter) flutter: [ws] open joined in-flight
+2026-11-05 15:00:52.492 Df Runner[3801:169ddd] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:00:52.670 Df Runner[3801:169ddd] (Flutter) flutter: [ws] open connected
+2026-11-05 15:00:52.671 Df Runner[3801:169ddd] (Flutter) flutter: [voip] wake finished; connected=true
+2026-11-05 15:01:10.387 Df Runner[3801:169ddd] (Flutter) flutter: [ws] closed by peer; code=1002 reason= manual=false
+2026-11-05 15:01:12.694 Df Runner[3801:169ddd] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:01:12.950 Df Runner[3801:169ddd] (Flutter) flutter: [ws] open connected
+2026-11-05 15:01:13.011 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame PresenceUpdateSignal
+2026-11-05 15:01:38.240 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame SdpOfferSignal
+2026-11-05 15:01:38.246 Df Runner[3801:169ddd] (Flutter) flutter: [call] offer received
+2026-11-05 15:01:38.247 Df Runner[3801:169ddd] (Flutter) flutter: [call] reporting ring to the system
+2026-11-05 15:01:38.247 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:38.251 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:38.275 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:38.287 Df Runner[3801:169ddd] (Flutter) flutter: [call] ring reported; RINGING sent
+2026-11-05 15:01:38.307 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:38.309 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:38.310 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:38.313 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:38.366 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:01:39.091 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:01:39.764 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:01:42.803 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame SdpOfferSignal
+2026-11-05 15:01:42.807 Df Runner[3801:169ddd] (Flutter) flutter: [call] offer received
+2026-11-05 15:01:42.808 Df Runner[3801:169ddd] (Flutter) flutter: [call] reporting ring to the system
+2026-11-05 15:01:42.808 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:42.808 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:42.816 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:42.837 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:42.840 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:42.842 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:42.844 Df Runner[3801:169ddd] (Flutter) flutter: [call] ring reported; RINGING sent
+2026-11-05 15:01:42.885 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:46.983 Df Runner[3801:169ddd] (Flutter) flutter: [call] system answer action
+2026-11-05 15:01:48.070 Df Runner[3801:169ddd] (Flutter) flutter: [call] accept finished; accepted=true
+2026-11-05 15:01:50.064 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:01:50.743 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:01:51.503 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:01:55.749 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame SdpOfferSignal
+2026-11-05 15:01:55.749 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:55.755 Df Runner[3801:169ddd] (Flutter) flutter: [call] offer received
+2026-11-05 15:01:55.756 Df Runner[3801:169ddd] (Flutter) flutter: [call] reporting ring to the system
+2026-11-05 15:01:55.759 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:55.762 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:55.784 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:55.788 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:55.790 Df Runner[3801:169ddd] (Flutter) flutter: [call] ring reported; RINGING sent
+2026-11-05 15:01:55.791 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:55.808 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:55.810 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:55.834 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame IceCandidateSignal
+2026-11-05 15:01:58.374 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:01:58.942 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:01:59.597 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:02:03.052 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlSignal
+2026-11-05 15:02:07.352 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:02:08.079 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:02:08.802 Df Runner[3801:169ddd] (Flutter) flutter: [ws] frame CallControlAckSignal
+2026-11-05 15:02:17.714 Df Runner[3818:16a8ec] (Flutter) flutter: [voip] initialize; drained=0
+2026-11-05 15:02:17.715 Df Runner[3818:16a8ec] (Flutter) flutter: [voip] channel onVoipPush; hasCallId=true
+2026-11-05 15:02:17.715 Df Runner[3818:16a8ec] (Flutter) flutter: [voip] wake received; hint=false
+2026-11-05 15:02:17.715 Df Runner[3818:16a8ec] (Flutter) flutter: [voip] wake connecting
+2026-11-05 15:02:17.715 Df Runner[3818:16a8ec] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:02:17.722 Df Runner[3818:16a8ec] (Flutter) flutter: [ws] network changed: available=true
+2026-11-05 15:02:18.018 Df Runner[3818:16a8ec] (Flutter) flutter: [ws] open superseded
+2026-11-05 15:02:18.024 Df Runner[3818:16a8ec] (Flutter) flutter: [ws] open skipped: disposed=false manual=true network=true hasUser=false hasUrl=true
+2026-11-05 15:02:18.037 Df Runner[3818:16a8ec] (Flutter) flutter: [ws] open joined in-flight
+2026-11-05 15:02:18.098 Df Runner[3818:16a8ec] (Flutter) flutter: [ws] open dialing
+2026-11-05 15:02:18.318 Df Runner[3818:16a8ec] (Flutter) flutter: [ws] open connected
+2026-11-05 15:02:18.319 Df Runner[3818:16a8ec] (Flutter) flutter: [voip] wake finished; connected=true
+
+## Native izler (com.elcim.app)
+Timestamp               Ty Process[PID:TID]
+2026-11-05 15:00:05.048 Df Runner[3785:16965a] [com.elcim.app:callkit] [callkit] remote notification registration requested
+2026-11-05 15:00:08.258 Df Runner[3787:1696a6] [com.elcim.app:callkit] [callkit] remote notification registration requested
+2026-11-05 15:00:17.356 Df Runner[3789:1697ae] [com.elcim.app:callkit] [callkit] push received; hasCallId=false hasHint=false
+2026-11-05 15:00:17.357 Df Runner[3789:1697ae] [com.elcim.app:callkit] [callkit] remote notification registration requested
+2026-11-05 15:00:17.383 Df Runner[3789:1697ae] [com.elcim.app:callkit] [callkit] new incoming reported; fromPush=true error=none
+2026-11-05 15:00:17.385 Df Runner[3789:1697ae] [com.elcim.app:callkit] [callkit] push ring reported; error=none
+2026-11-05 15:00:26.136 Df Runner[3789:1697ae] [com.elcim.app:callkit] [callkit] answer parked until the call connects
+2026-11-05 15:00:30.297 Df Runner[3789:1697ae] [com.elcim.app:callkit] [callkit] end action; knownToDart=true
+2026-11-05 15:00:30.321 Df Runner[3789:1697ae] [com.elcim.app:callkit] [callkit] end action; knownToDart=false
+2026-11-05 15:00:51.990 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] push received; hasCallId=false hasHint=false
+2026-11-05 15:00:51.990 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] remote notification registration requested
+2026-11-05 15:00:52.018 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] new incoming reported; fromPush=true error=none
+2026-11-05 15:00:52.020 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] push ring reported; error=none
+2026-11-05 15:00:56.909 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] end action; knownToDart=true
+2026-11-05 15:01:38.286 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] new incoming reported; fromPush=false error=none
+2026-11-05 15:01:40.246 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] end action; knownToDart=false
+2026-11-05 15:01:42.842 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] new incoming reported; fromPush=false error=none
+2026-11-05 15:01:48.070 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] answer settled; connected=true
+2026-11-05 15:01:52.278 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] end action; knownToDart=false
+2026-11-05 15:01:55.788 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] new incoming reported; fromPush=false error=none
+2026-11-05 15:02:00.051 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] end action; knownToDart=false
+2026-11-05 15:02:09.217 Df Runner[3801:169ddd] [com.elcim.app:callkit] [callkit] end action; knownToDart=false
+2026-11-05 15:02:17.688 Df Runner[3818:16a8ec] [com.elcim.app:callkit] [callkit] push received; hasCallId=false hasHint=false
+2026-11-05 15:02:17.689 Df Runner[3818:16a8ec] [com.elcim.app:callkit] [callkit] remote notification registration requested
+2026-11-05 15:02:17.715 Df Runner[3818:16a8ec] [com.elcim.app:callkit] [callkit] new incoming reported; fromPush=true error=none
+2026-11-05 15:02:17.715 Df Runner[3818:16a8ec] [com.elcim.app:callkit] [callkit] push ring reported; error=none
+2026-11-05 15:02:23.622 Df Runner[3818:16a8ec] [com.elcim.app:callkit] [callkit] answer parked until the call connects
+2026-11-05 15:02:27.223 Df Runner[3818:16a8ec] [com.elcim.app:callkit] [callkit] end action; knownToDart=true
+2026-11-05 15:02:27.246 Df Runner[3818:16a8ec] [com.elcim.app:callkit] [callkit] end action; knownToDart=false
+==========
+/private/var/folders/_f/8_zl4wh918d9rqv2b665_pcr0000gn/T/securechat-arama.logarchive
+==========
