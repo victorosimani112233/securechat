@@ -76,7 +76,11 @@ class FirebasePushTransport implements PushTransport {
     return null;
   }
 
-  static const apnsTokenAttempts = 10;
+  /// Cihaz kaydi (2026-11-05): bes saniye yetmiyordu ve dolunca kayit kalici
+  /// olarak atlaniyordu. Soguk acilista APNs jetonu daha uzun surebiliyor;
+  /// pencere iki katina cikarildi. Kaydin KENDISI artik AppDelegate'te
+  /// acikca isteniyor, yani bu bekleme yalniz gecikmeyi karsilamali.
+  static const apnsTokenAttempts = 20;
   static const apnsTokenRetryDelay = Duration(milliseconds: 500);
 
   @override

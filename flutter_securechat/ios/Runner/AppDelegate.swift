@@ -87,6 +87,7 @@ enum SecureChatContactsAccess {
       GeneratedPluginRegistrant.register(with: registry)
     }
     FLTFirebaseMessagingPlugin.configureNotificationCenterDelegate()
+    requestRemoteNotificationRegistration()
     NotificationCenter.default.addObserver(
       self,
       selector: #selector(userDidTakeScreenshot),
@@ -309,6 +310,47 @@ enum SecureChatContactsAccess {
     ) { success, _ in
       DispatchQueue.main.async { result(success) }
     }
+  }
+
+  /// APNs kaydini acikca ister.
+  ///
+  /// Uzak bildirim jetonu olmadan Firebase FCM jetonu uretmiyor,
+  /// `getToken()` bos donuyor ve kayit hic yapilmiyor. Cihaz kaydinda bu,
+  /// her acilista `PUSH-FAIL [push.token-unavailable]` olarak goruldu ve
+  /// iOS'ta mesaj bildirimi hic gelmedi (2026-11-05).
+  ///
+  /// Eskiden kayit yalniz firebase_messaging'in izin isteme yolunun YAN
+  /// ETKISIYDI; izin daha once verilmisse o yol kosmayabiliyor ve jeton hic
+  /// gelmiyordu. PushKit'in kendi kaydi (`PKPushRegistry`) bundan ayri ve
+  /// calisiyordu, yani aramalar calarken eksik sessiz kaliyordu.
+  private func requestRemoteNotificationRegistration() {
+    UNUserNotificationCenter.current().getNotificationSettings { settings in
+      switch settings.authorizationStatus {
+      case .authorized, .provisional:
+        DispatchQueue.main.async {
+          UIApplication.shared.registerForRemoteNotifications()
+          SecureChatCallKitIntegration.trace("remote notification registration requested")
+        }
+      default:
+        // Izin yoksa istemek anlamsiz; izin akisi Dart tarafinda.
+        SecureChatCallKitIntegration.trace("remote notifications not authorized")
+      }
+    }
+  }
+
+  /// APNs kaydi basarisiz oldu. Onceden bu hata HICBIR yere yazilmiyordu:
+  /// jeton gelmiyordu ve sebebi gorunmuyordu.
+  override func application(
+    _ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    SecureChatCallKitIntegration.trace(
+      "remote notification registration failed; code=\((error as NSError).code)"
+    )
+    super.application(
+      application,
+      didFailToRegisterForRemoteNotificationsWithError: error
+    )
   }
 
   private func getCallReadiness(result: @escaping FlutterResult) {
