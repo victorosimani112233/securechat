@@ -65,7 +65,7 @@ log_file="$log_directory/$(date +%Y%m%d-%H%M%S).txt"
   # Yuklem KULLANILMAZ: `process == "Runner"` native satirlari disarida
   # birakiyor, bu yuzden suzgec duz metin uzerinden.
   log show "$archive" --style compact \
-    | grep -E '\[ws\]|\[voip\]|\[call\]|\[call-e2ee\]|PUSH-FAIL' \
+    | grep -E '\[ws\]|\[voip\]|\[call\]|\[call-e2ee\]|PUSH-' \
     || echo "(satir yok)"
   echo
   echo "## Native izler (com.elcim.app)"
