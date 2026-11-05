@@ -479,6 +479,69 @@ void main() {
     );
   });
 
+  // Cihaz olcumu (2026-11-05): uyandirma yolu `connect()` ile soket aciyor,
+  // sunucu cevrimdisi kuyrugu ONA bosaltip Redis'ten siliyor, ve tam o anda
+  // uygulamanin kendi acilis yolu ikinci bir `connect()` cagirip o soketi
+  // kapatiyordu. Teklif kalici olarak kayboluyor: telefon caliyor, kabul
+  // ediliyor, Dart'ta arama hic kurulmuyor.
+  test('a second connect for the same user keeps the flushed socket', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    var upgrades = 0;
+    var flushed = false;
+    server.listen((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final socket = await WebSocketTransformer.upgrade(request);
+      upgrades++;
+      // Gercek sunucu gibi: kuyruk YALNIZ bir kez gonderilir.
+      if (!flushed) {
+        flushed = true;
+        socket.add(
+          PresenceUpdateSignal(
+            senderId: 'server',
+            recipientId: 'me',
+            timestamp: DateTime.fromMillisecondsSinceEpoch(1),
+            isOnline: true,
+            lastSeen: null,
+          ).encode(),
+        );
+      }
+      socket.listen((_) {});
+    });
+
+    final signaling = WebSocketSignalingService();
+    addTearDown(signaling.dispose);
+    final received = signaling.incoming.first;
+    final url = 'ws://${server.address.address}:${server.port}';
+
+    // Uyandirma yolu.
+    final wake = signaling.connect(
+      userId: 'me',
+      url: url,
+      accessToken: 'access-1',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(
+      signaling.currentStatus.state,
+      SignalingConnectionState.connecting,
+      reason: 'yaris kurulamadi; cevirme ucusta olmali',
+    );
+    // Uygulamanin kendi acilis yolu, ayni kullanici ve adres.
+    final startup = signaling.connect(
+      userId: 'me',
+      url: url,
+      accessToken: 'access-1',
+    );
+    await Future.wait([wake, startup]);
+
+    expect(
+      await received.timeout(const Duration(seconds: 5)),
+      isA<PresenceUpdateSignal>(),
+      reason: 'sunucunun bosalttigi cerceve atilmamali',
+    );
+    expect(upgrades, 1, reason: 'ikinci bir soket acilmamali');
+  });
+
   test('a network change does not discard a socket the server flushed to', () async {
     // Saha olcumu (2026-11-04): sunucu baglantiyi kabul edip cevrimdisi
     // kuyrugunu ONA bosaltti ve Redis'ten sildi; 3 ms sonra istemci ayni

@@ -279,6 +279,29 @@ class WebSocketSignalingService implements SignalingService {
     AccessTokenProvider? refreshToken,
   }) async {
     _ensureUsable();
+    // AYNI kullanici ve adres icin ikinci bir `connect()` canli ya da
+    // kurulmakta olan soketi YIKMAZ; yalnizca kimlik bilgilerini tazeler.
+    //
+    // `connect()` tasarimi geregi temiz sayfa aciyor: `_closeSocket()` ile
+    // var olan soketi kapatiyor. Uyandirma yolu ile uygulamanin kendi acilis
+    // yolu ayni anda cagirdiginda ikincisi, sunucunun cevrimdisi kuyrugu
+    // ZATEN bosalttigi soketi kapatiyordu. Kuyruk gonderimden sonra
+    // Redis'ten silindigi icin `sdp_offer` kalici olarak kayboluyor: telefon
+    // caliyor, kabul ediliyor, ama Dart'ta arama hic kurulmuyordu
+    // (2026-11-05 cihaz olcumu: `open superseded` ardindan
+    // `manual=true hasUser=true`, ve ikinci aramada tek bir SdpOfferSignal
+    // yok). Farkli kullanici ya da adres hala temiz sayfa gerektirir.
+    if (_userId == userId &&
+        _url == url &&
+        (_status.isConnected ||
+            _status.state == SignalingConnectionState.connecting)) {
+      _accessToken = accessToken;
+      _tokenProvider = tokenProvider;
+      _refreshToken = refreshToken;
+      _traceSocket('connect joined: already ${_status.state.name}');
+      await _awaitOpenInFlight();
+      return;
+    }
     _manualDisconnect = true;
     _cancelReconnectDelay();
     await _closeSocket();
