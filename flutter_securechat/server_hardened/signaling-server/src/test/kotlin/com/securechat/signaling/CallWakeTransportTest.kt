@@ -99,6 +99,29 @@ class CallWakeTransportTest {
     }
 
     @Test
+    fun `call controls never create a VoIP ring even when the iPhone has a token`() = runBlocking {
+        val harness = harness(voipToken, hintKey)
+
+        assertTrue(harness.sender.sendWakeUpPush(user, "call_control"))
+
+        assertTrue(harness.recorder!!.requests.isEmpty(), "HANGUP must not create a CallKit call")
+        assertEquals(1, harness.fcmMessages.size, "Keep the non-VoIP control wake path")
+        // A terminal control must not consume the next incoming call's VoIP slot.
+        assertTrue(harness.sender.sendWakeUpPush(user, "sdp_offer"))
+        assertEquals(1, harness.recorder.requests.size)
+    }
+
+    @Test
+    fun `Android call controls still wake through FCM`() = runBlocking {
+        val harness = harness(voipToken = null, hintKey = hintKey)
+
+        assertTrue(harness.sender.sendWakeUpPush(user, "call_control"))
+
+        assertTrue(harness.recorder!!.requests.isEmpty())
+        assertEquals(1, harness.fcmMessages.size)
+    }
+
+    @Test
     fun `the VoIP body carries the same sealed hint contract as FCM`() = runBlocking {
         val harness = harness(voipToken, hintKey)
 

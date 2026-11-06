@@ -234,7 +234,7 @@ class FcmPushSender private constructor(
             return gateAllowed
         }
 
-        if (voipSender != null && messageType in CALL_SIGNAL_TYPES) {
+        if (voipSender != null && messageType in VOIP_RING_TYPES) {
             when (sendVoipCallWake(recipientId, messageType, ::gate)) {
                 VoipWake.DELIVERED -> return true
                 // Kayit yok ya da Apple teslim etmedi: FCM yolu denenir.
@@ -531,6 +531,12 @@ class FcmPushSender private constructor(
             "call_control",
             "group_call_invite",
         )
+
+        // PushKit is only for incoming calls. Sending HANGUP/REJECT/ACCEPT
+        // as a VoIP push makes iOS report a new call for a control event.
+        // Keep CALL_SIGNAL_TYPES for Android priority, TTL and rate limits;
+        // controls may still use the ordinary FCM background wake path.
+        private val VOIP_RING_TYPES = setOf("sdp_offer", "group_call_invite")
 
         internal fun androidPriorityFor(messageType: String): AndroidConfig.Priority =
             when (messageType) {
