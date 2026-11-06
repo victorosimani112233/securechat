@@ -2,5 +2,6 @@
 "NSFaceIDUsageDescription" = "Kilitli sohbetlere erişimi yalnızca cihaz sahibiyle sınırlandırmak için Face ID kullanılır.";
 "NSCameraUsageDescription" = "Görüntülü arama ve fotoğraf ya da video göndermek için kamera erişimi gerekir.";
 "NSContactsUsageDescription" = "Elçim kullanan kişileri bulmak için rehber erişimi gerekir. Telefon numaraları sunucuya okunabilir biçimde gönderilmez.";
+"NSLocationWhenInUseUsageDescription" = "ELÇİM konum bilgisi kullanmaz ve konumunuzu toplamaz. Bu açıklama, yalnızca ağ bağlantısı durumunu okuyan bir sistem bileşeninin konum API'sine başvurması nedeniyle bulunur; uygulama konum izni istemez.";
 "NSMicrophoneUsageDescription" = "Sesli mesaj kaydetmek ve sesli ya da görüntülü arama yapmak için mikrofon erişimi gerekir.";
 "NSPhotoLibraryUsageDescription" = "Fotoğraf ve video göndermek için fotoğraf arşivine erişim gerekir.";

@@ -29,6 +29,13 @@
 	<string>Görüntülü arama ve fotoğraf ya da video göndermek için kamera erişimi gerekir.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Elçim kullanan kişileri bulmak için rehber erişimi gerekir. Telefon numaraları sunucuya okunabilir biçimde gönderilmez.</string>
+	<!-- Konum KULLANILMIYOR. Apple'in ikili taramasi (ITMS-90683) bu
+	     anahtari istiyor cunku ag baglanti durumunu okuyan eklenti
+	     (connectivity_plus) konum API'sine basvuruyor; cagri hic
+	     yapilmadigi icin kullaniciya istem gosterilmez. Anahtarin
+	     Info.plist'te olmasi sart, yalniz InfoPlist.strings yetmiyor. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ELÇİM konum bilgisi kullanmaz ve konumunuzu toplamaz. Bu açıklama, yalnızca ağ bağlantısı durumunu okuyan bir sistem bileşeninin konum API'sine başvurması nedeniyle bulunur; uygulama konum izni istemez.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sesli mesaj kaydetmek ve sesli ya da görüntülü arama yapmak için mikrofon erişimi gerekir.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -44,8 +51,8 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<!-- Toplu pazar muafiyeti (5D992.c): ELCIM yalniz standart, yaygin
-	     algoritmalar kullaniyor -- Curve25519 ve AES-GCM, Olm/vodozemac
-	     uzerinden -- ve herkese acik olarak dagitiliyor. `true` iken App
+	     algoritmalar kullaniyor: Curve25519 ve AES-GCM, Olm/vodozemac
+	     uzerinden, ve herkese acik olarak dagitiliyor. `true` iken App
 	     Store Connect ihracat uyum belgesi (CCATS ya da self-classification
 	     report) istiyor ve build'i bekletiyor; `false` beyani muafiyeti
 	     bildirir ve ek belge istenmez. Karar 2026-11-06'da verildi. -->
