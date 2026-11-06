@@ -428,6 +428,9 @@ class FcmPushSenderTest {
         // gonderen adi ya da icerik koymasi sizinti olurdu.
         assertEquals("Yeni mesaj", alert["body"]?.jsonPrimitive?.content)
         assertEquals(null, aps["content-available"])
+        // Cokertme YOK: iki ayri sohbetten gelen iki mesaj tek bildirime
+        // dusunce kullanici ikincisinin varligini hic ogrenmiyordu.
+        assertEquals(null, headers["apns-collapse-id"])
 
         // Gorunmeyen tipler eskisi gibi sessiz uyandirma olarak gider.
         val control = apns(captured[1])

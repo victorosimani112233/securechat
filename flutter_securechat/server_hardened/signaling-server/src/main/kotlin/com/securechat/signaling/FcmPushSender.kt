@@ -358,16 +358,20 @@ class FcmPushSender private constructor(
                             "apns-expiration",
                             ((System.currentTimeMillis() / 1000) + (ttlMillis / 1000)).toString(),
                         )
-                        .also { apns ->
-                            // Ayni jenerik metin ust uste yigilmasin: yeni
-                            // bildirim oncekinin yerini alir.
-                            if (userVisible) {
-                                apns.putHeader(
-                                    "apns-collapse-id",
-                                    APNS_MESSAGE_COLLAPSE_ID,
-                                )
-                            }
-                        }
+                        // `apns-collapse-id` KULLANILMIYOR.
+                        //
+                        // Ayni jenerik metni tek bildirime cokertmek, iki
+                        // ayri sohbetten gelen iki mesaji BIR mesaj gibi
+                        // gosteriyordu; kullanici ikincisinin varligini hic
+                        // ogrenmiyordu. Jenerik de olsa her mesaj icin bir
+                        // satir dogruyu soyluyor.
+                        //
+                        // Sohbet basina gercek gruplama sunucudan YAPILAMAZ:
+                        // gonderen ve sohbet bilgisi sunucuda yok ve olsa da
+                        // push sagalayicisina verilemez. Uygulama kosarken
+                        // bunu Dart yapiyor (`threadIdentifier`); kapali
+                        // uygulamada ayni seyi yapmanin tek yolu bildirim
+                        // uzantisidir (bkz. docs/ARAMA_HATASI.md).
                         .setAps(
                             if (userVisible) {
                                 // Metin JENERIK. Sunucu duz metni hic
@@ -523,7 +527,6 @@ class FcmPushSender private constructor(
         /** Jenerik bildirim metni; sunucu icerigi bilmiyor. */
         internal const val APNS_ALERT_TITLE = "ELÇİM"
         internal const val APNS_ALERT_BODY = "Yeni mesaj"
-        private const val APNS_MESSAGE_COLLAPSE_ID = "elcim-message"
         private const val CALL_PUSH_TTL_MILLIS = 30_000L
 
         private val CALL_SIGNAL_TYPES = setOf(
