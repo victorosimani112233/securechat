@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# TestFlight'a yukleme: arsiv + App Store imzali IPA + App Store Connect.
+#
+# `ios_build.sh` yalniz BAGLI CIHAZA kurar; magaza dagitimi ayri bir imza ve
+# yukleme adimi istiyor. Bu betik o adimi tek komuta indiriyor.
+#
+# ONKOSULLAR (bir kez):
+#   1. App Store Connect'te `com.elcim.app` icin uygulama kaydi acilmis olmali.
+#   2. App Store Connect API anahtari: Users and Access > Integrations > Keys.
+#      `.p8` dosyasi BIR KEZ indirilir ve su ada konur:
+#        ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8
+#   3. Key ID ve Issuer ID ortamdan verilir:
+#        export SECURECHAT_ASC_KEY_ID=XXXXXXXXXX
+#        export SECURECHAT_ASC_ISSUER_ID=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+#
+# Kullanim:
+#   ./tool/ios_testflight.sh              # derle, dogrula, yukle
+#   ./tool/ios_testflight.sh --no-upload  # yalniz IPA uret
+#
+# SUNUCU UYARISI: TestFlight derlemesi PRODUCTION APNs kullanir. Canli
+# sunucuda `APNS_VOIP_HOST=api.sandbox.push.apple.com` satiri DURDUGU SURECE
+# aramalar `BadDeviceToken` alir ve telefon hic calmaz. Yuklemeden sonra o
+# satir silinip sunucu yeniden baslatilmali; cihaza Xcode'dan kurulan
+# gelistirme derlemesi ise tam tersini, sandbox'i gerektirir. Ikisi ayni
+# anda calismaz.
+set -euo pipefail
+
+step() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
+ok()   { printf '\033[32m    OK\033[0m %s\n' "$1"; }
+die()  { printf '\033[31m    HATA\033[0m %s\n' "$1" >&2; exit 1; }
+
+[[ "$(uname -s)" == "Darwin" ]] || die "Bu betik macOS icin."
+
+script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+project_directory="$(cd "$script_directory/.." && pwd)"
+cd "$project_directory"
+
+upload=1
+[[ "${1:-}" == "--no-upload" ]] && upload=0
+
+# shellcheck source=tool/ios_defines.sh
+source "$script_directory/ios_defines.sh"
+
+step "Kapi: imza depodaki degerlerde mi"
+# `ios_personal_signing.sh` ucretsiz hesap icin push yetkisini KALDIRIYOR ve
+# bundle'a ek koyuyor. O haldeki bir agac magazaya yuklenirse arama
+# uyandirmasi olmayan bir surum yayinlanir.
+grep -q 'aps-environment' ios/Runner/Runner.entitlements \
+  || die "ios/Runner/Runner.entitlements icinde aps-environment yok.
+         Kisisel imza yamasi acik olabilir: ./tool/ios_personal_signing.sh --restore"
+grep -q 'com\.elcim\.app' ios/Runner.xcodeproj/project.pbxproj \
+  || die "Bundle ID com.elcim.app degil; kisisel imza yamasini geri alin."
+ok "Imza degerleri depodaki halinde"
+
+step "Izler KAPALI (magaza arsivi)"
+# Cihaz betigi izleri varsayilan olarak aciyor; magaza surumunde arama
+# teshis izlerinin kullanici cihazinda akmasi istenmez.
+trace="${SECURECHAT_VOIP_TRACE:-false}"
+[[ "$trace" == "false" ]] || ok "UYARI: SECURECHAT_VOIP_TRACE=$trace"
+ok "SECURECHAT_VOIP_TRACE=$trace"
+
+step "Paketler ve kripto cekirdegi"
+flutter pub get >/dev/null
+./tool/build_native_crypto.sh ios
+ok "SecureChatCrypto.xcframework hazir"
+
+step "Arsiv ve App Store imzali IPA"
+mapfile -t defines < <(securechat_dart_defines)
+flutter build ipa \
+  --release \
+  --export-method app-store \
+  --obfuscate \
+  --split-debug-info=build/private_symbols/ios \
+  "${defines[@]}" \
+  --dart-define=SECURECHAT_VOIP_TRACE="$trace"
+
+ipa="$(ls -t build/ios/ipa/*.ipa 2>/dev/null | head -1)"
+[[ -n "$ipa" ]] || die "IPA uretilmedi. Yukaridaki Xcode ciktisina bakin."
+ok "$ipa"
+shasum -a 256 "$ipa"
+
+if [[ "$upload" != "1" ]]; then
+  step "Yukleme atlandi (--no-upload)"
+  exit 0
+fi
+
+step "App Store Connect kimligi"
+key_id="${SECURECHAT_ASC_KEY_ID:-}"
+issuer="${SECURECHAT_ASC_ISSUER_ID:-}"
+[[ -n "$key_id" && -n "$issuer" ]] \
+  || die "SECURECHAT_ASC_KEY_ID ve SECURECHAT_ASC_ISSUER_ID gerekli (bkz. betik basligi)."
+key_file="$HOME/.appstoreconnect/private_keys/AuthKey_$key_id.p8"
+[[ -r "$key_file" ]] || die "Anahtar bulunamadi: $key_file"
+ok "AuthKey_$key_id.p8"
+
+step "Dogrulama"
+# Yuklemeden ONCE dogrulamak, Apple tarafinda reddedilecek bir arsivi
+# dakikalarca yuklemekten kurtariyor.
+xcrun altool --validate-app -f "$ipa" -t ios \
+  --apiKey "$key_id" --apiIssuer "$issuer" \
+  || die "Dogrulama basarisiz; yukleme yapilmadi."
+ok "Arsiv gecerli"
+
+step "Yukleme"
+xcrun altool --upload-app -f "$ipa" -t ios \
+  --apiKey "$key_id" --apiIssuer "$issuer" \
+  || die "Yukleme basarisiz."
+
+cat <<'INFO'
+
+    Yuklendi. App Store Connect tarafinda kalan adimlar:
+      1. Build isleniyor (genelde 5-15 dakika). Bitince TestFlight'ta gorunur.
+      2. Export compliance: sifreleme KULLANILIYOR, standart kriptografi
+         istisnasi. Ilk build'de bir kez sorulur.
+      3. Dahili test (kendi ekibin) incelemesizdir. HARICI test icin Beta App
+         Review gerekiyor.
+      4. SUNUCU: `APNS_VOIP_HOST` satirini dev.env'den SIL ve sunucuyu
+         yeniden baslat. TestFlight derlemesi production APNs kullanir;
+         sandbox satiri kalirsa aramalar BadDeviceToken alir.
+INFO

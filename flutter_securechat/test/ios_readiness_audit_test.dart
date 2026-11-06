@@ -39,7 +39,7 @@ void main() {
   // iOS'ta mesaj bildirimi hic gelmiyordu; sunucu kaydinda cihaz yalniz
   // `apns/voip/register` cagiriyordu.
   test('the iOS build script ships the Firebase app id the client expects', () {
-    final script = File('tool/ios_build.sh').readAsStringSync();
+    final script = File('tool/ios_defines.sh').readAsStringSync();
     final client = File('lib/src/push/push_service.dart').readAsStringSync();
 
     final scriptId = RegExp(
@@ -52,6 +52,31 @@ void main() {
     expect(scriptId, isNotNull, reason: 'betikte varsayilan app id yok');
     expect(clientId, isNotNull, reason: 'istemcide varsayilan app id yok');
     expect(scriptId, clientId);
+  });
+
+  // Magaza arsivi, cihaz testiyle AYNI sunucu ve Firebase girdilerini
+  // kullanmali. Degerler iki betikte ayri durdugunda sessizce ayrisiyorlardi
+  // ve iOS'ta mesaj bildirimi haftalarca gelmedi (2026-11-04).
+  test('both iOS build paths read the shared defines', () {
+    for (final path in ['tool/ios_build.sh', 'tool/ios_testflight.sh']) {
+      final script = File(path).readAsStringSync();
+      expect(
+        script,
+        contains('ios_defines.sh'),
+        reason: '$path ortak girdileri okumuyor',
+      );
+      // Sabit VARSAYILAN aranir (`:-...`), `--dart-define` referansi degil.
+      expect(
+        script.contains('SECURECHAT_CERT_PIN_SHA256:-'),
+        isFalse,
+        reason: '$path pini kendi icinde sabitliyor; ayrisir',
+      );
+      expect(
+        script.contains('SECURECHAT_FIREBASE_IOS_APP_ID:-'),
+        isFalse,
+        reason: '$path Firebase app id\'sini kendi icinde sabitliyor',
+      );
+    }
   });
 
   test('Dart type argument length does not limit method detection', () {

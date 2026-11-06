@@ -61,20 +61,10 @@ script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project_directory="$(cd "$script_directory/.." && pwd)"
 cd "$project_directory"
 
-# Canli sunucu (185.22.184.114). Pinler sunucunun sundugu sertifikanin ve
-# yedek anahtarin SPKI ozetleri; Android release ile ayni degerler.
-# Firebase iOS app id, YENI bundle (`com.elcim.app`) kaydina ait. Eski
-# deger (...989a9c79e4e79ec3685821) `com.securechat.app` bundle'ina
-# bagliydi: bundle uyusmayinca Firebase jeton veremiyor, `getToken()`
-# bos donuyor ve FCM kaydi HIC yapilmiyordu. Sunucu kaniti, cihaz
-# yalniz `apns/voip/register` cagiriyordu, `fcm/register` bir kez bile
-# yok; sonuc: iOS'ta mesaj bildirimi hic gelmiyordu (2026-11-04).
-export SECURECHAT_FIREBASE_IOS_APP_ID="${SECURECHAT_FIREBASE_IOS_APP_ID:-1:791820453236:ios:6cac4b0415538d6b685821}"
-export SECURECHAT_API_BASE_URL="${SECURECHAT_API_BASE_URL:-https://185.22.184.114}"
-export SECURECHAT_SIGNALING_URL="${SECURECHAT_SIGNALING_URL:-wss://185.22.184.114}"
-export SECURECHAT_CERT_PIN_HOST="${SECURECHAT_CERT_PIN_HOST:-185.22.184.114}"
-export SECURECHAT_CERT_PIN_SHA256="${SECURECHAT_CERT_PIN_SHA256:-HiU372IT5EOlaX+olSXZOLLwzzl2n8GVydF3eVeLLd0=}"
-export SECURECHAT_CERT_PIN_SHA256_BACKUP="${SECURECHAT_CERT_PIN_SHA256_BACKUP:-4oaRg+Six29KZ2tcFLyoYT+FKUZhYPzp1pI5BoK5RI4=}"
+# Sunucu adresi, pinler ve Firebase app id ORTAK dosyada; iki betikte ayri
+# durduklarinda sessizce ayrisiyorlardi (bkz. tool/ios_defines.sh).
+# shellcheck source=tool/ios_defines.sh
+source "$script_directory/ios_defines.sh"
 
 signing_files=(ios/Runner/Runner.entitlements ios/Runner.xcodeproj/project.pbxproj)
 
