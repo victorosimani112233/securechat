@@ -1196,15 +1196,14 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
 
     if fromPush, let existing = dartReportedUuid,
        callIdByUuid[existing] != nil {
-      // Legacy pushes have no call ID. Join the current incoming report,
-      // including while CallKit is still deciding. Never overwrite the
-      // decrypted caller name/video with the generic push placeholder.
-      Self.trace("push folded into the Dart call")
-      completeOrJoinIncomingReport(existing, fromPush: true, completion: completion)
+      // Push'un kimligi yok: ayni aramaya BILDIRILIR. Cozulmus arayan adi
+      // ve video bayragi jenerik push yer tutucusuyla EZILMEZ.
+      Self.trace("push reported onto the Dart call")
+      reportPushRing(existing, fallback: update, completion: completion)
       return
     }
     if fromPush, let pending = pendingPushUuid {
-      completeOrJoinIncomingReport(pending, fromPush: true, completion: completion)
+      reportPushRing(pending, fallback: update, completion: completion)
       return
     }
     if !fromPush {
@@ -1243,8 +1242,10 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       if !fromPush {
         report.resolvedUpdate = update
         incomingUpdates[uuid] = update
+        report.completions.append(completion)
+        return
       }
-      report.completions.append(completion)
+      reportPushRing(uuid, fallback: update, completion: completion)
       return
     }
     // Ayni kimlik yeniden raporlanirsa yeni arama acmak yerine guncelle;
@@ -1272,6 +1273,10 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     let wasReported = reportedUuids.contains(uuid)
     let report = IncomingReport(completion: completion)
     incomingReports[uuid] = report
+    // CallKit'e BILDIRILEN son guncelleme. Gec gelen bir push ayni aramayi
+    // yeniden bildirmek zorunda (bkz. `reportPushRing`) ve bunu cozulmus
+    // adla yapmali; yoksa jenerik yer tutucu gercek adin yerine gecerdi.
+    incomingUpdates[uuid] = update
     let completed: (Error?) -> Void = { [weak self] error in
       DispatchQueue.main.async {
         guard let self else {
@@ -1316,6 +1321,42 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     } else {
       provider?.reportNewIncomingCall(with: uuid, update: update, completion: completed)
     }
+  }
+
+  /// VoIP push'u icin GELEN ARAMA BILDIRIR; var olan bir aramaya bile.
+  ///
+  /// `PKPushRegistry`, `didReceiveIncomingPushWith` geri dondugunde
+  /// `reportNewIncomingCall` ile kurulan bir bayragi kontrol ediyor ve bayrak
+  /// yoksa uygulamayi OLDURUYOR -- Apple DTS'in ifadesiyle: "When
+  /// reportNewIncomingCall is called, it sets a flag inside PKPushRegistry
+  /// noting that a call has been reported. When you return from
+  /// didReceiveIncomingPushWith, PKPushRegistry checks that flag and
+  /// terminates your app if a call hasn't been reported."
+  ///
+  /// `reportCall(with:updated:)` ya da ucustaki bir rapora katilmak bu
+  /// bayragi KURMUYOR. Ikinci aramada uygulama bu yuzden oluyordu: push
+  /// isleyicisi bildirim yapmadan donuyor, iOS sureci olduruyor, Dart'in
+  /// arama oturumu onunla birlikte gidiyor ve kabul/ret hicbir yere
+  /// ulasmiyordu. Her turda yeni bir pid gorulmesinin sebebi de bu.
+  ///
+  /// Ayni UUID ile yeniden bildirmek CallKit tarafinda yinelenen kimlik
+  /// hatasi dondurebilir; onemsiz, cunku arama zaten ekranda ve bayrak
+  /// kurulmus olur. Apple forumunda var olan arama icin onerilen yol da bu.
+  private func reportPushRing(
+    _ uuid: UUID,
+    fallback: CXCallUpdate,
+    completion: @escaping (Error?) -> Void
+  ) {
+    // Cozulmus ad varsa o korunur; yoksa push'un jenerik yer tutucusu.
+    let update = incomingUpdates[uuid] ?? fallback
+    let inFlight = incomingReports[uuid] != nil
+    Self.trace("push reported; inFlight=\(inFlight)")
+    if let incomingReporter {
+      incomingReporter(uuid, update) { _ in }
+    } else {
+      provider?.reportNewIncomingCall(with: uuid, update: update) { _ in }
+    }
+    completeOrJoinIncomingReport(uuid, fromPush: true, completion: completion)
   }
 
   private func completeOrJoinIncomingReport(

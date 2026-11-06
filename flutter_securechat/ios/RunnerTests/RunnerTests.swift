@@ -262,7 +262,17 @@ class RunnerTests: XCTestCase {
     calls.reportIncoming(callId: "push", peerName: "Elçim aramasi", hasVideo: false, fromPush: true) {
       XCTAssertNil($0); completions += 1
     }
-    XCTAssertEqual(recorder.requests.count, 1)
+    // PKPushRegistry, `didReceiveIncomingPushWith` geri dondugunde
+    // `reportNewIncomingCall` bayragini arar ve bulamazsa uygulamayi
+    // OLDURUR (Apple DTS). Ucustaki bir rapora katilmak bayragi kurmuyor,
+    // bu yuzden push ayni UUID ile YENIDEN bildirilir.
+    XCTAssertEqual(recorder.requests.count, 2)
+    XCTAssertEqual(recorder.requests[0].uuid, recorder.requests[1].uuid)
+    XCTAssertEqual(
+      recorder.requests[1].update.localizedCallerName,
+      "Osman",
+      "A generic push must not overwrite resolved identity"
+    )
     XCTAssertEqual(completions, 0)
     recorder.requests[0].complete(nil)
     await drainCallKitCallbacks()
