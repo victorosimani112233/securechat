@@ -43,8 +43,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Toplu pazar muafiyeti (5D992.c): ELCIM yalniz standart, yaygin
+	     algoritmalar kullaniyor -- Curve25519 ve AES-GCM, Olm/vodozemac
+	     uzerinden -- ve herkese acik olarak dagitiliyor. `true` iken App
+	     Store Connect ihracat uyum belgesi (CCATS ya da self-classification
+	     report) istiyor ve build'i bekletiyor; `false` beyani muafiyeti
+	     bildirir ve ek belge istenmez. Karar 2026-11-06'da verildi. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
-	<true/>
+	<false/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
