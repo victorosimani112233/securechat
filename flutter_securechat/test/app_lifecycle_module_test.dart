@@ -11,6 +11,27 @@ import 'package:flutter_securechat/src/services/signaling_service.dart';
 
 void main() {
   group('bekleyen arama uyandirmasi', () {
+    test('initial idle call snapshot preserves a cold-start VoIP wake', () async {
+      final h = _LifecycleHarness();
+      h.wakePending = true;
+      // A PushKit cold start has no preceding foreground transition.
+      await h.signaling.connect(
+        userId: h.session.userId!,
+        url: 'wss://test.invalid',
+        accessToken: h.session.accessToken!,
+      );
+
+      // CallManager.sessions first yields its current value (null), which
+      // AppContainer maps to false. No call has ended at this point.
+      h.calls.add(false);
+      h.transfers.add(false);
+      await _eventLoop();
+      await h.lifecycle.enterBackground();
+
+      expect(h.signaling.currentUserId, h.session.userId);
+      expect(h.signaling.currentStatus.isConnected, isTrue);
+    });
+
     // Cihaz olcumu (2026-11-05): VoIP push'u ile acilan uygulama ARKA PLANDA
     // basliyor, iOS hemen bir yasam dongusu olayi gonderiyor ve o an arama
     // henuz aktif degil (teklif gelmedi). Eski kod bu yuzden uyandirmanin

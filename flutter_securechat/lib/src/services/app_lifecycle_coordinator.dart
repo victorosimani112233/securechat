@@ -242,17 +242,18 @@ class AppLifecycleCoordinator {
     try {
       await _serialize(() async {
         if (_disposed) return;
+        final callEnded = isCall && _callActive && !active;
         if (isCall) {
           _callActive = active;
         } else {
           _transferActive = active;
         }
         if (_foreground) return;
-        // Arama bitti: uyandirmanin cevabi artik kesin, pencereyi beklemenin
-        // anlami yok. Beklemek soketi iOS askiya alana kadar sunucuda
-        // KAYITLI tutuyor ve sunucu bir sonraki teklifi o olu sokete
-        // yaziyor; teklif kuyruga da girmedigi icin telefon hic calmiyor.
-        if (isCall && !active) {
+        // Only an active -> idle transition means a call ended. The first
+        // CallManager.sessions snapshot is also idle during a PushKit cold
+        // start, while the wake is still waiting for its offer. Preserve
+        // that wake's socket; ending a real call releases it immediately.
+        if (callEnded) {
           await _releaseBackgroundConnection(ignorePendingWake: true);
           return;
         }

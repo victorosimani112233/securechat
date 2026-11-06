@@ -1,9 +1,122 @@
 # iOS arama hatasi — teshis ve cozum
 
-Tarih: 2026-11-04. Durum: **cozuldu, cihazda dogrulandi.** Asil neden
-arama yolunda degildi; asagidaki "Gercek kok neden" bolumu once okunmali.
-Oradan onceki alti madde de gercek kusurlardi ve duzeltildi, ama hicbiri
-tek basina aramalari acmiyordu.
+Guncelleme: 2026-11-06. Durum: **uygulama kapaliyken gelen arama sorunu
+suruyor; son istemci duzeltmesi cihaz dogrulamasi bekliyor.** TOFU kimlik
+pini sorununun duzelmesi butun arama senaryolarinin duzeldigini gostermiyor.
+
+## 2026-11-06 — CallKit bildirim yarisi ve kapatmanin yeniden caldirmasi
+
+Paylasilan cihaz kaydi:
+
+```text
+10:07:50.480 push received
+10:07:50.482 frame SdpOfferSignal
+10:07:50.485 reporting ring to the system
+10:07:50.507 new incoming reported; fromPush=true
+10:07:50.532 new incoming reported; fromPush=false
+```
+
+Push ONCE geliyor. `new incoming reported` bildirimin baslangici degil,
+CallKit tamamlanma geri cagrisidir. Dart aramayi bildirirken ilk islem
+hala suruyor; `pendingPushUuid` yalniz tamamlaninca yazildigi icin ikinci
+CallKit kaydi aciliyor. `d59f070` yalniz TAMAMLANMIS Dart raporundan sonra
+gelen push'u ele aliyordu ve bu yarisi kapatmiyordu.
+
+Calisma kopyasindaki duzeltmeler:
+
+- UUID ve devam eden bildirim, `reportNewIncomingCall` CAGRILMADAN once
+  kaydediliyor. Push/Dart hangi sirayla gelirse gelsin devam eden isleme
+  katiliyor; tamamlanma veya hata butun bekleyenlere birer kez bildiriliyor.
+- Dart'in oturum kimligi hemen ayni UUID'ye baglaniyor; kabul/ret dogru
+  oturuma gidiyor. CallKit tamamlaninca eski push kimligi geri yazilmiyor.
+- Dart'in buldugu ad ve video bilgisi jenerik push bilgisiyle ezilmiyor.
+- Sonlandirma/reset devam eden bildirimi iptal ediyor. Gec basari
+  bildirimi aramayi yeniden kaydetmek yerine CallKit'te sonlandiriyor.
+- Tamamlanmis aramaya gec gelen push icin, `reportCall(updated:)`'in
+  PushKit yukumlulugunu karsiladigi varsayilmiyor. Ayni UUID ve bilinen
+  arayan bilgisiyle `reportNewIncomingCall` kullaniliyor; yalniz
+  `CXErrorDomainIncomingCall/callUUIDAlreadyExists` beklenen tekrar
+  sonucu olarak ele aliniyor, mevcut arama silinmiyor. Bu yolun gercek
+  iOS davranisi cihazda dogrulanmali.
+- Sunucuda VoIP tasima secimi `sdp_offer` / `group_call_invite` ile
+  sinirlandi. `call_control` artik PushKit uzerinden yeni arama yaratmiyor.
+  Android kontrol uyandirmasi ve normal FCM yolu korunuyor. iOS'taki
+  normal arka plan push'u teslim garantisi degil; kontrol sinyallerinin
+  kuyruk ve mevcut baglanti yolu korunuyor.
+
+Dogrulama:
+
+- `CallWakeTransportTest`'e eklenen kontrol testi eski sunucu kodunda
+  basarisiz oldu. Duzeltmeyle tasima, FCM ve arka plan teslim testleri:
+  **41 test, sifir hata/atlama**.
+- Yasam dongusu, VoIP ve medya Dart testleri: **66 test gecti**.
+- `RunnerTests.swift`'e alti native regresyon testi eklendi. Linux'ta
+  gercek `SecureChatCallKitIntegration` sinifi ve bu testler Swift 6.0.3
+  ile, bulunmayan Apple API'leri test karsiliklariyla derlenerek kosturuldu:
+  **6 yeni test ve mevcut 5 CallKit testi gecti**. Bu, gercek
+  CallKit/Xcode veya cihaz testi degil.
+- UUID rezervasyonunu yeniden tamamlanma geri cagrisina tasiyan gecici
+  mutasyon, iki sira testini de bozdu: **beklenen 1 rapor, gercek 2**;
+  kabul/ret hedefi de `dart` yerine `push` oldu. Mutasyon depoya uygulanmadi.
+- Swift dosyalari sozdizimi kontrolunden gecti. macOS/Xcode derlemesi,
+  RunnerTests'in Apple framework'leriyle kosusu ve telefon dogrulamasi
+  bu ortamda yapilmadi. Kod henuz dagitilmadi.
+
+Sinir: mevcut 1:1 protokolde push ve SDP ortak `callId` tasimiyor.
+Bu yama mevcut gelen aramanin raporlarini birlestiriyor; farkli aramalarin
+gecikmis push'larini kesin ayirmak icin ortak kimlik gerekir. ACK'li
+teklif teslimi ve bitmis aramanin kimlige gore tekrar engeli ayri acik
+islerdir. Bu yama onlari uygulanmis saymaz.
+
+Kaynaklar: [Apple PushKit rehberi](https://developer.apple.com/documentation/PushKit/responding-to-voip-notifications-from-pushkit?changes=_8_4&language=objc),
+[ayni UUID ile raporlama hakkinda Apple DTS aciklamasi](https://developer.apple.com/forums/thread/734922).
+
+## Son inceleme — ilk bos arama durumu uyandirma soketini kapatiyor
+
+Kaynak: `ios-build-logs` dali, `107f8b7`,
+`calls/20261105-150246-4208924.txt`. Uc ayri soguk acilista:
+
+| Surec | Ilk soket iptali (`open superseded`) | Hemen sonraki durum |
+|-------|------------------------------------|--------------------|
+| 3789 | 15:00:17.826 | `manual=true hasUser=false` |
+| 3801 | 15:00:52.490 | `manual=true hasUser=false` |
+| 3818 | 15:02:18.018 | `manual=true hasUser=false` |
+
+Bu durum istemcinin `disconnect()` yoluyla uyumlu: kullanici bilgisi
+siliniyor ve soket kusagi artiyor. Kayit bu cagrinin stack trace'ini
+icermiyor; kodda ayni sonucu ureten su regresyon testle dogrulandi:
+
+1. `CallManager.sessions` ilk abonelikte mevcut oturumu (`null`) yayimliyor.
+2. `AppContainer` bunu `callActivity=false` olarak yasam dongusune iletiyor.
+3. `4208924` ile eklenen `isCall && !active` kosulu, bu ilk degeri de
+   "arama bitti" sayiyor. Bekleyen VoIP uyandirmasini yok sayarak
+   `_releaseBackgroundConnection(ignorePendingWake: true)` cagiriyor.
+4. Ilk soket el sikismasindaysa kusak degisikligi yuzunden `superseded`
+   oluyor. Sunucunun bu sokete bosaltip sildigi bir teklif varsa kaybolabilir.
+
+Duzeltme: onceki arama durumu saklaniyor; uyandirma penceresini atlayan
+kapatma yalnizca **aktif -> pasif** gecisinde yapiliyor. Ilk `false`
+bildirimi bekleyen uyandirmanin baglantisini koruyor.
+
+Regresyon testi:
+`test/app_lifecycle_module_test.dart`,
+`initial idle call snapshot preserves a cold-start VoIP wake`.
+Duzeltmesiz `Expected: 'me', Actual: <null>` ile basarisiz;
+duzeltmeyle yasam dongusu dosyasindaki 25 test geciyor. Gercek arama
+bittiginde, uyandirma penceresi acik olsa bile soketin hemen kapandigini
+denetleyen mevcut test de geciyor.
+
+**Olcumun siniri:** "15:00:18'den sonra ayni surec 80 saniye dondu"
+sonucu bu kayittan cikmaz. Arada PID degisiyor, soketler yeniden
+baglaniyor ve 15:01:13.011'de `PresenceUpdateSignal` isleniyor.
+15:01:38'de gelen teklifin ilk aramaya mi sonraki denemeye mi ait oldugu,
+arama kimligiyle sunucu kaydi eslestirilmeden soylenemez.
+
+Sunucudaki ping suresini kisaltmak ilk soketin istemci tarafinda iptalini
+onlemez; ACK alinmadan silinen teklifi de geri getirmez. ACK'li teslim
+ayri bir acik is olarak duruyor. Bu duzeltme icin telefonda yeni derleme
+ile uygulama kapali + ekran kilitli kabul/ret ve ardisik arama denemeleri
+gerekiyor; cihazda basari henuz dogrulanmadi.
 
 ## Belirtiler
 
@@ -68,33 +181,35 @@ Duzeltme (Signal'in uyguladigi ayrim):
   durum — oturum onarilamiyor — kayitta hic gorunmuyordu; teshisin
   saatlerce arama yolunda aranmasinin nedeni budur.
 
-## `code=1002` COZULDU: protokol hatasi degil, tasima kopmasi (2026-11-05)
+## `code=1002`: tasima kopmasi olasiligi; askiya alinma kanitlanmadi (2026-11-05)
 
 `dart:io` soket akisindan gelen her hatayi -- TCP sifirlamasi, TLS hatasi,
 okuma hatasi -- `FormatException` degilse 1002'ye ceviriyor
 (`websocket_impl.dart`, `onError` dali: `_close(WebSocketStatus.protocolError)`).
-Yani 1002 burada "karsi taraf protokolu ihlal etti" DEMIYOR; baglanti
-tasima seviyesinde koptu demek.
+Dolayisiyla 1002 tek basina "karsi taraf protokolu ihlal etti" ya da
+"iOS sureci askiya aldi" demek degil; tasima hatasindan da uretilebilir.
 
-Uc gozlem bunu dogruluyor:
+Onceki incelemede bu olasiligi destekleyen gozlemler:
 
 - nginx ile Ktor arasindaki tam trafik yakalamasinda **tek bir 1002
   cercevesi yok**. Yakalanan butun kapanislar: `1008 Gecersiz token`,
   `1013 Call-capable session active`, `1000 Yeni baglanti`,
   `1000 Client disconnect`.
-- Sebep alani her zaman BOS; gerceklten gonderilen bir close cercevesi
-  olsa sebep tasirdi.
+- Sebep alani BOS. Bu tek basina kaynak kaniti degil; bir close
+  cercevesinin aciklama metni bos olabilir.
 - Zamanlama: baglandiktan 17-32 saniye sonra. iOS'un VoIP uyandirmasindan
   sonra verdigi arka plan calisma butcesiyle ayni mertebe.
 
-Yani soketi olduren sey iOS'un uygulamayi askiya alip baglantisini
-kapatmasi. Duzeltilecek bir kusur degil.
+Bu gozlemler iOS'un sureci askiya aldigini kesinlestirmiyor. Alttaki
+akis hatasi ve surec yasam dongusu eslestirilmeden kapanisin kaynagi
+acik kaliyor. Son inceleme ayrica istemcinin kendi kapatma yolunda,
+aski davranisindan bagimsiz bir kusur buldu (yukarida).
 
-Kusur SONUCUNDA: sunucu askiya alinmis bir uygulamanin soketini canli
-sayiyor, teklifi ona yaziyor, yazma BASARILI donuyor ve teklif yok oluyor.
-Soket zaten olmusse teklif kuyruga girip uyandirma push'u ile geliyor.
-Cihazdaki "bazen caliyor, bazen ancak arayan kapatinca caliyor" davranisi
-bu ikiliğin sonucu.
+Teslim tasariminda acik kalan risk: sunucu alicinin islemedigi bir sokete
+yazmayi basarili sayabilir. ACK tutulmadigi icin teklif kaybolabilir.
+Bu mekanizma cihazdaki belirtiyi aciklayabilir; belirli bir aramada bunu
+kesinlestirmek icin sunucu ve istemci kayitlari ayni arama kimligiyle
+eslestirilmeli.
 
 Ayrica elenen hipotezler: istemci sikistirmasi (yakalamada butun
 cerceveler `rsv=0`), ve `permessage-deflate` uyusmazligi.

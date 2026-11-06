@@ -121,10 +121,10 @@ class RunnerTests: XCTestCase {
       domain: CXErrorDomainRequestTransaction,
       code: CXErrorCodeRequestTransactionError.Code.unentitled.rawValue
     )
-    let calls = SecureChatCallKitIntegration { transaction, completion in
+    let calls = SecureChatCallKitIntegration(requestTransaction: { transaction, completion in
       transactions.append(transaction)
       completion(transactions.count == 1 ? rejected : nil)
-    }
+    })
 
     let error = await reportOutgoing(calls)
     XCTAssertEqual((error as NSError?)?.code, rejected.code)
@@ -147,10 +147,10 @@ class RunnerTests: XCTestCase {
   func testInAppAnswerUsesAnswerTransactionAndPropagatesRejection() async {
     var transactions: [CXTransaction] = []
     let rejected = NSError(domain: "test.answer", code: 7)
-    let calls = SecureChatCallKitIntegration { transaction, completion in
+    let calls = SecureChatCallKitIntegration(requestTransaction: { transaction, completion in
       transactions.append(transaction)
       completion(transaction.actions[0] is CXAnswerCallAction ? rejected : nil)
-    }
+    })
     let startError = await reportOutgoing(calls)
     XCTAssertNil(startError)
     let error: Error? = await withCheckedContinuation { continuation in
@@ -165,9 +165,9 @@ class RunnerTests: XCTestCase {
 
   @MainActor
   func testAnswerOfUnknownCallFailsWithoutTransaction() async {
-    let calls = SecureChatCallKitIntegration { _, _ in
+    let calls = SecureChatCallKitIntegration(requestTransaction: { _, _ in
       XCTFail("Unknown call must not create a system transaction")
-    }
+    })
     let error: Error? = await withCheckedContinuation { continuation in
       calls.answer(callId: "missing") { continuation.resume(returning: $0) }
     }
@@ -177,13 +177,13 @@ class RunnerTests: XCTestCase {
   @MainActor
   func testEndingAlreadyRemovedSystemCallIsIdempotent() async {
     var requests = 0
-    let calls = SecureChatCallKitIntegration { transaction, completion in
+    let calls = SecureChatCallKitIntegration(requestTransaction: { transaction, completion in
       requests += 1
       completion(transaction.actions[0] is CXEndCallAction ? NSError(
         domain: CXErrorDomainRequestTransaction,
         code: CXErrorCodeRequestTransactionError.Code.unknownCallUUID.rawValue
       ) : nil)
-    }
+    })
     let startError = await reportOutgoing(calls)
     XCTAssertNil(startError)
     let endError = await end(calls)
@@ -200,14 +200,14 @@ class RunnerTests: XCTestCase {
       domain: "test.other.domain",
       code: CXErrorCodeRequestTransactionError.Code.unknownCallUUID.rawValue
     )
-    let calls = SecureChatCallKitIntegration { transaction, completion in
+    let calls = SecureChatCallKitIntegration(requestTransaction: { transaction, completion in
       if transaction.actions[0] is CXEndCallAction {
         endRequests += 1
         completion(endRequests == 1 ? failure : nil)
       } else {
         completion(nil)
       }
-    }
+    })
     let startError = await reportOutgoing(calls)
     XCTAssertNil(startError)
     let firstEndError = await end(calls)
@@ -215,6 +215,173 @@ class RunnerTests: XCTestCase {
     let retryError = await end(calls)
     XCTAssertNil(retryError)
     XCTAssertEqual(endRequests, 2)
+  }
+
+  @MainActor
+  func testPushReportInFlightIsTakenOverBeforeCallKitCompletes() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    var completions = 0
+    calls.reportIncoming(callId: "push", peerName: "Elçim aramasi", hasVideo: false, fromPush: true) {
+      XCTAssertNil($0); completions += 1
+    }
+    calls.reportIncoming(callId: "dart", peerName: "Osman", hasVideo: true) {
+      XCTAssertNil($0); completions += 1
+    }
+    XCTAssertEqual(recorder.requests.count, 1)
+    XCTAssertEqual(completions, 0, "Wait for CallKit before completing either report")
+    let uuid = recorder.requests[0].uuid
+
+    // Native decisions must already target the Dart session while reporting.
+    var actions: [String] = []
+    calls.onAction = { action, callId in actions.append("\(action):\(callId)") }
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Test"))
+    let answer = CXAnswerCallAction(call: uuid)
+    calls.provider(provider, perform: answer)
+    XCTAssertEqual(actions, ["answer:dart"])
+    calls.settleAnswer(callId: "dart", connected: true)
+    XCTAssertTrue(answer.isComplete)
+
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    XCTAssertEqual(completions, 2)
+    XCTAssertEqual(recorder.updates.last?.1.localizedCallerName, "Osman")
+    XCTAssertEqual(recorder.updates.last?.1.hasVideo, true)
+    calls.provider(provider, perform: CXEndCallAction(call: uuid))
+    XCTAssertEqual(actions.last, "end:dart")
+  }
+
+  @MainActor
+  func testDartReportInFlightAbsorbsPushWithoutLosingIdentity() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    var completions = 0
+    calls.reportIncoming(callId: "dart", peerName: "Osman", hasVideo: true) {
+      XCTAssertNil($0); completions += 1
+    }
+    calls.reportIncoming(callId: "push", peerName: "Elçim aramasi", hasVideo: false, fromPush: true) {
+      XCTAssertNil($0); completions += 1
+    }
+    XCTAssertEqual(recorder.requests.count, 1)
+    XCTAssertEqual(completions, 0)
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    XCTAssertEqual(completions, 2)
+    XCTAssertEqual(recorder.requests[0].update.localizedCallerName, "Osman")
+    XCTAssertTrue(recorder.requests[0].update.hasVideo)
+    XCTAssertTrue(recorder.updates.isEmpty, "A generic push must not overwrite resolved identity")
+  }
+
+  @MainActor
+  func testLatePushReportsSameUUIDAndPreservesKnownCaller() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    calls.reportIncoming(callId: "dart", peerName: "Osman", hasVideo: true) { XCTAssertNil($0) }
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    var pushCompletions = 0
+    calls.reportIncoming(callId: "late-push", peerName: "Elçim aramasi", hasVideo: false, fromPush: true) {
+      XCTAssertNil($0); pushCompletions += 1
+    }
+    XCTAssertEqual(recorder.requests.count, 2)
+    XCTAssertEqual(recorder.requests[0].uuid, recorder.requests[1].uuid)
+    XCTAssertEqual(recorder.requests[1].update.localizedCallerName, "Osman")
+    XCTAssertTrue(recorder.requests[1].update.hasVideo)
+    recorder.requests[1].complete(NSError(
+      domain: CXErrorDomainIncomingCall,
+      code: CXErrorCodeIncomingCallError.Code.callUUIDAlreadyExists.rawValue
+    ))
+    await drainCallKitCallbacks()
+    XCTAssertEqual(pushCompletions, 1)
+    var target: String?
+    calls.onAction = { _, callId in target = callId }
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Test"))
+    calls.provider(provider, perform: CXEndCallAction(call: recorder.requests[0].uuid))
+    XCTAssertEqual(target, "dart", "Duplicate report rejection must not forget the ongoing call")
+  }
+
+  @MainActor
+  func testFailedIncomingReportCompletesAllWaitersAndAllowsNextCall() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    let failure = NSError(domain: "test.incoming", code: 7)
+    var failures = 0
+    let completed: (Error?) -> Void = {
+      XCTAssertEqual(($0 as NSError?)?.domain, failure.domain); failures += 1
+    }
+    calls.reportIncoming(callId: "push", peerName: "Generic", hasVideo: false,
+                         fromPush: true, completion: completed)
+    calls.reportIncoming(callId: "dart", peerName: "Osman", hasVideo: false, completion: completed)
+    recorder.requests[0].complete(failure)
+    await drainCallKitCallbacks()
+    XCTAssertEqual(failures, 2)
+    calls.reportIncoming(callId: "next-push", peerName: "Generic", hasVideo: false, fromPush: true) {
+      XCTAssertNil($0)
+    }
+    XCTAssertEqual(recorder.requests.count, 2)
+    XCTAssertNotEqual(recorder.requests[0].uuid, recorder.requests[1].uuid)
+    recorder.requests[1].complete(nil)
+    await drainCallKitCallbacks()
+  }
+
+  @MainActor
+  func testEndDuringIncomingReportCannotResurrectCallOnLateSuccess() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    var completions = 0
+    calls.reportIncoming(callId: "dart", peerName: "Osman", hasVideo: false) {
+      XCTAssertNotNil($0); completions += 1
+    }
+    calls.end(callId: "dart") { XCTAssertNil($0) }
+    XCTAssertEqual(completions, 1)
+    XCTAssertTrue(recorder.ends.isEmpty, "End in CallKit after the pending report completes")
+    calls.reportIncoming(callId: "next", peerName: "Next", hasVideo: false) { XCTAssertNil($0) }
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    XCTAssertEqual(recorder.ends.map { $0.0 }, [recorder.requests[0].uuid])
+    XCTAssertEqual(recorder.ends[0].1, .remoteEnded)
+    XCTAssertEqual(completions, 1)
+    recorder.requests[1].complete(nil)
+    await drainCallKitCallbacks()
+    var target: String?
+    calls.onAction = { _, callId in target = callId }
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Test"))
+    calls.provider(provider, perform: CXEndCallAction(call: recorder.requests[1].uuid))
+    XCTAssertEqual(target, "next")
+  }
+
+  @MainActor
+  func testProviderResetFailsWaitersAndIgnoresLateIncomingCompletion() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    var failures = 0
+    calls.reportIncoming(callId: "push", peerName: "Generic", hasVideo: false, fromPush: true) {
+      XCTAssertNotNil($0); failures += 1
+    }
+    calls.reportIncoming(callId: "dart", peerName: "Osman", hasVideo: false) {
+      XCTAssertNotNil($0); failures += 1
+    }
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Test"))
+    calls.providerDidReset(provider)
+    XCTAssertEqual(failures, 2)
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    XCTAssertEqual(failures, 2)
+    XCTAssertEqual(recorder.ends.count, 1)
+    calls.reportIncoming(callId: "next", peerName: "Next", hasVideo: false, fromPush: true) {
+      XCTAssertNil($0)
+    }
+    XCTAssertEqual(recorder.requests.count, 2)
+    XCTAssertNotEqual(recorder.requests[0].uuid, recorder.requests[1].uuid)
+    recorder.requests[1].complete(nil)
+    await drainCallKitCallbacks()
+  }
+
+  @MainActor
+  private func drainCallKitCallbacks() async {
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
   }
 
   @MainActor
@@ -235,4 +402,28 @@ class RunnerTests: XCTestCase {
     }
   }
 
+}
+
+@MainActor
+private final class IncomingCallRecorder {
+  struct Request {
+    let uuid: UUID
+    let update: CXCallUpdate
+    let complete: (Error?) -> Void
+  }
+  var requests: [Request] = []
+  var updates: [(UUID, CXCallUpdate)] = []
+  var ends: [(UUID, CXCallEndedReason)] = []
+
+  func makeCalls() -> SecureChatCallKitIntegration {
+    SecureChatCallKitIntegration(
+      incomingReporter: { uuid, update, complete in
+        self.requests.append(Request(uuid: uuid, update: update, complete: complete))
+      },
+      callUpdater: { self.updates.append(($0, $1)) },
+      callEndReporter: { self.ends.append(($0, $1)) },
+      audioConfigurator: { true },
+      requestTransaction: { _, _ in XCTFail("Unexpected CallKit transaction") }
+    )
+  }
 }

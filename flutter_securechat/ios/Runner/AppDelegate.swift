@@ -1046,10 +1046,36 @@ final class SecureChatProximityController {
 
 final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   typealias TransactionRequester = (CXTransaction, @escaping (Error?) -> Void) -> Void
+  typealias IncomingReporter = (UUID, CXCallUpdate, @escaping (Error?) -> Void) -> Void
+  typealias CallUpdater = (UUID, CXCallUpdate) -> Void
+  typealias CallEndReporter = (UUID, CXCallEndedReason) -> Void
 
   var onAction: ((String, String) -> Void)?
   private var provider: CXProvider?
   private let requestTransaction: TransactionRequester
+  private let incomingReporter: IncomingReporter?
+  private let callUpdater: CallUpdater?
+  private let callEndReporter: CallEndReporter?
+  private let audioConfigurator: (() -> Bool)?
+  // Reserve before calling CallKit: its completion is asynchronous. Both
+  // PushKit and Dart must join the same operation while it is in flight.
+  private final class IncomingReport {
+    var completions: [(Error?) -> Void]
+    var resolvedUpdate: CXCallUpdate?
+    var cancellationReason: CXCallEndedReason = .failed
+
+    init(completion: @escaping (Error?) -> Void) {
+      completions = [completion]
+    }
+
+    func finish(_ error: Error?) {
+      let callbacks = completions
+      completions.removeAll()
+      callbacks.forEach { $0(error) }
+    }
+  }
+  private var incomingReports: [UUID: IncomingReport] = [:]
+  private var incomingUpdates: [UUID: CXCallUpdate] = [:]
   private var uuidByCallId: [String: UUID] = [:]
   private var callIdByUuid: [UUID: String] = [:]
   private var answerCompletions: [UUID: (Error?) -> Void] = [:]
@@ -1076,25 +1102,13 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   private var videoByUuid: [UUID: Bool] = [:]
   /// CallKit'e bildirilmis ve henuz kapanmamis aramalar.
   private var reportedUuids: Set<UUID> = []
-  /// VoIP push ile bildirilmis, Dart'in gercek aramasi henuz gelmemis CallKit
-  /// kimligi.
-  ///
-  /// 1:1 aramada `callId` ALICI tarafta yerel uretiliyor (`CallManager`
-  /// `_newId()`); sunucu onu hic gormuyor, `SdpOfferSignal` icinde boyle bir
-  /// alan yok. Dolayisiyla push govdesi arama kimligi tasiyamaz ve push
-  /// tarafinda rastgele bir kimlik uretilir. Devralma olmazsa Dart teklifi
-  /// cozup raporladiginda IKINCI bir CallKit aramasi acilir: telefon ikinci
-  /// kez calar, jenerik adli ilk arama kimse bitirmedigi icin ayakta kalir ve
-  /// o aramaya basilan reddet/cevapla Dart'a hic ulasmaz.
-  /// Dart'in bildirdigi, hala ekranda olan arama.
-  ///
-  /// Teklif canli soketten gelirse push'tan ONCE Dart raporlar; o anda
-  /// `pendingPushUuid` henuz bos oldugu icin devralma olmuyor ve hemen
-  /// ardindan gelen push IKINCI bir CallKit aramasi aciyordu. Kullanici o
-  /// ikinci, jenerik adli aramayi kabul ediyor, Dart onu tanimadigi icin
-  /// cevap hicbir yere gitmiyor ve arama "basarisiz" olup kapaniyordu
-  /// (2026-11-06 cihaz olcumu: teklif push'u 2 ms gecti, ardindan iki
-  /// `new incoming reported` satiri).
+  /// The current incoming call may still be awaiting CallKit's completion.
+  /// Reserve its identity synchronously for either arrival order. The capture
+  /// at 10:07:50 had push receipt at .480, Dart reporting at .485 and the
+  /// first CallKit completion only at .507: completion-only state is too late.
+  /// Legacy 1:1 pushes/SDP have no shared call ID, so this joins the current
+  /// incoming call. Distinguishing delayed pushes from different calls needs
+  /// a shared protocol call ID; it cannot be inferred from callback timing.
   private var dartReportedUuid: UUID?
   private var pendingPushUuid: UUID?
   /// Push aramasi, Dart raporu gelmeden kullanici tarafindan kapatildiysa
@@ -1117,8 +1131,18 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   private let proximity = SecureChatProximityController()
   private var audioRouteObserver: NSObjectProtocol?
 
-  init(requestTransaction: TransactionRequester? = nil) {
+  init(
+    incomingReporter: IncomingReporter? = nil,
+    callUpdater: CallUpdater? = nil,
+    callEndReporter: CallEndReporter? = nil,
+    audioConfigurator: (() -> Bool)? = nil,
+    requestTransaction: TransactionRequester? = nil
+  ) {
     let controller = CXCallController()
+    self.incomingReporter = incomingReporter
+    self.callUpdater = callUpdater
+    self.callEndReporter = callEndReporter
+    self.audioConfigurator = audioConfigurator
     self.requestTransaction = requestTransaction ?? { transaction, completion in
       controller.request(transaction, completion: completion)
     }
@@ -1136,6 +1160,8 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   }
 
   func initialize() {
+    // Tests supply the CallKit boundary and control when it completes.
+    if incomingReporter != nil { return }
     guard provider == nil else { return }
     let configuration = CXProviderConfiguration(localizedName: "Elçim")
     // Varsayilani `true`: her arama iPhone'un Telefon > Son Aramalar
@@ -1168,13 +1194,17 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     update.localizedCallerName = peerName
     update.hasVideo = hasVideo
 
-    if fromPush, let existing = dartReportedUuid, reportedUuids.contains(existing) {
-      // Dart bu aramayi zaten bildirdi. Apple her VoIP push'u icin bir
-      // arama bildirilmesini sart kosuyor; var olan aramanin GUNCELLENMESI
-      // bunu karsilar ve ikinci bir ekran acilmaz.
+    if fromPush, let existing = dartReportedUuid,
+       callIdByUuid[existing] != nil {
+      // Legacy pushes have no call ID. Join the current incoming report,
+      // including while CallKit is still deciding. Never overwrite the
+      // decrypted caller name/video with the generic push placeholder.
       Self.trace("push folded into the Dart call")
-      provider?.reportCall(with: existing, updated: update)
-      DispatchQueue.main.async { completion(nil) }
+      completeOrJoinIncomingReport(existing, fromPush: true, completion: completion)
+      return
+    }
+    if fromPush, let pending = pendingPushUuid {
+      completeOrJoinIncomingReport(pending, fromPush: true, completion: completion)
       return
     }
     if !fromPush {
@@ -1196,45 +1226,126 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
         dartReportedUuid = pending
         rebind(uuid: pending, to: callId)
         videoByUuid[pending] = hasVideo
-        provider?.reportCall(with: pending, updated: update)
-        DispatchQueue.main.async { completion(nil) }
+        incomingUpdates[pending] = update
+        if let report = incomingReports[pending] {
+          report.resolvedUpdate = update
+        } else {
+          updateCall(pending, update: update)
+        }
+        completeOrJoinIncomingReport(pending, completion: completion)
         return
       }
     }
 
     let uuid = remember(callId: callId)
     videoByUuid[uuid] = hasVideo
+    if let report = incomingReports[uuid] {
+      if !fromPush {
+        report.resolvedUpdate = update
+        incomingUpdates[uuid] = update
+      }
+      report.completions.append(completion)
+      return
+    }
     // Ayni kimlik yeniden raporlanirsa yeni arama acmak yerine guncelle;
     // `reportNewIncomingCall` var olan UUID icin hata verir.
     if reportedUuids.contains(uuid) {
       Self.trace("existing ring updated; fromPush=\(fromPush)")
-      provider?.reportCall(with: uuid, updated: update)
+      updateCall(uuid, update: update)
       DispatchQueue.main.async { completion(nil) }
       return
     }
-    provider?.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
+    incomingUpdates[uuid] = update
+    if fromPush {
+      pendingPushUuid = uuid
+      pendingPushEndedAt = nil
+    } else {
+      dartReportedUuid = uuid
+    }
+    startIncomingReport(uuid, update: update, fromPush: fromPush, completion: completion)
+  }
+
+  private func startIncomingReport(
+    _ uuid: UUID, update: CXCallUpdate, fromPush: Bool,
+    completion: @escaping (Error?) -> Void
+  ) {
+    let wasReported = reportedUuids.contains(uuid)
+    let report = IncomingReport(completion: completion)
+    incomingReports[uuid] = report
+    let completed: (Error?) -> Void = { [weak self] error in
       DispatchQueue.main.async {
-        // `self` serbest kalsa bile completion CAGRILMAK zorunda: push
-        // yolunda iOS'un completion'i tam bu geri cagrinin icinde ve
-        // cagrilmazsa iOS push'u tamamlanmamis sayip VoIP hakkini geri alir.
+        guard let self else {
+          report.finish(error)
+          return
+        }
+        guard self.incomingReports[uuid] === report else {
+          // End/reset may have removed the call while CallKit was deciding.
+          // A late success must not resurrect it or replace a newer call.
+          if error == nil { self.reportCallEnded(uuid, reason: report.cancellationReason) }
+          return
+        }
+        self.incomingReports.removeValue(forKey: uuid)
+        // A late push must still be reported to CallKit. Reuse the SAME
+        // UUID; CallKit may reject it as already present. That is success
+        // for this push, not a reason to destroy the ongoing Dart call.
+        let nativeError = error as NSError?
+        let alreadyReported = wasReported && nativeError?.domain == CXErrorDomainIncomingCall &&
+          nativeError?.code == CXErrorCodeIncomingCallError.Code.callUUIDAlreadyExists.rawValue
+        let result = alreadyReported ? nil : error
         let code = (error as NSError?)?.code
         let reason = code == nil ? "none" : String(code!)
-        Self.trace("new incoming reported; fromPush=\(fromPush) error=\(reason)")
-        if error == nil {
-          self?.reportedUuids.insert(uuid)
-          if !fromPush { self?.dartReportedUuid = uuid }
-          if fromPush {
-            self?.pendingPushUuid = uuid
-            // Yeni arama, onceki aramanin reddini gecersiz kilar.
-            self?.pendingPushEndedAt = nil
-            self?.expirePendingPushRing(uuid)
+        let stage = wasReported ? "existing incoming re-reported" : "new incoming reported"
+        Self.trace("\(stage); fromPush=\(fromPush) error=\(reason)")
+        if result == nil {
+          self.reportedUuids.insert(uuid)
+          if let resolved = report.resolvedUpdate {
+            self.updateCall(uuid, update: resolved)
           }
-        } else {
-          self?.forget(uuid: uuid)
+          if !wasReported && self.pendingPushUuid == uuid {
+            self.expirePendingPushRing(uuid)
+          }
+        } else if !wasReported {
+          self.forget(uuid: uuid)
         }
-        completion(error)
+        report.finish(result)
       }
     }
+    Self.trace("incoming report started; fromPush=\(fromPush) existing=\(wasReported)")
+    if let incomingReporter {
+      incomingReporter(uuid, update, completed)
+    } else {
+      provider?.reportNewIncomingCall(with: uuid, update: update, completion: completed)
+    }
+  }
+
+  private func completeOrJoinIncomingReport(
+    _ uuid: UUID, fromPush: Bool = false, completion: @escaping (Error?) -> Void
+  ) {
+    if let report = incomingReports[uuid] {
+      Self.trace("incoming report joined in-flight; fromPush=\(fromPush)")
+      report.completions.append(completion)
+    } else if fromPush, reportedUuids.contains(uuid), let update = incomingUpdates[uuid] {
+      startIncomingReport(uuid, update: update, fromPush: true, completion: completion)
+    } else {
+      let error = reportedUuids.contains(uuid) ? nil : answerUnavailable()
+      DispatchQueue.main.async { completion(error) }
+    }
+  }
+
+  private func updateCall(_ uuid: UUID, update: CXCallUpdate) {
+    incomingUpdates[uuid] = update
+    if let callUpdater { callUpdater(uuid, update) }
+    else { provider?.reportCall(with: uuid, updated: update) }
+  }
+
+  private func reportCallEnded(_ uuid: UUID, reason: CXCallEndedReason) {
+    if let report = incomingReports[uuid] {
+      // Wait for the initial report to complete before ending it in CallKit.
+      report.cancellationReason = reason
+      return
+    }
+    if let callEndReporter { callEndReporter(uuid, reason) }
+    else { provider?.reportCall(with: uuid, endedAt: Date(), reason: reason) }
   }
 
   /// Devralinan CallKit kimligini Dart'in gercek `callId`'sine tasir; aksi
@@ -1295,6 +1406,12 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       completion(nil)
       return
     }
+    if incomingReports[uuid] != nil && !reportedUuids.contains(uuid) {
+      reportCallEnded(uuid, reason: .remoteEnded)
+      forget(uuid: uuid)
+      completion(nil)
+      return
+    }
     requestTransaction(CXTransaction(action: CXEndCallAction(call: uuid))) { [weak self] error in
       DispatchQueue.main.async {
         let nativeError = error as NSError?
@@ -1307,6 +1424,11 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   }
 
   func providerDidReset(_ provider: CXProvider) {
+    // Clear reservations before completing waiters; late callbacks cannot
+    // restore a call from the previous provider state.
+    let reports = Array(incomingReports.values)
+    incomingReports.removeAll()
+    incomingUpdates.removeAll()
     proximity.reset()
     videoByUuid.removeAll()
     for (_, action) in pendingAnswerActions { action.fail() }
@@ -1318,7 +1440,9 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     callIdByUuid.removeAll()
     reportedUuids.removeAll()
     pendingPushUuid = nil
+    dartReportedUuid = nil
     pendingPushEndedAt = nil
+    reports.forEach { $0.finish(answerUnavailable()) }
   }
 
   func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
@@ -1359,7 +1483,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       Self.trace("parked answer timed out")
       self.pendingAnswerActions.removeValue(forKey: parked)?.fail()
       self.completeAnswer(uuid: parked, error: self.answerUnavailable())
-      self.provider?.reportCall(with: parked, endedAt: Date(), reason: .failed)
+      self.reportCallEnded(parked, reason: .failed)
       // Dart tarafi da bitirilmeli: ekrani kapatmak karsi tarafa kapatma
       // sinyali gondermez ve Dart'in sakladigi erken kabul karari oldugu
       // yerde kalir. Ayrica bitis isaretlenir, yoksa 9. saniyede gelen
@@ -1386,7 +1510,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       guard let self, self.pendingPushUuid == uuid else { return }
       self.pendingPushUuid = nil
       Self.trace("pending push ring expired without a Dart call")
-      self.provider?.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+      self.reportCallEnded(uuid, reason: .failed)
       // Gec gelen teklif bu calmayi yeniden acmasin.
       self.pendingPushEndedAt = Date()
       if let callId = self.callIdByUuid[uuid] { self.onAction?("end", callId) }
@@ -1410,7 +1534,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     pendingPushUuid = nil
     pendingPushEndedAt = Date()
     Self.trace("pending push ring dismissed as remote ended")
-    provider?.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
+    reportCallEnded(uuid, reason: .remoteEnded)
     forget(uuid: uuid)
   }
 
@@ -1431,7 +1555,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     }
     action?.fail()
     completeAnswer(uuid: uuid, error: answerUnavailable())
-    provider?.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+    reportCallEnded(uuid, reason: .failed)
     forget(uuid: uuid)
   }
 
@@ -1439,7 +1563,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     if let answer = action as? CXAnswerCallAction {
       pendingAnswerActions.removeValue(forKey: answer.callUUID)
       completeAnswer(uuid: answer.callUUID, error: answerUnavailable())
-      provider.reportCall(with: answer.callUUID, endedAt: Date(), reason: .failed)
+      reportCallEnded(answer.callUUID, reason: .failed)
       forget(uuid: answer.callUUID)
     }
   }
@@ -1487,6 +1611,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   }
 
   private func configureCallAudio() -> Bool {
+    if let audioConfigurator { return audioConfigurator() }
     let audio = RTCAudioSession.sharedInstance()
     audio.lockForConfiguration()
     defer { audio.unlockForConfiguration() }
@@ -1519,6 +1644,8 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   }
 
   private func forget(uuid: UUID) {
+    let report = incomingReports.removeValue(forKey: uuid)
+    incomingUpdates.removeValue(forKey: uuid)
     proximity.end(uuid)
     reportedUuids.remove(uuid)
     pendingAnswerActions.removeValue(forKey: uuid)?.fail()
@@ -1526,8 +1653,10 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     if uuid == dartReportedUuid { dartReportedUuid = nil }
     videoByUuid.removeValue(forKey: uuid)
     completeAnswer(uuid: uuid, error: answerUnavailable())
-    guard let callId = callIdByUuid.removeValue(forKey: uuid) else { return }
-    uuidByCallId.removeValue(forKey: callId)
+    if let callId = callIdByUuid.removeValue(forKey: uuid) {
+      uuidByCallId.removeValue(forKey: callId)
+    }
+    report?.finish(answerUnavailable())
   }
 }
 
@@ -1550,4 +1679,3 @@ final class SecureChatContactEditorDelegate: NSObject, CNContactViewControllerDe
     viewController.navigationController?.dismiss(animated: true)
   }
 }
-
