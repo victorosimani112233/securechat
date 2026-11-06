@@ -65,7 +65,12 @@ flutter pub get >/dev/null
 ok "SecureChatCrypto.xcframework hazir"
 
 step "Arsiv ve App Store imzali IPA"
-mapfile -t defines < <(securechat_dart_defines)
+# `mapfile` bash 4 ile geldi; macOS hala bash 3.2 ile geliyor ve betik
+# "mapfile: command not found" ile duruyordu. Dongu her iki surumde calisir.
+defines=()
+while IFS= read -r define; do
+  defines+=("$define")
+done < <(securechat_dart_defines)
 flutter build ipa \
   --release \
   --export-method app-store \
