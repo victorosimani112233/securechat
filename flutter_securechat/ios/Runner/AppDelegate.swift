@@ -1086,6 +1086,16 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   /// cozup raporladiginda IKINCI bir CallKit aramasi acilir: telefon ikinci
   /// kez calar, jenerik adli ilk arama kimse bitirmedigi icin ayakta kalir ve
   /// o aramaya basilan reddet/cevapla Dart'a hic ulasmaz.
+  /// Dart'in bildirdigi, hala ekranda olan arama.
+  ///
+  /// Teklif canli soketten gelirse push'tan ONCE Dart raporlar; o anda
+  /// `pendingPushUuid` henuz bos oldugu icin devralma olmuyor ve hemen
+  /// ardindan gelen push IKINCI bir CallKit aramasi aciyordu. Kullanici o
+  /// ikinci, jenerik adli aramayi kabul ediyor, Dart onu tanimadigi icin
+  /// cevap hicbir yere gitmiyor ve arama "basarisiz" olup kapaniyordu
+  /// (2026-11-06 cihaz olcumu: teklif push'u 2 ms gecti, ardindan iki
+  /// `new incoming reported` satiri).
+  private var dartReportedUuid: UUID?
   private var pendingPushUuid: UUID?
   /// Push aramasi, Dart raporu gelmeden kullanici tarafindan kapatildiysa
   /// kapanma ani. Gercek rapor bu pencere icinde gelirse telefon yeniden
@@ -1158,6 +1168,15 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     update.localizedCallerName = peerName
     update.hasVideo = hasVideo
 
+    if fromPush, let existing = dartReportedUuid, reportedUuids.contains(existing) {
+      // Dart bu aramayi zaten bildirdi. Apple her VoIP push'u icin bir
+      // arama bildirilmesini sart kosuyor; var olan aramanin GUNCELLENMESI
+      // bunu karsilar ve ikinci bir ekran acilmaz.
+      Self.trace("push folded into the Dart call")
+      provider?.reportCall(with: existing, updated: update)
+      DispatchQueue.main.async { completion(nil) }
+      return
+    }
     if !fromPush {
       // Kullanici push aramasini zaten reddetmis: yeniden caldirmak yerine
       // Dart'a bitirme eylemi verilir, karsi taraf RINGING'de kalmaz.
@@ -1174,6 +1193,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       if let pending = pendingPushUuid {
         pendingPushUuid = nil
         Self.trace("push ring taken over by the Dart call")
+        dartReportedUuid = pending
         rebind(uuid: pending, to: callId)
         videoByUuid[pending] = hasVideo
         provider?.reportCall(with: pending, updated: update)
@@ -1202,6 +1222,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
         Self.trace("new incoming reported; fromPush=\(fromPush) error=\(reason)")
         if error == nil {
           self?.reportedUuids.insert(uuid)
+          if !fromPush { self?.dartReportedUuid = uuid }
           if fromPush {
             self?.pendingPushUuid = uuid
             // Yeni arama, onceki aramanin reddini gecersiz kilar.
@@ -1502,6 +1523,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     reportedUuids.remove(uuid)
     pendingAnswerActions.removeValue(forKey: uuid)?.fail()
     if uuid == pendingPushUuid { pendingPushUuid = nil }
+    if uuid == dartReportedUuid { dartReportedUuid = nil }
     videoByUuid.removeValue(forKey: uuid)
     completeAnswer(uuid: uuid, error: answerUnavailable())
     guard let callId = callIdByUuid.removeValue(forKey: uuid) else { return }
