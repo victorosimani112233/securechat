@@ -112,7 +112,7 @@ cat > "$export_plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>method</key><string>app-store</string>
+  <key>method</key><string>app-store-connect</string>
   <key>teamID</key><string>$team_id</string>
   <key>signingStyle</key><string>automatic</string>
   <key>uploadSymbols</key><true/>
@@ -131,7 +131,18 @@ xcodebuild -exportArchive \
   -authenticationKeyPath "$key_file" \
   -authenticationKeyID "$key_id" \
   -authenticationKeyIssuerID "$issuer" \
-  || die "Ihracat basarisiz. Xcode ciktisina bakin."
+  || die "Ihracat basarisiz.
+
+         'Cloud signing permission error' yaziyorsa anahtarin YETKISI
+         yetmiyor: bulut imzalama (sertifika ve profil uretmek) icin
+         App Store Connect API anahtari ADMIN erisimli olmali. App Manager
+         yalniz YUKLEMEYE yetiyor. Anahtarin rolu sonradan degistirilemez;
+         Users and Access > Integrations > Keys altinda Admin erisimli YENI
+         bir anahtar uretip eskisini iptal edin.
+
+         Alternatif: Xcode > Settings > Accounts'a Apple ID ile bir kez
+         giris yapin; Xcode dagitim sertifikasini kendisi uretir ve bu
+         betik yuklemeyi mevcut anahtarla yapar."
 
 ipa="$(ls -t build/ios/ipa/*.ipa 2>/dev/null | head -1)"
 [[ -n "$ipa" ]] || die "IPA uretilmedi."
