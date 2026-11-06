@@ -4,6 +4,11 @@
 # `ios_build.sh` yalniz BAGLI CIHAZA kurar; magaza dagitimi ayri bir imza ve
 # yukleme adimi istiyor. Bu betik o adimi tek komuta indiriyor.
 #
+# Xcode'da oturum acmaya GEREK YOK: sertifika, profil, imza ve yukleme
+# tamami App Store Connect API anahtariyla yapilir. Oturumsuz bir makinede
+# `flutter build ipa` "No Accounts / No signing certificate iOS
+# Distribution" ile duruyordu.
+#
 # ONKOSULLAR (bir kez):
 #   1. App Store Connect'te `com.elcim.app` icin uygulama kaydi acilmis olmali.
 #   2. App Store Connect API anahtari: Users and Access > Integrations > Keys.
@@ -12,6 +17,8 @@
 #   3. Key ID ve Issuer ID ortamdan verilir:
 #        export SECURECHAT_ASC_KEY_ID=XXXXXXXXXX
 #        export SECURECHAT_ASC_ISSUER_ID=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+#   4. Takim kimligi varsayilan olarak 64VF59U75L; farkliysa:
+#        export SECURECHAT_APPLE_TEAM_ID=XXXXXXXXXX
 #
 # Kullanim:
 #   ./tool/ios_testflight.sh              # derle, dogrula, yukle
@@ -38,6 +45,9 @@ cd "$project_directory"
 upload=1
 [[ "${1:-}" == "--no-upload" ]] && upload=0
 
+# Apple Developer takim kimligi. Sunucudaki APNs yapilandirmasiyla ayni deger.
+team_id="${SECURECHAT_APPLE_TEAM_ID:-64VF59U75L}"
+
 # shellcheck source=tool/ios_defines.sh
 source "$script_directory/ios_defines.sh"
 
@@ -59,36 +69,6 @@ trace="${SECURECHAT_VOIP_TRACE:-false}"
 [[ "$trace" == "false" ]] || ok "UYARI: SECURECHAT_VOIP_TRACE=$trace"
 ok "SECURECHAT_VOIP_TRACE=$trace"
 
-step "Paketler ve kripto cekirdegi"
-flutter pub get >/dev/null
-./tool/build_native_crypto.sh ios
-ok "SecureChatCrypto.xcframework hazir"
-
-step "Arsiv ve App Store imzali IPA"
-# `mapfile` bash 4 ile geldi; macOS hala bash 3.2 ile geliyor ve betik
-# "mapfile: command not found" ile duruyordu. Dongu her iki surumde calisir.
-defines=()
-while IFS= read -r define; do
-  defines+=("$define")
-done < <(securechat_dart_defines)
-flutter build ipa \
-  --release \
-  --export-method app-store \
-  --obfuscate \
-  --split-debug-info=build/private_symbols/ios \
-  "${defines[@]}" \
-  --dart-define=SECURECHAT_VOIP_TRACE="$trace"
-
-ipa="$(ls -t build/ios/ipa/*.ipa 2>/dev/null | head -1)"
-[[ -n "$ipa" ]] || die "IPA uretilmedi. Yukaridaki Xcode ciktisina bakin."
-ok "$ipa"
-shasum -a 256 "$ipa"
-
-if [[ "$upload" != "1" ]]; then
-  step "Yukleme atlandi (--no-upload)"
-  exit 0
-fi
-
 step "App Store Connect kimligi"
 key_id="${SECURECHAT_ASC_KEY_ID:-}"
 issuer="${SECURECHAT_ASC_ISSUER_ID:-}"
@@ -97,6 +77,71 @@ issuer="${SECURECHAT_ASC_ISSUER_ID:-}"
 key_file="$HOME/.appstoreconnect/private_keys/AuthKey_$key_id.p8"
 [[ -r "$key_file" ]] || die "Anahtar bulunamadi: $key_file"
 ok "AuthKey_$key_id.p8"
+
+step "Paketler ve kripto cekirdegi"
+flutter pub get >/dev/null
+./tool/build_native_crypto.sh ios
+ok "SecureChatCrypto.xcframework hazir"
+
+step "Arsiv"
+# `mapfile` bash 4 ile geldi; macOS hala bash 3.2 ile geliyor ve betik
+# "mapfile: command not found" ile duruyordu. Dongu her iki surumde calisir.
+defines=()
+while IFS= read -r define; do
+  defines+=("$define")
+done < <(securechat_dart_defines)
+# Yalniz ARSIV uretilir. `flutter build ipa`'nin kendi ihracat adimi
+# Xcode'da oturum acilmis bir Apple ID ariyor ve bu makinede yok:
+# "No Accounts / No signing certificate iOS Distribution". Ihracati asagida
+# App Store Connect API anahtariyla kendimiz yapiyoruz; boylece derleme
+# makinesi bir arayuz oturumuna bagimli kalmiyor.
+flutter build xcarchive \
+  --obfuscate \
+  --split-debug-info=build/private_symbols/ios \
+  "${defines[@]}" \
+  --dart-define=SECURECHAT_VOIP_TRACE="$trace"
+
+archive="build/ios/archive/Runner.xcarchive"
+[[ -d "$archive" ]] || die "Arsiv uretilmedi: $archive"
+ok "$archive"
+
+step "App Store imzali IPA (API anahtariyla)"
+export_plist="$(mktemp -t elcim-export).plist"
+cat > "$export_plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key><string>app-store</string>
+  <key>teamID</key><string>$team_id</string>
+  <key>signingStyle</key><string>automatic</string>
+  <key>uploadSymbols</key><true/>
+  <key>destination</key><string>export</string>
+</dict>
+</plist>
+PLIST
+rm -rf build/ios/ipa
+# `-allowProvisioningUpdates` eksik sertifika ve profili API anahtariyla
+# uretir; Xcode'da oturum acmaya gerek kalmaz.
+xcodebuild -exportArchive \
+  -archivePath "$archive" \
+  -exportOptionsPlist "$export_plist" \
+  -exportPath build/ios/ipa \
+  -allowProvisioningUpdates \
+  -authenticationKeyPath "$key_file" \
+  -authenticationKeyID "$key_id" \
+  -authenticationKeyIssuerID "$issuer" \
+  || die "Ihracat basarisiz. Xcode ciktisina bakin."
+
+ipa="$(ls -t build/ios/ipa/*.ipa 2>/dev/null | head -1)"
+[[ -n "$ipa" ]] || die "IPA uretilmedi."
+ok "$ipa"
+shasum -a 256 "$ipa"
+
+if [[ "$upload" != "1" ]]; then
+  step "Yukleme atlandi (--no-upload)"
+  exit 0
+fi
 
 step "Dogrulama"
 # Yuklemeden ONCE dogrulamak, Apple tarafinda reddedilecek bir arsivi
