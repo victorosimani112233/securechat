@@ -159,18 +159,14 @@ internal object EmailTemplates {
         <div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;font-size:1px;line-height:1px;color:#F4F2EC;">$preheader&#8203;&#8203;&#8203;&#8203;&#8203;&#8203;&#8203;&#8203;</div>
         <table role="presentation" class="sc-bg" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#F4F2EC;">
           <tr>
-            <td align="center" style="padding:32px 12px 40px;">
+            <td align="center" style="padding:36px 12px 40px;">
               <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;">
-                <tr>
-                  <td align="center" style="padding:0 0 22px;">
-                    <img src="$LOGO_URL" width="64" height="64" alt="$BRAND" style="display:block;width:64px;height:64px;border:0;outline:none;text-decoration:none;border-radius:16px;">
-                  </td>
-                </tr>
                 <tr>
                   <td class="sc-card" style="background:#FFFFFF;border:1px solid #DEDAD0;border-radius:18px;">
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                       <tr>
-                        <td class="sc-pad" align="center" style="padding:36px 40px 0;">
+                        <td class="sc-pad" align="center" style="padding:32px 40px 0;">
+                          <img src="$LOGO_URL" width="60" height="60" alt="$BRAND" style="display:block;width:60px;height:60px;margin:0 auto 14px;border:0;outline:none;text-decoration:none;border-radius:15px;">
                           <div class="sc-mute" style="font-family:$FONT;font-size:11px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:#8A929C;">$BRAND</div>
                           <h1 class="sc-head" style="margin:10px 0 0;font-family:$FONT;font-size:23px;line-height:1.3;font-weight:700;color:#1E52D9;">$heading</h1>
                         </td>
