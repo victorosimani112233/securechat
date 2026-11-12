@@ -14,9 +14,14 @@
 #   2. App Store Connect API anahtari: Users and Access > Integrations > Keys.
 #      `.p8` dosyasi BIR KEZ indirilir ve su ada konur:
 #        ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8
-#   3. Key ID ve Issuer ID ortamdan verilir:
+#   3. Key ID ve Issuer ID: ya ortamdan
 #        export SECURECHAT_ASC_KEY_ID=XXXXXXXXXX
 #        export SECURECHAT_ASC_ISSUER_ID=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+#      ya da bir kez yerel dosyalara yazilir (her terminalde hazir olur):
+#        echo XXXXXXXXXX > ~/.appstoreconnect/key_id
+#        echo aaaaaaaa-.. > ~/.appstoreconnect/issuer_id
+#      Dizinde tek bir .p8 varsa Key ID dosya adindan okunur; ayrintisi
+#      `tool/ios_asc_env.sh` basliginda.
 #   4. Takim kimligi varsayilan olarak 64VF59U75L; farkliysa:
 #        export SECURECHAT_APPLE_TEAM_ID=XXXXXXXXXX
 #
@@ -70,10 +75,20 @@ trace="${SECURECHAT_VOIP_TRACE:-false}"
 ok "SECURECHAT_VOIP_TRACE=$trace"
 
 step "App Store Connect kimligi"
+# Kimlik ortamda yoksa ~/.appstoreconnect altindaki yerel dosyalardan okunur;
+# boylece her yeni terminalde elle `export` etmek gerekmiyor.
+# shellcheck source=tool/ios_asc_env.sh
+source "$script_directory/ios_asc_env.sh"
 key_id="${SECURECHAT_ASC_KEY_ID:-}"
 issuer="${SECURECHAT_ASC_ISSUER_ID:-}"
+asc_directory="${SECURECHAT_ASC_DIR:-$HOME/.appstoreconnect}"
 [[ -n "$key_id" && -n "$issuer" ]] \
-  || die "SECURECHAT_ASC_KEY_ID ve SECURECHAT_ASC_ISSUER_ID gerekli (bkz. betik basligi)."
+  || die "App Store Connect kimligi eksik. Ya ortama verin:
+           export SECURECHAT_ASC_KEY_ID=XXXXXXXXXX
+           export SECURECHAT_ASC_ISSUER_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+         ya da bir kez su dosyalara yazin:
+           echo <KEY_ID>    > $asc_directory/key_id
+           echo <ISSUER_ID> > $asc_directory/issuer_id"
 key_file="$HOME/.appstoreconnect/private_keys/AuthKey_$key_id.p8"
 [[ -r "$key_file" ]] || die "Anahtar bulunamadi: $key_file"
 ok "AuthKey_$key_id.p8"
@@ -166,6 +181,17 @@ step "Yukleme"
 xcrun altool --upload-app -f "$ipa" -t ios \
   --apiKey "$key_id" --apiIssuer "$issuer" \
   || die "Yukleme basarisiz."
+
+# Calistigi kanitlanan kimligi sabitle: dizinde birden fazla anahtar varsa
+# bir sonraki kosu hangisinin Admin oldugunu sormak zorunda kalmasin.
+if [[ ! -e "$asc_directory/key_id" ]]; then
+  printf '%s\n' "$key_id" > "$asc_directory/key_id" 2>/dev/null \
+    && ok "Kimlik sabitlendi: $asc_directory/key_id"
+fi
+if [[ ! -e "$asc_directory/issuer_id" ]]; then
+  printf '%s\n' "$issuer" > "$asc_directory/issuer_id" 2>/dev/null \
+    && ok "Issuer sabitlendi: $asc_directory/issuer_id"
+fi
 
 cat <<'INFO'
 
