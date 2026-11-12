@@ -11,18 +11,18 @@ internal object EmailTemplates {
 
     enum class Purpose(val subject: String, val heading: String, val intro: String) {
         REGISTRATION(
-            subject = "SecureChat — Doğrulama Kodu",
-            heading = "SecureChat Doğrulama",
+            subject = "ELÇİM — Doğrulama Kodu",
+            heading = "ELÇİM Doğrulama",
             intro = "Hesabınızı doğrulamak için aşağıdaki kodu kullanın:",
         ),
         ACCOUNT_RECOVERY(
-            subject = "SecureChat — Hesap Kurtarma Kodu",
-            heading = "SecureChat Hesap Kurtarma",
+            subject = "ELÇİM — Hesap Kurtarma Kodu",
+            heading = "ELÇİM Hesap Kurtarma",
             intro = "Hesabınıza yeniden giriş yapmak için aşağıdaki kodu kullanın:",
         ),
         RECOVERY_ENROLLMENT(
-            subject = "SecureChat — Kurtarma E-postası Doğrulama",
-            heading = "SecureChat Kurtarma E-postası",
+            subject = "ELÇİM — Kurtarma E-postası Doğrulama",
+            heading = "ELÇİM Kurtarma E-postası",
             intro = "Bu adresi hesabınızın kurtarma e-postası yapmak için aşağıdaki kodu kullanın:",
         ),
     }
@@ -31,7 +31,7 @@ internal object EmailTemplates {
 
     /** Hesap yeni bir cihazda kurtarildiginda giden kodsuz bildirim. */
     fun recoveredOnNewDevice(): Mail {
-        val heading = "SecureChat Hesap Kurtarıldı"
+        val heading = "ELÇİM Hesap Kurtarıldı"
         val body = "Hesabınız bu e-posta adresiyle yeni bir cihazda kurtarıldı. " +
             "Önceki cihazınızdaki oturum kapatıldı."
         val warning = "Bunu siz yapmadıysanız hesabınızı hemen yeniden kurtarın ve " +
@@ -43,7 +43,7 @@ internal object EmailTemplates {
               <p style="color:#b3261e">$warning</p>
             </body></html>
         """.trimIndent()
-        return Mail("SecureChat — Hesabınız yeni bir cihazda kurtarıldı", html, "$heading\n\n$body\n\n$warning")
+        return Mail("ELÇİM — Hesabınız yeni bir cihazda kurtarıldı", html, "$heading\n\n$body\n\n$warning")
     }
 
     fun code(purpose: Purpose, code: String): Mail {

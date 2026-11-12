@@ -17,11 +17,11 @@ private val log = LoggerFactory.getLogger("EmailService")
  * Kendi sunucundaki SMTP'yi kullan (Postfix, Mailcow, vb.).
  *
  * Env variables:
- *   SMTP_HOST       — ornek: mail.securechat.com
+ *   SMTP_HOST       — ornek: mail.elcim.com.tr
  *   SMTP_PORT       — ornek: 587 (STARTTLS) veya 465 (SSL)
  *   SMTP_USERNAME   — SMTP authentication username
  *   SMTP_PASSWORD   — SMTP authentication password
- *   SMTP_FROM       — gonderici adresi (ornek: noreply@securechat.com)
+ *   SMTP_FROM       — gonderici adresi (ornek: noreply@elcim.com.tr)
  *   SMTP_TLS        — "starttls" (default), "ssl", veya "none"
  */
 object EmailService {
@@ -121,7 +121,7 @@ object EmailService {
         }
         return try {
             val message = MimeMessage(session).apply {
-                setFrom(InternetAddress(fromAddress!!, "SecureChat"))
+                setFrom(InternetAddress(fromAddress!!, "ELÇİM", "UTF-8"))
                 setRecipient(Message.RecipientType.TO, InternetAddress(to))
                 this.subject = subject
                 if (textBody != null) {

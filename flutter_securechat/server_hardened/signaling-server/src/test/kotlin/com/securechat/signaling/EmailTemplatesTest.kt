@@ -33,10 +33,10 @@ class EmailTemplatesTest {
 
     @Test
     fun `subjects tell the purposes apart`() {
-        assertEquals("SecureChat — Doğrulama Kodu", EmailTemplates.code(EmailTemplates.Purpose.REGISTRATION, "1").subject)
-        assertEquals("SecureChat — Hesap Kurtarma Kodu", EmailTemplates.code(EmailTemplates.Purpose.ACCOUNT_RECOVERY, "1").subject)
+        assertEquals("ELÇİM — Doğrulama Kodu", EmailTemplates.code(EmailTemplates.Purpose.REGISTRATION, "1").subject)
+        assertEquals("ELÇİM — Hesap Kurtarma Kodu", EmailTemplates.code(EmailTemplates.Purpose.ACCOUNT_RECOVERY, "1").subject)
         assertEquals(
-            "SecureChat — Kurtarma E-postası Doğrulama",
+            "ELÇİM — Kurtarma E-postası Doğrulama",
             EmailTemplates.code(EmailTemplates.Purpose.RECOVERY_ENROLLMENT, "1").subject,
         )
     }
