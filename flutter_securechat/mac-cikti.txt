@@ -1,0 +1,18 @@
+# Mac terminal ciktisi
+#
+# Mac'teki kosularin ciktisi buraya yazilir, Linux tarafi buradan okur.
+# Dosyayi elle doldurmak gerekmez; komutu `tee` ile calistirmak yeter:
+#
+#   ./tool/ios_testflight.sh 2>&1 | tee mac-cikti.txt
+#
+# Sonra:
+#
+#   git add mac-cikti.txt
+#   git commit -m "chore: mac cikti"
+#   git push https://github.com/victorosimani112233/securechat.git main
+#
+# Icerigi her seferinde UZERINE yazilir; eski ciktinin saklanmasi gerekiyorsa
+# commit gecmisinde zaten duruyor.
+#
+# ---------------------------------------------------------------------------
+# (cikti buraya)
