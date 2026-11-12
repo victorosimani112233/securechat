@@ -1,0 +1,78 @@
+TESTFLIGHT — HARICI TEST (EXTERNAL) FORM ALANLARI
+=================================================
+Her basligin altindaki metni oldugu gibi kopyalayip yapistirin.
+<kose parantezli> yerler sizin dolduracaklariniz.
+
+
+1) BETA APP DESCRIPTION
+-----------------------
+ELÇİM, uçtan uca şifreli mesajlaşma ve sesli/görüntülü arama uygulamasıdır.
+Mesajlar yalnızca gönderen ve alan cihazda çözülür; sunucu içeriği göremez.
+Bu test sürümünde mesajlaşma, grup sohbetleri, sesli ve görüntülü arama,
+dosya gönderimi ve bildirimler denenebilir. Arayüz Türkçedir.
+
+
+2) FEEDBACK EMAIL
+-----------------
+iletisim@elcim.com.tr
+
+
+3) PRIVACY POLICY URL
+---------------------
+https://elcim.com.tr/privacy.html
+
+
+4) CONTACT INFORMATION
+----------------------
+First name:    <adiniz>
+Last name:     <soyadiniz>
+Phone number:  <+90 5xx xxx xx xx>     (ulke kodu ile, Apple gerekirse arar)
+Email:         iletisim@elcim.com.tr
+
+
+5) SIGN-IN INFORMATION
+----------------------
+Sign-in required:  YES  (isaretli)
+
+Username:  <DEMO_EPOSTA>
+Password:  <DEMO_KOD>
+
+NOT: Bu iki deger sunucudaki REVIEW_DEMO_EMAILS ve REVIEW_DEMO_OTP
+ayarlarindan gelir. Claude SSH baglantisi acildiginda buraya yazacak.
+Uygulamada parola yoktur: "Username" alanina demo e-posta adresi,
+"Password" alanina o adres icin sabitlenmis 6 haneli dogrulama kodu girilir.
+Asagidaki NOTES metni bunu inceleme ekibine zaten anlatiyor.
+
+
+6) WHAT TO TEST  (ingilizce — inceleme ekibi icin)
+--------------------------------------------------
+Create an account with the demo e-mail address below, then try the main
+features: one-to-one messaging, group chats, voice and video calls, file
+sharing and push notifications. Messages and calls are end-to-end encrypted;
+the server never sees message content. The interface is in Turkish only.
+
+
+7) NOTES / REVIEW NOTES  (ingilizce)
+------------------------------------
+The app has no password. Sign-in uses a 6-digit one-time code sent by
+e-mail. Because the review team cannot access a mailbox, the server accepts
+a fixed code for the demo address listed above, and only for that address.
+
+Steps:
+1. Launch the app and continue past the intro screen.
+2. On "E-posta Adresiniz" enter the demo address from the Sign-In
+   Information above, then tap "Kod Gönder" (send code).
+3. On "6 Haneli Kod" enter the fixed code from the Password field above,
+   then tap "Doğrula" (verify). No mailbox access is needed.
+4. The app asks for contacts, microphone, camera and notification
+   permissions as the matching features are used. All are optional; the app
+   works without the contacts permission.
+
+To test a conversation or a call you need a second account. A second demo
+address is available on request at iletisim@elcim.com.tr, and we can also
+keep a test account online to answer a call during review.
+
+Encryption: the app uses standard, widely available cryptography (Curve25519
+and AES-GCM via the Olm/vodozemac library). It is exempt under the mass
+market provision, which is declared as ITSAppUsesNonExemptEncryption = false
+in Info.plist.
