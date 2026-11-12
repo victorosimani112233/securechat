@@ -38,6 +38,20 @@ esac
      ./tool/ios_testflight.sh 2>&1 | tee $target
      ya da: ./tool/mac_cikti_gonder.sh --pano"
 
+# Panodan gelen icerik cogu zaman yalniz KOMUT satiri oluyor: kullanici
+# komutu secip kopyaliyor, ciktiyi degil. Bes satirdan kisa bir dosya
+# neredeyse her zaman budur ve karsi tarafa bos bir tur yaptiriyor.
+lines="$(wc -l < "$target" | tr -d ' ')"
+if (( lines < 5 )) && [[ "${2:-}" != "--zorla" ]]; then
+  printf 'Dosyada yalniz %s satir var:\n' "$lines" >&2
+  sed 's/^/  | /' "$target" >&2
+  die "Bu bir kosu ciktisina benzemiyor; gondermedim.
+     Terminalde Cmd+A ile TUMUNU secip Cmd+C yapin, sonra tekrar deneyin.
+     Daha saglami, komutu calistirirken yazdirmak:
+       ./tool/ios_testflight.sh 2>&1 | tee $target
+     Gercekten bu kisa metni gondermek istiyorsaniz: $0 ${1:---pano} --zorla"
+fi
+
 # Renk kodlarini at.
 sed $'s/\033\\[[0-9;]*m//g' "$target" > "$target.tmp" && mv "$target.tmp" "$target"
 
