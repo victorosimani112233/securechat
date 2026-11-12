@@ -1,1 +1,66 @@
-./tool/ios_testflight.sh --upload-only
+grj@GRJ-MacBook-Pro flutter_securechat % git pull
+remote: Enumerating objects: 17, done.
+remote: Counting objects: 100% (15/15), done.
+remote: Compressing objects: 100% (4/4), done.
+remote: Total 9 (delta 7), reused 7 (delta 5), pack-reused 0 (from 0)
+Unpacking objects: 100% (9/9), 1.82 KiB | 206.00 KiB/s, done.
+From https://github.com/victorosimani112233/securechat
+   6d98e60..8e56979  main       -> origin/main
+Updating f9308f0..8e56979
+Fast-forward
+ flutter_securechat/tool/ios_testflight.sh | 28 +++++++++++++++++++++++++---
+ 1 file changed, 25 insertions(+), 3 deletions(-)
+grj@GRJ-MacBook-Pro flutter_securechat % echo "$SECURECHAT_ASC_KEY_ID"
+NNSHU85HVX
+grj@GRJ-MacBook-Pro flutter_securechat % SECURECHAT_ASC_KEY_ID
+zsh: command not found: SECURECHAT_ASC_KEY_ID
+grj@GRJ-MacBook-Pro flutter_securechat % git pull
+Already up to date.
+grj@GRJ-MacBook-Pro flutter_securechat % ./tool/ios_testflight.sh --upload-only
+grj@GRJ-MacBook-Pro flutter_securechat % 
+grj@GRJ-MacBook-Pro flutter_securechat % 
+grj@GRJ-MacBook-Pro flutter_securechat % clear                        
+
+
+
+grj@GRJ-MacBook-Pro flutter_securechat % ./tool/ios_testflight.sh --upload-only  
+
+==> Kapi: imza depodaki degerlerde mi
+    OK Imza degerleri depodaki halinde
+
+==> Izler KAPALI (magaza arsivi)
+    OK SECURECHAT_VOIP_TRACE=false
+
+==> App Store Connect kimligi
+    OK AuthKey_NNSHU85HVX.p8
+
+==> Mevcut IPA
+    OK build/ios/ipa/elcim.ipa
+8ae1924b73c492d842e4c25b378961f0601e9e232762f16b124e844be107bb47  build/ios/ipa/elcim.ipa
+
+==> Yukleme
+Running altool at path '/Applications/Xcode.app/Contents/SharedFrameworks/ContentDelivery.framework/Resources/altool'...
+
+2026-11-12 16:04:58.105  INFO: [ContentDelivery.Uploader.102D76D10] 
+==========================================
+UPLOAD SUCCEEDED with no errors
+Delivery UUID: 39173a70-9098-492c-9766-9019efcd9153
+Transferred 32155283 bytes in 1.36 minutes (394.38KB/s, 3.155Mbps)
+==========================================
+No errors uploading archive at 'build/ios/ipa/elcim.ipa'.
+
+    Yuklendi. App Store Connect tarafinda kalan adimlar:
+      1. Build isleniyor (genelde 5-15 dakika). Bitince TestFlight'ta gorunur.
+      2. Export compliance: sifreleme KULLANILIYOR, standart kriptografi
+         istisnasi. Ilk build'de bir kez sorulur.
+      3. Dahili test (kendi ekibin) incelemesizdir. HARICI test icin Beta App
+         Review gerekiyor.
+      4. SUNUCU: `APNS_VOIP_HOST` satirini dev.env'den SIL ve sunucuyu
+         yeniden baslat. TestFlight derlemesi production APNs kullanir;
+         sandbox satiri kalirsa aramalar BadDeviceToken alir.
+grj@GRJ-MacBook-Pro flutter_securechat % ./tool/mac_cikti_gonder.sh --pano
+OK   cikti yedeklendi: /var/folders/_f/8_zl4wh918d9rqv2b665_pcr0000gn/T//mac-cikti.lxHtQ5 (0 satir)
+OK   gonderildi: 3bda7b2
+
+Linux tarafi artik okuyabilir.
+grj@GRJ-MacBook-Pro flutter_securechat % 
