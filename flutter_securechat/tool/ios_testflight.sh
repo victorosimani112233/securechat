@@ -26,8 +26,9 @@
 #        export SECURECHAT_APPLE_TEAM_ID=XXXXXXXXXX
 #
 # Kullanim:
-#   ./tool/ios_testflight.sh              # derle, dogrula, yukle
-#   ./tool/ios_testflight.sh --no-upload  # yalniz IPA uret
+#   ./tool/ios_testflight.sh               # derle, dogrula, yukle
+#   ./tool/ios_testflight.sh --no-upload   # yalniz IPA uret
+#   ./tool/ios_testflight.sh --upload-only # elde duran IPA'yi yeniden yukle
 #
 # SUNUCU UYARISI: TestFlight derlemesi PRODUCTION APNs kullanir. Canli
 # sunucuda `APNS_VOIP_HOST=api.sandbox.push.apple.com` satiri DURDUGU SURECE
@@ -48,7 +49,16 @@ project_directory="$(cd "$script_directory/.." && pwd)"
 cd "$project_directory"
 
 upload=1
-[[ "${1:-}" == "--no-upload" ]] && upload=0
+upload_only=0
+case "${1:-}" in
+  "")              ;;
+  "--no-upload")   upload=0 ;;
+  # Yukleme aga takilip yarida kalirsa bastan derlemeye gerek yok: uretilmis
+  # IPA oldugu gibi yeniden gonderilir (2026-11-12'de boyle oldu, altool
+  # NSURLErrorDomain -1005 ile parcalari yeniden denerken iptal edildi).
+  "--upload-only") upload_only=1 ;;
+  *) printf 'Bilinmeyen secenek: %s (--no-upload | --upload-only)\n' "$1" >&2; exit 2 ;;
+esac
 
 # Apple Developer takim kimligi. Sunucudaki APNs yapilandirmasiyla ayni deger.
 team_id="${SECURECHAT_APPLE_TEAM_ID:-64VF59U75L}"
@@ -92,6 +102,17 @@ asc_directory="${SECURECHAT_ASC_DIR:-$HOME/.appstoreconnect}"
 key_file="$HOME/.appstoreconnect/private_keys/AuthKey_$key_id.p8"
 [[ -r "$key_file" ]] || die "Anahtar bulunamadi: $key_file"
 ok "AuthKey_$key_id.p8"
+
+# --upload-only: derleme ve dogrulama adimlarinin tamami atlanir, elde duran
+# IPA dogrudan yuklenir. Asagidaki `else` bloku normal akis.
+if [[ "$upload_only" == "1" ]]; then
+  step "Mevcut IPA"
+  ipa="$(ls -t build/ios/ipa/*.ipa 2>/dev/null | head -1)"
+  [[ -n "$ipa" ]] || die "build/ios/ipa altinda IPA yok.
+         Once --upload-only olmadan calistirin."
+  ok "$ipa"
+  shasum -a 256 "$ipa"
+else
 
 step "Paketler ve kripto cekirdegi"
 flutter pub get >/dev/null
@@ -176,6 +197,7 @@ xcrun altool --validate-app -f "$ipa" -t ios \
   --apiKey "$key_id" --apiIssuer "$issuer" \
   || die "Dogrulama basarisiz; yukleme yapilmadi."
 ok "Arsiv gecerli"
+fi
 
 step "Yukleme"
 xcrun altool --upload-app -f "$ipa" -t ios \
