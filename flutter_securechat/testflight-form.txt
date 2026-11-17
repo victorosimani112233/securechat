@@ -44,12 +44,22 @@ Uygulamada parola yoktur: "Username" alanina demo e-posta adresi,
 Asagidaki NOTES metni bunu inceleme ekibine zaten anlatiyor.
 
 
-6) WHAT TO TEST  (ingilizce — inceleme ekibi icin)
---------------------------------------------------
-Create an account with the demo e-mail address below, then try the main
-features: one-to-one messaging, group chats, voice and video calls, file
-sharing and push notifications. Messages and calls are end-to-end encrypted;
-the server never sees message content. The interface is in Turkish only.
+6) WHAT TO TEST
+---------------
+Ilk paragraf testcilere TestFlight uygulamasinda gorunur, o yuzden Turkce.
+Ikincisi inceleme ekibi icin; demo girisi orada da tekrarlanmali.
+
+Bu sürümde denenmesi gerekenler: hesap açma ve e-posta doğrulaması,
+birebir mesajlaşma, grup sohbeti, sesli ve görüntülü arama, fotoğraf
+ve dosya gönderme, uygulama kapalıyken gelen bildirim ve arama.
+Mesajlar ve aramalar uçtan uca şifrelidir; sunucu içeriği göremez.
+Takıldığınız yeri iletisim@elcim.com.tr adresine yazın.
+
+For the review team: please sign in with the demo address given in the
+App Review Information, then try one-to-one messaging, a group chat, a
+voice call and a video call. The app has no password; sign-in uses a
+6-digit code and the demo address accepts a fixed code, so no mailbox
+access is needed. The interface is in Turkish only.
 
 
 7) NOTES / REVIEW NOTES  (ingilizce)
