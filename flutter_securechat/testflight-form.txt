@@ -34,14 +34,22 @@ Email:         iletisim@elcim.com.tr
 ----------------------
 Sign-in required:  YES  (isaretli)
 
-Username:  <DEMO_EPOSTA>
-Password:  <DEMO_KOD>
+Username:  review1@elcim.com.tr
+Password:  <6 haneli demo kod — sohbette verildi, sunucuda REVIEW_DEMO_OTP>
 
-NOT: Bu iki deger sunucudaki REVIEW_DEMO_EMAILS ve REVIEW_DEMO_OTP
-ayarlarindan gelir. Claude SSH baglantisi acildiginda buraya yazacak.
 Uygulamada parola yoktur: "Username" alanina demo e-posta adresi,
 "Password" alanina o adres icin sabitlenmis 6 haneli dogrulama kodu girilir.
-Asagidaki NOTES metni bunu inceleme ekibine zaten anlatiyor.
+Kodu bilerek bu dosyaya yazmadim; depoya girmesin.
+
+Ikinci bir demo adres daha tanimli: review2@elcim.com.tr (ayni kod). Inceleme
+ekibi mesajlasma ve aramayi denemek icin ikinci bir hesaba ihtiyac duyuyor,
+o yuzden asagidaki NOTES metni ikisini de veriyor.
+
+Demo girisi 2026-12-02 aksami kendiliginden KAPANIR (REVIEW_DEMO_UNTIL).
+Inceleme o tarihten sonraya sarkarsa tarih uzatilmali.
+
+Dogrulandi (2026-11-17, canli sunucu): kod istegi "sent": true donuyor,
+sabit kodla dogrulama HTTP 200 ve kayit anahtari veriyor.
 
 
 6) WHAT TO TEST
@@ -78,9 +86,14 @@ Steps:
    permissions as the matching features are used. All are optional; the app
    works without the contacts permission.
 
-To test a conversation or a call you need a second account. A second demo
-address is available on request at iletisim@elcim.com.tr, and we can also
-keep a test account online to answer a call during review.
+To test a conversation or a call you need two accounts. Two demo addresses
+are available and both accept the same fixed code:
+    review1@elcim.com.tr
+    review2@elcim.com.tr
+Sign in on one device (or the simulator) with the first address and on a
+second device with the other, then add each other and exchange messages or
+place a call. If a second device is not available, write to
+iletisim@elcim.com.tr and we will keep a test account online to answer.
 
 Encryption: the app uses standard, widely available cryptography (Curve25519
 and AES-GCM via the Olm/vodozemac library). It is exempt under the mass
