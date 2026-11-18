@@ -1,0 +1,132 @@
+# ios_build.sh  (mod: install)
+# baslangic 2026-11-18 11:55:58 +0300, macOS 26.6, arm64
+# commit 172feb0 dal main
+
+[1m==> Depo[0m
+[32m    OK[0m Yerel degisiklikler korundu; otomatik Git guncellemesi atlandi.
+         Secili Xcode takimi korunuyor. Yeni kod gerekiyorsa git pull'u elle calistirin.
+
+[1m==> Xcode[0m
+[32m    OK[0m Xcode 26.2
+[32m    OK[0m iPhoneOS SDK
+
+[1m==> Flutter[0m
+[32m    OK[0m Flutter 3.44.9 • channel stable • https://github.com/flutter/flutter.git
+
+[1m==> Rust[0m
+info: component rust-std for target aarch64-apple-ios is up to date
+info: component rust-std for target aarch64-apple-ios-sim is up to date
+[32m    OK[0m rustc 1.99.0 (b940084d7 2026-09-28), hedefler aarch64-apple-ios(-sim)
+
+[1m==> Cihaz[0m
+[32m    OK[0m 00008140-000228900229401C
+
+[1m==> Paketler ve kripto cekirdegi[0m
+info: component rust-std for target aarch64-apple-ios is up to date
+info: component rust-std for target aarch64-apple-ios-sim is up to date
+
+== iOS derlemesi: cihaz + simulator
+    Finished `release` profile [optimized] target(s) in 0.14s
+    Finished `release` profile [optimized] target(s) in 0.11s
+xcframework successfully written out to: /Users/grj/Desktop/securechat/flutter_securechat/ios/SecureChatCrypto/Artifacts/SecureChatCrypto.xcframework
+
+== iOS tamam: /Users/grj/Desktop/securechat/flutter_securechat/ios/SecureChatCrypto/Artifacts/SecureChatCrypto.xcframework
+
+== Bitti
+[32m    OK[0m SecureChatCrypto.xcframework hazir
+
+[1m==> Release derleme (canli sunucu)[0m
+Resolving dependencies...
+Downloading packages...
+  _flutterfire_internals 1.3.76 (1.4.0 available)
+  clock 1.1.2 (1.1.3 available)
+  code_assets 1.2.1 (2.2.0 available)
+  connectivity_plus 7.3.1 (7.3.2 available)
+  cross_file 0.3.5+4 (0.4.0 available)
+  crypto 3.0.7 (3.0.8 available)
+  dart_webrtc 1.8.1 (1.8.2 available)
+  dbus 0.7.14 (0.8.0 available)
+  file_picker 10.3.10 (13.4.0 available)
+  file_selector_linux 0.9.4 (0.9.4+1 available)
+  file_selector_macos 0.9.5 (0.9.5+2 available)
+  file_selector_windows 0.9.3+5 (0.9.3+6 available)
+  firebase_core 4.13.0 (5.2.0 available)
+  firebase_core_platform_interface 8.1.0 (8.2.0 available)
+  firebase_core_web 3.10.0 (4.2.0 available)
+  firebase_messaging 16.5.0 (17.1.0 available)
+  firebase_messaging_platform_interface 4.9.3 (4.12.0 available)
+  firebase_messaging_web 4.2.4 (4.4.0 available)
+  flutter_local_notifications 22.3.0 (23.0.2 available)
+  flutter_local_notifications_linux 8.0.1 (9.0.0 available)
+  flutter_local_notifications_platform_interface 12.2.0 (13.0.0 available)
+  flutter_local_notifications_web 1.0.0 (2.0.0 available)
+  flutter_local_notifications_windows 3.1.1 (4.0.1 available)
+  flutter_secure_storage 10.3.1 (11.2.0 available)
+  flutter_secure_storage_darwin 0.3.2 (0.4.3 available)
+  flutter_secure_storage_linux 3.0.2 (3.0.3 available)
+  flutter_secure_storage_platform_interface 2.0.3 (2.1.1 available)
+  flutter_secure_storage_windows 4.1.0 (4.2.2 available)
+  flutter_webrtc 1.6.0 (1.6.3 available)
+  hooks 2.0.2 (2.2.0 available)
+  image_picker 1.2.2 (1.2.4 available)
+  image_picker_android 0.8.13+19 (0.8.13+25 available)
+  image_picker_ios 0.8.13+6 (0.8.13+15 available)
+  image_picker_platform_interface 2.11.1 (2.11.2 available)
+  intl 0.20.2 (0.20.3 available)
+  jni 1.0.3 (1.1.2 available)
+  jni_flutter 1.0.2 (1.0.4+1 available)
+  logger 2.7.0 (2.8.0 available)
+  matcher 0.12.19 (0.12.20 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.18.0 (1.19.0 available)
+  mime 2.0.0 (2.1.0 available)
+  nm 0.5.0 (0.6.0 available)
+  objective_c 9.5.0 (9.6.4 available)
+  petitparser 7.0.2 (7.1.0 available)
+  platform 3.1.6 (3.2.0 available)
+  process 5.0.5 (5.0.6 available)
+  pub_semver 2.2.0 (2.2.1 available)
+  record 7.1.1 (7.2.0 available)
+  record_android 2.1.2 (2.3.0 available)
+  record_linux 2.1.1 (2.2.0 available)
+  record_platform_interface 2.1.0 (2.2.0 available)
+  record_use 0.6.0 (1.1.1 available)
+  record_web 2.1.2 (2.2.0 available)
+  record_windows 2.2.3 (2.4.0 available)
+  sqlite3 2.9.4 (3.9.1 available)
+  stack_trace 1.12.1 (1.12.2 available)
+  synchronized 3.4.1+1 (3.6.1+1 available)
+  test_api 0.7.11 (0.7.15 available)
+  timezone 0.11.1 (0.11.2 available)
+  vector_math 2.2.0 (2.4.4 available)
+  vm_service 15.2.0 (15.4.0 available)
+  web 1.1.1 (1.1.2 available)
+  webdriver 3.1.0 (3.2.0 available)
+  win32 5.15.0 (6.4.0 available)
+  workmanager 0.10.7 (0.10.10 available)
+  workmanager_android 0.10.6 (0.10.9 available)
+  workmanager_apple 0.9.10 (0.9.11 available)
+  workmanager_platform_interface 0.10.4 (0.10.5 available)
+  xml 6.6.1 (7.1.0 available)
+  yaml 3.1.3 (3.1.4 available)
+Got dependencies!
+71 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Building com.elcim.app for device (ios-release)...
+Updating project for Xcode compatibility.
+Upgrading project.pbxproj
+Upgrading Runner.xcscheme
+Automatically signing iOS for device deployment using specified development team in Xcode project: 64VF59U75L
+Running Xcode build...                                          
+Xcode build done.                                           57.5s
+✓ Built build/ios/iphoneos/Runner.app (50.3MB)
+[32m    OK[0m kripto cekirdegi: 36 simge Runner'da
+
+[1m==> iPhone'a kurulum[0m
+[32m    OK[0m kuruldu (yukseltme; hesap korundu)
+
+Telefonda ilk acilista "Guvenilmeyen gelistirici" cikarsa:
+  Ayarlar > Genel > VPN ve Cihaz Yonetimi > gelistirici hesabi > Guven
+QA hesaplariyla (Android telefonlardaki numaralar) giris yapmayin; hesap
+o telefonlardan bu iPhone'a gecer.
+# cikis kodu 0, 11:57:46
