@@ -777,5 +777,10 @@
   "registration_lock_status_failed": "Der Status der Registrierungssperre konnte nicht geladen werden.",
   "registration_lock_enter_pin": "Für dieses Konto ist die Registrierungssperre aktiv. Gib die PIN ein, um fortzufahren.",
   "registration_lock_wrong_pin": "Falsche PIN. Zu viele Fehlversuche sperren die Wiederherstellung für 24 Stunden.",
-  "registration_lock_locked": "Zu viele falsche PIN-Versuche. Die Wiederherstellung ist für 24 Stunden gesperrt."
+  "registration_lock_locked": "Zu viele falsche PIN-Versuche. Die Wiederherstellung ist für 24 Stunden gesperrt.",
+  "startup_failed": "Die App konnte nicht gestartet werden.",
+  "startup_slow": "Der Start dauert länger als erwartet…",
+  "startup_reopen": "Schließen Sie die App und öffnen Sie sie erneut. Wenn das Problem weiterhin besteht, teilen Sie den Diagnosebericht.",
+  "startup_share_report": "Diagnosebericht teilen",
+  "startup_share_failed": "Der Diagnosebericht konnte nicht geteilt werden."
 }

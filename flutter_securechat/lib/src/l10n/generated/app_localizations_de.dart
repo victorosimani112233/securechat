@@ -2663,4 +2663,21 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get registration_lock_locked =>
       'Zu viele falsche PIN-Versuche. Die Wiederherstellung ist für 24 Stunden gesperrt.';
+
+  @override
+  String get startup_failed => 'Die App konnte nicht gestartet werden.';
+
+  @override
+  String get startup_slow => 'Der Start dauert länger als erwartet…';
+
+  @override
+  String get startup_reopen =>
+      'Schließen Sie die App und öffnen Sie sie erneut. Wenn das Problem weiterhin besteht, teilen Sie den Diagnosebericht.';
+
+  @override
+  String get startup_share_report => 'Diagnosebericht teilen';
+
+  @override
+  String get startup_share_failed =>
+      'Der Diagnosebericht konnte nicht geteilt werden.';
 }

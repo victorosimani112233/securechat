@@ -10,21 +10,47 @@ import 'src/app.dart';
 import 'src/diagnostics/crash_reporter.dart';
 import 'src/services/app_container.dart';
 import 'src/settings/native_licenses.dart';
+import 'src/widgets/app_startup.dart';
 
 Future<void> main() async {
   PrivacyCrashReporter? reporter;
+  var stage = 'binding';
   await runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
-      await _runNotificationSmokeTest();
-      registerNativeLicenses();
-      final support = await getApplicationSupportDirectory();
-      reporter = await PrivacyCrashReporter.open(
-        directory: Directory('${support.path}/crash_logs'),
+      runApp(
+        AppStartup(
+          initialize: () async {
+            stage = 'notification-smoke-test';
+            await _runNotificationSmokeTest();
+            registerNativeLicenses();
+            stage = 'support-directory';
+            final support = await getApplicationSupportDirectory();
+            stage = 'diagnostics';
+            reporter = await PrivacyCrashReporter.open(
+              directory: Directory('${support.path}/crash_logs'),
+            );
+            reporter!.installGlobalHandlers();
+            stage = 'bootstrap';
+            final container = await AppContainer.bootstrap(
+              crashReporter: reporter,
+              onStage: (value) => stage = value,
+            );
+            return SecureChatFlutterApp(container: container);
+          },
+          onFailure: (error, stack) async {
+            // No exception message, account data or cryptographic material.
+            debugPrint('APP-STARTUP failed stage=$stage');
+            await reporter?.recordException(
+              error,
+              stack,
+              context: 'startup-$stage',
+              fatal: true,
+            );
+          },
+          shareDiagnostics: () async => await reporter?.shareLatest() ?? false,
+        ),
       );
-      reporter!.installGlobalHandlers();
-      final container = await AppContainer.bootstrap(crashReporter: reporter);
-      runApp(SecureChatFlutterApp(container: container));
     },
     (error, stackTrace) {
       final active = reporter;

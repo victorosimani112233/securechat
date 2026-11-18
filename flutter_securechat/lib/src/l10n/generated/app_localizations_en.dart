@@ -2620,4 +2620,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get registration_lock_locked =>
       'Too many wrong PIN attempts. Recovery is locked for 24 hours.';
+
+  @override
+  String get startup_failed => 'The app could not start.';
+
+  @override
+  String get startup_slow => 'Starting is taking longer than expected…';
+
+  @override
+  String get startup_reopen =>
+      'Close and reopen the app. If the problem continues, share the diagnostic report.';
+
+  @override
+  String get startup_share_report => 'Share diagnostic report';
+
+  @override
+  String get startup_share_failed =>
+      'The diagnostic report could not be shared.';
 }

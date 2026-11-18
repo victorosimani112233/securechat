@@ -2602,4 +2602,20 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get registration_lock_locked =>
       'Çok fazla yanlış PIN denemesi. Kurtarma 24 saat kilitlendi.';
+
+  @override
+  String get startup_failed => 'Uygulama başlatılamadı.';
+
+  @override
+  String get startup_slow => 'Açılış beklenenden uzun sürüyor…';
+
+  @override
+  String get startup_reopen =>
+      'Uygulamayı kapatıp yeniden açın. Sorun devam ederse tanı raporunu paylaşın.';
+
+  @override
+  String get startup_share_report => 'Tanı raporunu paylaş';
+
+  @override
+  String get startup_share_failed => 'Tanı raporu paylaşılamadı.';
 }

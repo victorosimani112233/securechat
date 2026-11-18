@@ -1148,5 +1148,10 @@
   "registration_lock_status_failed": "Kayıt kilidinin durumu alınamadı.",
   "registration_lock_enter_pin": "Bu hesapta kayıt kilidi açık. Devam etmek için PIN''i gir.",
   "registration_lock_wrong_pin": "PIN yanlış. Çok fazla yanlış denemede kurtarma 24 saat kilitlenir.",
-  "registration_lock_locked": "Çok fazla yanlış PIN denemesi. Kurtarma 24 saat kilitlendi."
+  "registration_lock_locked": "Çok fazla yanlış PIN denemesi. Kurtarma 24 saat kilitlendi.",
+  "startup_failed": "Uygulama başlatılamadı.",
+  "startup_slow": "Açılış beklenenden uzun sürüyor…",
+  "startup_reopen": "Uygulamayı kapatıp yeniden açın. Sorun devam ederse tanı raporunu paylaşın.",
+  "startup_share_report": "Tanı raporunu paylaş",
+  "startup_share_failed": "Tanı raporu paylaşılamadı."
 }

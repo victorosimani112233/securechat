@@ -1191,5 +1191,10 @@
   "registration_lock_status_failed": "Could not load the registration lock status.",
   "registration_lock_enter_pin": "This account has registration lock on. Enter the PIN to continue.",
   "registration_lock_wrong_pin": "Wrong PIN. Too many wrong attempts lock recovery for 24 hours.",
-  "registration_lock_locked": "Too many wrong PIN attempts. Recovery is locked for 24 hours."
+  "registration_lock_locked": "Too many wrong PIN attempts. Recovery is locked for 24 hours.",
+  "startup_failed": "The app could not start.",
+  "startup_slow": "Starting is taking longer than expected…",
+  "startup_reopen": "Close and reopen the app. If the problem continues, share the diagnostic report.",
+  "startup_share_report": "Share diagnostic report",
+  "startup_share_failed": "The diagnostic report could not be shared."
 }

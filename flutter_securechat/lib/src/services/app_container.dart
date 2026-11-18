@@ -269,7 +269,9 @@ class AppContainer {
   /// testi), bu yuzden cevrim burada yapilir ve ekrana yalniz duz degerler
   /// gider.
   late final ConnectionCounters? connectionCounters = switch (signaling) {
-    final WebSocketSignalingService socket => ConnectionCounters(socket.telemetry),
+    final WebSocketSignalingService socket => ConnectionCounters(
+      socket.telemetry,
+    ),
     _ => null,
   };
   late final AppPeerActivitySource? peerActivity = networkRuntime == null
@@ -360,11 +362,13 @@ class AppContainer {
     BackgroundScheduler? backgroundScheduler,
     LegacyRoomGateway? legacyRoomGateway,
     PrivacyCrashReporter? crashReporter,
+    void Function(String stage)? onStage,
   }) async {
     final resources = AppResourceScope();
     var bootstrapComplete = false;
     try {
       final config = AppConfig.current;
+      onStage?.call('network-config');
       config.validateNetworkSecurity();
       final httpClients = SecureHttpClientFactory(
         TlsPinPolicy.fromConfig(config),
@@ -388,9 +392,11 @@ class AppContainer {
             metadata: const {'component': 'owned-async-operation'},
           )
           .then<void>((_) {});
+      onStage?.call('master-key');
       final keyBytes = await (keyMaterial ?? PlatformKeyMaterialStore())
           .readOrCreateMasterKey();
       final storageCrypto = LocalAeadCryptoService(SecretKey(keyBytes));
+      onStage?.call('session-storage');
       final session = await PersistentSessionStore.open(
         file: File('${support.path}/session.securejson'),
         crypto: storageCrypto,
@@ -398,11 +404,13 @@ class AppContainer {
       );
       resources.register('persistent-session', session.close);
       diagnostics.setUserId(session.userId);
+      onStage?.call('encrypted-database');
       final database = await SecureChatDatabase.open(
         file: File('${support.path}/securechat_storage.securejson'),
         crypto: storageCrypto,
       );
       resources.register('secure-database', database.close);
+      onStage?.call('legacy-import');
       await LegacyRoomImporter(
         database: database,
         gateway: legacyRoomGateway ?? const MethodChannelLegacyRoomGateway(),
@@ -420,7 +428,9 @@ class AppContainer {
       // libsignal -> vodozemac gecisi. Isaret EN SON yazildigi icin yarida
       // kesilirse tekrar kosar; mesaj gecmisi KORUNUR, yalniz kripto
       // durumu temizlenir ve oturumlar yeniden kurulur.
+      onStage?.call('crypto-migration');
       await VodozemacMigration(database).runIfNeeded();
+      onStage?.call('native-crypto');
       final vodozemacStore = VodozemacProtocolStore(
         database: database,
         crypto: SecureChatCrypto.open(),
@@ -580,6 +590,7 @@ class AppContainer {
           const WorkmanagerBackgroundScheduler(
             callbackDispatcher: secureChatBackgroundCallbackDispatcher,
           );
+      onStage?.call('background-scheduler');
       await scheduler.initialize();
       await scheduler.registerRecurringTasks();
       final scheduledMessages = ScheduledMessageService(
@@ -595,6 +606,7 @@ class AppContainer {
         session: session,
         crypto: crypto,
       );
+      onStage?.call('firebase');
       final pushTransport = await FirebasePushTransport.create();
       final pushCoordinator = pushTransport == null
           ? null
@@ -670,6 +682,7 @@ class AppContainer {
       final nativeCalls = MethodChannelNativeCallIntegration(
         redactIdentity: () => !session.showNotificationContent,
       );
+      onStage?.call('native-calls');
       await nativeCalls.initialize();
       resources.register('native-call-integration', nativeCalls.dispose);
       final notificationPresenter = PluginLocalNotificationPresenter();
@@ -970,6 +983,7 @@ class AppContainer {
         unreadCounts: database.conversations.unreadCounts,
         onAsyncFailure: reportAsyncFailure,
       );
+      onStage?.call('message-notifications');
       await messageNotifications.start();
       resources.register(
         'message-notification-coordinator',
@@ -990,6 +1004,7 @@ class AppContainer {
         profileDirectory: Directory('${support.path}/profile'),
         clearNotifications: messageNotifications.clear,
       );
+      onStage?.call('platform-preferences');
       await settingsService.applyPlatformPreferences();
       resources.register('settings-service', settingsService.close);
       final pollService = PollService(
@@ -1428,7 +1443,6 @@ class AppContainerScope extends InheritedWidget {
   bool updateShouldNotify(AppContainerScope oldWidget) =>
       container != oldWidget.container;
 }
-
 
 /// Hakkinda ekranindaki baglanti teshisi icin okunur gorunum.
 ///

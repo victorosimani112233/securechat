@@ -103,8 +103,8 @@ key_file="$HOME/.appstoreconnect/private_keys/AuthKey_$key_id.p8"
 [[ -r "$key_file" ]] || die "Anahtar bulunamadi: $key_file"
 ok "AuthKey_$key_id.p8"
 
-# --upload-only: derleme ve dogrulama adimlarinin tamami atlanir, elde duran
-# IPA dogrudan yuklenir. Asagidaki `else` bloku normal akis.
+# --upload-only: derleme ve Apple dogrulama adimi atlanir. Eldeki IPA'nin
+# native simgeleri yuklemeden once yine denetlenir. `else` normal akis.
 if [[ "$upload_only" == "1" ]]; then
   step "Mevcut IPA"
   ipa="$(ls -t build/ios/ipa/*.ipa 2>/dev/null | head -1)"
@@ -185,6 +185,9 @@ ipa="$(ls -t build/ios/ipa/*.ipa 2>/dev/null | head -1)"
 ok "$ipa"
 shasum -a 256 "$ipa"
 
+step "IPA: Dart FFI simgeleri korunmus mu"
+bash "$script_directory/verify_ios_ipa_symbols.sh" "$ipa"
+
 if [[ "$upload" != "1" ]]; then
   step "Yukleme atlandi (--no-upload)"
   exit 0
@@ -200,6 +203,10 @@ ok "Arsiv gecerli"
 fi
 
 step "Yukleme"
+# --upload-only also checks the exact existing IPA before contacting Apple.
+if [[ "$upload_only" == "1" ]]; then
+  bash "$script_directory/verify_ios_ipa_symbols.sh" "$ipa"
+fi
 xcrun altool --upload-app -f "$ipa" -t ios \
   --apiKey "$key_id" --apiIssuer "$issuer" \
   || die "Yukleme basarisiz."

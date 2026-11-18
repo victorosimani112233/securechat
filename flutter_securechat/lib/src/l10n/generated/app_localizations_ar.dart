@@ -2615,4 +2615,20 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get registration_lock_locked =>
       'محاولات خاطئة كثيرة. الاستعادة مقفلة لمدة 24 ساعة.';
+
+  @override
+  String get startup_failed => 'تعذر بدء التطبيق.';
+
+  @override
+  String get startup_slow => 'يستغرق بدء التطبيق وقتًا أطول من المتوقع…';
+
+  @override
+  String get startup_reopen =>
+      'أغلق التطبيق وأعد فتحه. إذا استمرت المشكلة، شارك تقرير التشخيص.';
+
+  @override
+  String get startup_share_report => 'مشاركة تقرير التشخيص';
+
+  @override
+  String get startup_share_failed => 'تعذرت مشاركة تقرير التشخيص.';
 }

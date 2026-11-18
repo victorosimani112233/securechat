@@ -1,3 +1,6 @@
 #include "Generated.xcconfig"
 APS_ENVIRONMENT=production
 #include "SecureChatCrypto.xcconfig"
+// Archive/export must preserve global symbols looked up by Dart FFI.
+// -u / -export_dynamic cover linking; deployment stripping is a later step.
+STRIP_STYLE = non-global

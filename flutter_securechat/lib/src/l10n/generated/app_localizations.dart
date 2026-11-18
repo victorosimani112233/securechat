@@ -4769,6 +4769,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Too many wrong PIN attempts. Recovery is locked for 24 hours.'**
   String get registration_lock_locked;
+
+  /// No description provided for @startup_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The app could not start.'**
+  String get startup_failed;
+
+  /// No description provided for @startup_slow.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting is taking longer than expected…'**
+  String get startup_slow;
+
+  /// No description provided for @startup_reopen.
+  ///
+  /// In en, this message translates to:
+  /// **'Close and reopen the app. If the problem continues, share the diagnostic report.'**
+  String get startup_reopen;
+
+  /// No description provided for @startup_share_report.
+  ///
+  /// In en, this message translates to:
+  /// **'Share diagnostic report'**
+  String get startup_share_report;
+
+  /// No description provided for @startup_share_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The diagnostic report could not be shared.'**
+  String get startup_share_failed;
 }
 
 class _AppLocalizationsDelegate
