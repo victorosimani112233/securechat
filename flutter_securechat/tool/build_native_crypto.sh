@@ -39,7 +39,15 @@ fi
 log() { printf '\n== %s\n' "$*"; }
 die() { printf 'HATA: %s\n' "$*" >&2; exit 1; }
 
-command -v cargo >/dev/null 2>&1 || die "cargo bulunamadi (rustup kurulumu gerekli)"
+# rustup, cargo'yu ~/.cargo/bin altina kurar ve PATH'e yalniz yeni acilan
+# kabuklarda ekler; mevcut bir oturumda ya da betik icinden cagrildiginda
+# cargo gorunmeyebilir. Once o ortami yukle.
+if ! command -v cargo >/dev/null 2>&1 && [[ -f "$HOME/.cargo/env" ]]; then
+  # shellcheck disable=SC1091
+  source "$HOME/.cargo/env"
+fi
+command -v cargo >/dev/null 2>&1 \
+  || die "cargo bulunamadi. Kurulum: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && source \"\$HOME/.cargo/env\""
 
 # Cargo.lock'un sessizce kaymamasi gerekiyor: kripto cekirdeginin bagimlilik
 # agaci pinli kalmali.
