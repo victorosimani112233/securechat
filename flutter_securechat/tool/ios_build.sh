@@ -66,8 +66,6 @@ cd "$project_directory"
 # shellcheck source=tool/ios_defines.sh
 source "$script_directory/ios_defines.sh"
 
-signing_files=(ios/Runner/Runner.entitlements ios/Runner.xcodeproj/project.pbxproj)
-
 # Depo herkese acik: okuma her zaman bu adresten, kimlik sormadan yapilir.
 readonly public_url="${SECURECHAT_PUBLIC_REPO_URL:-https://github.com/victorosimani112233/securechat.git}"
 # Git hicbir adimda kullanici adi/parola ya da SSH parolasi sormasin
@@ -159,21 +157,13 @@ trap on_exit EXIT
 step "Depo"
 if [[ "${SKIP_GIT_UPDATE:-0}" == "1" ]]; then
   ok "atlandi (SKIP_GIT_UPDATE=1) — $(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD)"
+elif [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  # Xcode'un kaydettigi DEVELOPMENT_TEAM dahil hicbir yerel ayari silme.
+  # Eskiden projeyi checkout ile sifirlayip Flutter'in baska (Personal)
+  # takimi secmesine yol acabiliyorduk. Yerel agaci oldugu gibi derle.
+  ok "Yerel degisiklikler korundu; otomatik Git guncellemesi atlandi."
+  note "Secili Xcode takimi korunuyor. Yeni kod gerekiyorsa git pull'u elle calistirin."
 else
-  # Bu iki dosyadaki yerel degisiklikler kisisel imza betiginin ya da
-  # Xcode'un yazdigi takim ayaridir ve atilabilir (Flutter takimi
-  # anahtar zincirindeki gelistirici sertifikasindan kendisi bulur).
-  # Baska bir degisiklik varsa kullanicinin isini ezmemek icin dur.
-  if [[ -n "$(git status --porcelain -- "${signing_files[@]}")" ]]; then
-    git checkout -- "${signing_files[@]}"
-    note "onceki kisisel imza ayari geri alindi"
-  fi
-  dirty="$(git status --porcelain --untracked-files=no)"
-  if [[ -n "$dirty" ]]; then
-    echo "$dirty" >&2
-    die "Depoda commitlenmemis degisiklik var; ezmemek icin durdum.
-         Saklamak icin: git stash   — sonra betigi tekrar calistirin."
-  fi
   remote="$(github_remote)"
   git fetch --quiet "$public_url" "+refs/heads/main:refs/remotes/$remote/main" \
     || die "GitHub'dan cekilemedi. Internet baglantisini kontrol edin."
@@ -329,29 +319,28 @@ step "Release derleme (canli sunucu)"
 build_output="$(mktemp)"
 build_ok=1
 build_release || build_ok=0
-# Ucretsiz Apple ID (Personal Team) push yetkisi veremez; Xcode bunu
-# imzalamadan once reddeder. Kisisel imzaya gecip bir kez daha dene.
+# Bir imza hatasi kullanicinin ucretli uyeligi olmadigini kanitlamaz.
+# Bundle ID ve push yetkisini ancak acik --personal secenegi degistirebilir.
 if [[ "$build_ok" == "0" && -z "$personal_suffix" ]] \
     && grep -q 'Personal development teams.*do not support' "$build_output"; then
-  personal_suffix="$(id -un | tr -cd 'A-Za-z0-9')"
-  [[ -n "$personal_suffix" ]] || personal_suffix="dev"
-  step "Ucretsiz Apple hesabi: kisisel imzayla tekrar (.$personal_suffix)"
-  ./tool/ios_personal_signing.sh "$personal_suffix" >/dev/null
-  ok "bundle ID com.elcim.app.$personal_suffix, push kapali (bildirim gelmez)"
-  build_ok=1
-  build_release || build_ok=0
+  note "Xcode bu derlemede Personal Team kullandi; hesabinizin ucretsiz oldugu sonucu cikmaz."
+  note "Bundle ID ve push yetkisi degistirilmedi; kisisel imzaya otomatik gecilmedi."
 fi
 rm -f "$build_output"
 if [[ "$build_ok" == "0" ]]; then
   cat >&2 <<HELP
 
-Derleme basarisiz. Hata "Signing" / "Development Team" / "provisioning"
-iceriyorsa takim secilmemis demektir:
+Derleme basarisiz. Imza hatasi; takim, sertifika, cihaz kaydi veya profil
+kaynakli olabilir. TestFlight API anahtari ile cihaz gelistirme imzasi
+ayri yollardir. Hesabinizi ucretsiz varsayip push yetkisini kaldirmayin.
+
+Takim zaten seciliyse tekrar secmek yerine Release ayarini kontrol edin:
+  xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release -showBuildSettings 2>/dev/null | grep -E 'DEVELOPMENT_TEAM =|CODE_SIGN_IDENTITY =|PROVISIONING_PROFILE_SPECIFIER =|PRODUCT_BUNDLE_IDENTIFIER ='
+
+Xcode ayarlarini acmak icin:
   open ios/Runner.xcworkspace
-  Runner > Signing & Capabilities > Team secin, Xcode'u kapatin,
-  betigi tekrar calistirin. Ucretsiz Apple ID ise ya da hata bundle ID'nin
-  kullanilamadigini soyluyorsa: $0 --personal <ek>
-Baska bir hataysa ciktiyi gonderin.
+  Runner > Signing & Capabilities > Release yapilandirmasini kontrol edin.
+Tam Xcode hata satirlarini ve yukaridaki ayarlari paylasin.
 HELP
   exit 1
 fi
