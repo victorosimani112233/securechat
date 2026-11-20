@@ -757,15 +757,17 @@ class _ChatComposerState extends State<_ChatComposer> {
                         label: context.l10n.send,
                         button: true,
                         excludeSemantics: true,
-                        child: IconButton.filled(
-                          key: const ValueKey('chat-send-button'),
-                          tooltip: context.l10n.send,
-                          onPressed: () {
-                            final choice = _viewOnce;
-                            widget.viewOnce.value = false;
-                            widget.onSend(choice);
-                          },
-                          icon: const Icon(Icons.send, size: 20),
+                        child: TextFieldTapRegion(
+                          child: IconButton.filled(
+                            key: const ValueKey('chat-send-button'),
+                            tooltip: context.l10n.send,
+                            onPressed: () {
+                              final choice = _viewOnce;
+                              widget.viewOnce.value = false;
+                              widget.onSend(choice);
+                            },
+                            icon: const Icon(Icons.send, size: 20),
+                          ),
                         ),
                       )
                     : Semantics(

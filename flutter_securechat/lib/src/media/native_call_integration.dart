@@ -42,7 +42,7 @@ abstract interface class NativeCallIntegration {
 
   /// Push ile arayan bilinmeden baslamis bir calmayi iz birakmadan kapatir.
   /// Arayan engelliyse kullanilir.
-  Future<void> dismissPendingIncoming();
+  Future<void> dismissPendingIncoming({String? callId});
 }
 
 class MethodChannelNativeCallIntegration implements NativeCallIntegration {
@@ -110,7 +110,10 @@ class MethodChannelNativeCallIntegration implements NativeCallIntegration {
       _invoke('reportNativeCallFailed', {'callId': callId});
 
   @override
-  Future<void> dismissPendingIncoming() => _invoke('dismissIncomingCallHint');
+  Future<void> dismissPendingIncoming({String? callId}) => _invoke(
+    'dismissIncomingCallHint',
+    {if (callId != null) 'callId': callId},
+  );
 
   Future<void> _invoke(String method, [Map<String, Object?>? arguments]) async {
     await _channel.invokeMethod<void>(method, arguments);

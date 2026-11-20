@@ -168,6 +168,6 @@ Form ile politika çelişirse ret gelir. Koddan doğrulanmış karşılıklar:
 | Üçüncü tarafla paylaşım | Evet | FCM (push jetonu), Brevo (e-posta) |
 | Reklam / analitik | Hayır | Uygulamada SDK yok |
 
-"Mesajlar toplanmıyor" beyanı, çevrimdışı kuyruğun yalnızca RAM'de ve 15
+"Mesajlar toplanmıyor" beyanı, çevrimdışı kuyruğun yalnızca RAM'de ve varsayılan 60
 dakika tutulmasına dayanır. Bu süre `OFFLINE_QUEUE_TTL_SECONDS` ile
 yapılandırılır; artırırsanız beyanı gözden geçirin.

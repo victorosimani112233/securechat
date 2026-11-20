@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_securechat/src/contacts/contact_service.dart';
@@ -11,6 +13,49 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/test_app_container.dart';
 
 void main() {
+  testWidgets(
+    'a cached phonebook stranger stays hidden during a failed refresh',
+    (tester) async {
+      final gate = Completer<void>();
+      await _openContacts(
+        tester,
+        const [
+          ContactEntity(
+            id: 'old',
+            displayName: 'Old row',
+            phoneNumber: '+15550001001',
+            phoneHash: 'gone',
+            isRegistered: true,
+          ),
+          ContactEntity(
+            id: 'known',
+            displayName: 'Known',
+            phoneNumber: '+15550001002',
+            phoneHash: 'present',
+            isRegistered: true,
+          ),
+          ContactEntity(
+            id: 'manual',
+            displayName: 'Manual',
+            phoneNumber: '+15550001003',
+            phoneHash: 'manual',
+            isRegistered: true,
+            addedManually: true,
+          ),
+        ],
+        deviceHashes: {'present'},
+        syncGate: gate.future,
+      );
+      expect(find.text('Old row'), findsNothing);
+      expect(find.text('Known'), findsOneWidget);
+      expect(find.text('Manual'), findsOneWidget);
+      gate.completeError(StateError('directory unavailable'));
+      await tester.pumpAndSettle();
+      expect(find.text('Old row'), findsNothing);
+      expect(find.text('Known'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'unmatched contacts search shows no results, not permission advice',
     (tester) async {
@@ -193,6 +238,8 @@ Future<AppLocalizations> _openContacts(
   WidgetTester tester,
   List<ContactEntity> contacts, {
   List<DeviceContact> invitable = const [],
+  Set<String>? deviceHashes,
+  Future<void>? syncGate,
 }) async {
   final base = createWidgetTestContainer();
   addTearDown(base.signaling.dispose);
@@ -201,7 +248,7 @@ Future<AppLocalizations> _openContacts(
     conversations: base.conversations,
     crypto: base.crypto,
     signaling: base.signaling,
-    contacts: _Contacts(contacts, invitable),
+    contacts: _Contacts(contacts, invitable, deviceHashes, syncGate),
     chatAccessRuntime: base.chatAccessRuntime,
     callReadinessRuntime: base.callReadinessRuntime,
   );
@@ -217,12 +264,19 @@ Future<AppLocalizations> _openContacts(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (syncGate == null) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump();
+  }
   return AppLocalizations.of(tester.element(find.byType(ContactsScreen)));
 }
 
 class _Contacts extends Fake implements ContactService {
-  _Contacts(this.contacts, [this.invitable = const []]);
+  _Contacts(this.contacts, this.invitable, this.deviceHashes, this.syncGate);
+  final Set<String>? deviceHashes;
+  final Future<void>? syncGate;
   final List<ContactEntity> contacts;
   final List<DeviceContact> invitable;
 
@@ -233,6 +287,20 @@ class _Contacts extends Fake implements ContactService {
   Stream<List<ContactEntity>> watchRegistered() => Stream.value(contacts);
 
   @override
-  Future<List<ContactEntity>> importAndDiscover({bool force = false}) async =>
-      contacts;
+  Future<List<ContactEntity>> importAndDiscover({
+    bool force = false,
+    void Function(Map<String, DeviceContact>)? onPhonebookRead,
+  }) async {
+    onPhonebookRead?.call({
+      for (final c in contacts)
+        if (deviceHashes?.contains(c.phoneHash) ?? true)
+          c.phoneHash: DeviceContact(
+            displayName: c.displayName,
+            phoneNumber: c.phoneNumber,
+          ),
+      for (final c in invitable) c.phoneNumber: c,
+    });
+    if (syncGate != null) await syncGate;
+    return contacts;
+  }
 }

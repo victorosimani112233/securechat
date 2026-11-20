@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
+import 'package:flutter_securechat/src/media/ice_server_fetcher.dart';
 import 'package:flutter_securechat/src/network/network_resilience.dart';
 import 'package:flutter_securechat/src/network/socket_diagnostics.dart';
 import 'package:flutter_securechat/src/services/crypto_service.dart';
@@ -14,6 +15,37 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/storage_at_rest.dart';
 
 void main() {
+  test('ICE config retries a 401 before falling back to STUN', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final authorization = <String?>[];
+    server.listen((request) async {
+      final token = request.headers.value(HttpHeaders.authorizationHeader);
+      authorization.add(token);
+      if (token == 'Bearer fresh') {
+        request.response.write(
+          '{"iceServers":[{"urls":"turns:relay.invalid:5349","username":"u",'
+          '"credential":"c"}]}',
+        );
+      } else {
+        request.response.statusCode = HttpStatus.unauthorized;
+      }
+      await request.response.close();
+    });
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    final provider = HttpIceServerProvider(
+      apiBaseUrl: 'http://127.0.0.1:${server.port}',
+      accessTokenProvider: () async => 'expired',
+      refreshAccessToken: () async => 'fresh',
+      client: client,
+    );
+
+    final servers = await provider.fetch();
+    expect(servers.single.urls, ['turns:relay.invalid:5349']);
+    expect(authorization, ['Bearer expired', 'Bearer fresh']);
+  });
+
   test('bulk frames are paced without delaying interactive signals', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);
@@ -476,6 +508,39 @@ void main() {
       await signaling.ensureConnected(timeout: const Duration(seconds: 5)),
       isTrue,
       reason: 'cevirmenin kendisi tek guvenilir test',
+    );
+  });
+
+  test('retrying a connected socket restores the ability to send', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    var upgrades = 0;
+    final received = Completer<Object?>();
+    server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      upgrades++;
+      socket.listen((frame) {
+        if (!received.isCompleted) received.complete(frame);
+      });
+    });
+    final signaling = WebSocketSignalingService();
+    addTearDown(signaling.dispose);
+    await signaling.connect(
+      userId: 'me',
+      url: 'ws://127.0.0.1:${server.port}',
+      accessToken: 'access',
+    );
+    await signaling.retryConnection();
+    expect(upgrades, 2);
+    final message = PresenceSubscribeSignal(
+      senderId: 'me',
+      recipientId: 'peer',
+      timestamp: DateTime.now(),
+    );
+    expect(await signaling.send(message), isTrue);
+    expect(
+      await received.future.timeout(const Duration(seconds: 3)),
+      message.encode(),
     );
   });
 

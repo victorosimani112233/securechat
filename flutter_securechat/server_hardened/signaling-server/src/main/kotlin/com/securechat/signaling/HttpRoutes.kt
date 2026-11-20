@@ -141,6 +141,7 @@ data class PreKeyUploadRequest(
     // ama sessiz ve kalici bir TESLIM REDDI aracidir.
     val olmFallbackKey: String? = null,
     val olmFallbackKeySignature: String? = null,
+    val olmPublication: Long? = null,
 ) {
     /** Tam bir Olm kimligi var mi. */
     val hasOlmIdentity: Boolean
@@ -180,6 +181,7 @@ private fun PreKeyUploadRequest.hasSaneOlmMaterial(): Boolean {
     for (value in listOf(olmIdentityKey, olmSigningKey)) {
         if (decodedSize(value ?: return false) != OlmPreKeyStore.KEY_LENGTH) return false
     }
+    if (olmPublication != null && olmPublication <= 0L) return false
     if (olmOneTimeKeys.size > MAX_ONE_TIME_PREKEYS) return false
     if (olmOneTimeKeys.distinctBy { it.keyId }.size != olmOneTimeKeys.size) return false
     // Kimlik base64 bir dize; uzunlugu sinirlanmali, aksi halde tek bir
@@ -249,6 +251,7 @@ data class FcmUnregisterRequest(val userId: String)
 data class ApnsVoipRegisterRequest(
     val userId: String,
     val voipToken: String,
+    val pushHintKey: String? = null,
 )
 
 @Serializable
@@ -452,7 +455,12 @@ fun Application.configureRoutes(
                 )
                 return@get
             }
-            val view = DirectorySnapshotCache.snapshotFor(authedUserId, userRegistry)
+            val view = try {
+                DirectorySnapshotCache.snapshotFor(authedUserId, userRegistry)
+            } catch (_: DirectoryEligibilityUnavailable) {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "directory_temporarily_unavailable"))
+                return@get
+            }
             view.etag?.let { etag ->
                 call.response.header(HttpHeaders.ETag, etag)
                 // Liste degismediyse istemci elindekini kullanir; buyuk
@@ -859,7 +867,6 @@ fun Application.configureRoutes(
                 return@post
             }
             val req = call.receiveBounded<PreKeyUploadRequest>(PREKEY_BODY_LIMIT) ?: return@post
-            val decoder = java.util.Base64.getDecoder()
             // Alan bazinda sinirlar: govde limiti tek basina yetmez, cunku
             // az sayida ama cok buyuk alan da kabul edilirdi.
             if (!req.hasSaneKeyMaterial()) {
@@ -867,43 +874,14 @@ fun Application.configureRoutes(
                 call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_prekey_material"))
                 return@post
             }
-            // Hesap basina depolama tavani: identity ayni kalirken gelen
-            // one-time key'ler mevcut havuza eklenir; sinirsizken tek hesap
-            // tabloyu sinirsiz buyutebiliyordu.
-            if (OlmPreKeyStore.unconsumedCount(authedUserId) + req.olmOneTimeKeys.size >
-                MAX_STORED_ONE_TIME_PREKEYS
-            ) {
-                call.respond(HttpStatusCode.Conflict, mapOf("error" to "prekey_pool_full"))
-                return@post
-            }
             try {
-                OlmPreKeyStore.setIdentity(
-                    userId = authedUserId,
-                    identityKey = decoder.decode(req.olmIdentityKey!!),
-                    signingKey = decoder.decode(req.olmSigningKey!!),
-                    expectedEpoch = expectedEpoch,
-                )
-                if (req.olmFallbackKey != null) {
-                    OlmPreKeyStore.setFallbackKey(
-                        userId = authedUserId,
-                        key = OlmPreKeyStore.FallbackKey(
-                            decoder.decode(req.olmFallbackKey),
-                            decoder.decode(req.olmFallbackKeySignature!!),
-                        ),
-                        expectedEpoch = expectedEpoch,
-                    )
-                }
-                if (req.olmOneTimeKeys.isNotEmpty()) {
-                    OlmPreKeyStore.addOneTimeKeys(
-                        userId = authedUserId,
-                        keys = req.olmOneTimeKeys.map {
-                            OlmPreKeyStore.OneTimeKey(it.keyId, decoder.decode(it.publicKey))
-                        },
-                        expectedEpoch = expectedEpoch,
-                    )
-                }
+                OlmPreKeyStore.publish(authedUserId, req, expectedEpoch)
                 call.respond(HttpStatusCode.OK, mapOf("status" to "ok",
                     "olmRemaining" to OlmPreKeyStore.unconsumedCount(authedUserId).toString()))
+            } catch (_: OlmPreKeyStore.PoolFull) {
+                call.respond(HttpStatusCode.Conflict, mapOf("error" to "prekey_pool_full"))
+            } catch (_: OlmPreKeyStore.PublicationConflict) {
+                call.respond(HttpStatusCode.Conflict, mapOf("error" to "prekey_publication_conflict"))
             } catch (_: OlmPreKeyStore.IdentityRecoveryRequiredException) {
                 // Cihazin kimligi hesaptakinden farkli: istemci kullaniciyi
                 // e-postayla kurtarmaya yonlendirir. Eskiden genel 400 donuyor
@@ -968,7 +946,12 @@ fun Application.configureRoutes(
                     call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Gecersiz userId"))
                     return@get
                 }
-            val olm = OlmPreKeyStore.fetchBundle(targetUserId)
+            val olm = try {
+                OlmPreKeyStore.fetchBundle(targetUserId)
+            } catch (_: java.sql.SQLException) {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "prekeys_temporarily_unavailable"))
+                return@get
+            }
             if (olm == null) {
                 call.respond(HttpStatusCode.NotFound, mapOf("error" to "Bundle bulunamadi (kullanici prekey upload etmemis olabilir)"))
                 return@get
@@ -1064,7 +1047,7 @@ fun Application.configureRoutes(
             // IllegalArgumentException 500'e donusurdu ve istemci bunu
             // gecici bir sunucu hatasi sanip yeniden denerdi.
             val accepted = runCatching {
-                apnsVoipTokenStore.registerToken(authedUserId, request.voipToken)
+                apnsVoipTokenStore.registerToken(authedUserId, request.voipToken, request.pushHintKey)
             }
             if (accepted.isFailure) {
                 val error = accepted.exceptionOrNull()

@@ -374,9 +374,18 @@ class _NavigationContacts extends Fake implements ContactService {
       Stream.value([_contact]);
 
   @override
-  Future<List<ContactEntity>> importAndDiscover({bool force = false}) async => [
-    _contact,
-  ];
+  Future<List<ContactEntity>> importAndDiscover({
+    bool force = false,
+    void Function(Map<String, DeviceContact>)? onPhonebookRead,
+  }) async {
+    onPhonebookRead?.call({
+      _contact.phoneHash: DeviceContact(
+        displayName: _contact.displayName,
+        phoneNumber: _contact.phoneNumber,
+      ),
+    });
+    return [_contact];
+  }
 
   @override
   Future<ConversationEntity> createGroup(

@@ -941,7 +941,7 @@ class _AnswerNative implements NativeCallIntegration {
   Future<void> reportFailed(String callId) async {}
 
   @override
-  Future<void> dismissPendingIncoming() async {}
+  Future<void> dismissPendingIncoming({String? callId}) async {}
 }
 
 class _UnusedMedia implements MediaEngine {

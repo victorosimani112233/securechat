@@ -1,4 +1,7 @@
 import 'dart:math';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart' as hashes;
 
 import '../config/app_config.dart';
 import '../domain/send_message_use_case.dart';
@@ -54,6 +57,7 @@ class ScheduledMessageService {
   final BackgroundScheduler _scheduler;
   final DateTime Function() _now;
   final Random _random;
+  static final _claimRandom = Random.secure();
   final _processing = <String>{};
 
   Stream<List<ScheduledMessageEntity>> watchAll() => _dao.getAll();
@@ -155,7 +159,7 @@ class ScheduledMessageService {
     final due = await _dao.getDueMessages(_now().millisecondsSinceEpoch);
     var processed = 0;
     for (final plan in due) {
-      if (await processPlan(plan.id)) processed++;
+      if (await processPlan(plan.id, onlyWhenDue: true)) processed++;
     }
     return processed;
   }
@@ -165,35 +169,65 @@ class ScheduledMessageService {
     for (final plan in plans) {
       if (!plan.isEnabled) continue;
       if (enabled) {
-        await _scheduler.scheduleMessage(plan);
+        // A plan that came due while paused should resume at its next slot.
+        final now = _now();
+        final resumed = plan.nextTriggerTime <= now.millisecondsSinceEpoch
+            ? plan.copyWith(
+                nextTriggerTime: calculateNextTrigger(
+                  hour: plan.hour,
+                  minute: plan.minute,
+                  repeat: parseRepeat(plan.repeatType),
+                  days: parseDays(plan.repeatDays),
+                  now: now,
+                ).millisecondsSinceEpoch,
+              )
+            : plan;
+        if (!identical(resumed, plan)) await _dao.update(resumed);
+        await _scheduler.scheduleMessage(resumed);
       } else {
         await _scheduler.cancelScheduledMessage(plan.id);
       }
     }
-    if (enabled) await processDue();
   }
 
-  Future<bool> processPlan(String id) async {
+  Future<bool> processPlan(String id, {bool onlyWhenDue = false}) async {
     if (!_session.scheduledMessagesEnabled || !_processing.add(id))
       return false;
     try {
-      return await _processPlan(id);
+      return await _processPlan(id, onlyWhenDue: onlyWhenDue);
     } finally {
       _processing.remove(id);
     }
   }
 
-  Future<bool> _processPlan(String id) async {
+  Future<bool> _processPlan(String id, {required bool onlyWhenDue}) async {
     final plan = await _dao.getById(id);
-    if (plan == null || !plan.isEnabled) return false;
+    if (plan == null ||
+        !plan.isEnabled ||
+        (onlyWhenDue && plan.nextTriggerTime > _now().millisecondsSinceEpoch)) {
+      return false;
+    }
     final recipients = _csv(plan.recipientIds);
-    if (!await _ensureConnected()) return false;
-
+    if (!await _ensureConnected() || !_session.scheduledMessagesEnabled) {
+      return false;
+    }
+    final owner = base64UrlEncode(
+      List<int>.generate(16, (_) => _claimRandom.nextInt(256)),
+    );
     final executedAt = _now().millisecondsSinceEpoch;
+    if (!await _dao.claimRun(plan, owner, executedAt)) return false;
     final results = <ScheduledMessageRecipientResult>[];
     final names = plan.recipientNameList;
     var retainContent = true;
     for (var index = 0; index < recipients.length; index++) {
+      if (index > 0 &&
+          !await _dao.claimRun(
+            plan,
+            owner,
+            _now().millisecondsSinceEpoch,
+            renew: true,
+          ))
+        return false;
       final recipient = recipients[index];
       final conversation = await _dao.getRecipient(recipient);
       if (conversation == null || conversation.disappearingDuration > 0) {
@@ -215,6 +249,19 @@ class ScheduledMessageService {
           SendMessageRequest(
             conversationId: recipient,
             content: plan.messageContent,
+            scheduledMessageId: hashes.sha256
+                .convert(
+                  utf8.encode(
+                    jsonEncode([
+                      'elcim/schedule/v1',
+                      _session.userId,
+                      plan.id,
+                      plan.nextTriggerTime,
+                      recipient,
+                    ]),
+                  ),
+                )
+                .toString(),
           ),
         );
         outcome = switch (sent) {
@@ -251,7 +298,7 @@ class ScheduledMessageService {
               now: _now(),
             ).millisecondsSinceEpoch,
           );
-    await _dao.completeRun(
+    final completed = await _dao.completeRun(
       ScheduledMessageHistoryEntity(
         id: _newId(),
         planId: plan.id,
@@ -266,10 +313,12 @@ class ScheduledMessageService {
         recipients: results,
       ),
       nextPlan: updated,
+      owner: owner,
     );
+    if (!completed) return false;
     if (updated == null) {
       await _scheduler.cancelScheduledMessage(id);
-    } else {
+    } else if (_session.scheduledMessagesEnabled) {
       await _scheduler.scheduleMessage(updated);
     }
     return true;

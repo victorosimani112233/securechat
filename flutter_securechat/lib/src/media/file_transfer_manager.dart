@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import '../core/signal_message.dart';
 import '../crypto/group_sender_key_distribution.dart';
 import '../groups/private_group_route.dart';
+import '../notifications/remote_sound_tag.dart';
 import '../services/crypto_service.dart';
 import '../services/async_operation_tracker.dart';
 import '../services/signaling_service.dart';
@@ -986,6 +987,8 @@ class FileTransferManager {
           timestamp: signal.timestamp,
           envelope: signal.envelope,
           deliveryId: signal.deliveryId ?? _newDeliveryId(),
+          soundTag: signal.soundTag,
+          suppressPush: signal.suppressPush,
         ),
         messageId: messageId,
       );
@@ -1025,8 +1028,14 @@ class FileTransferManager {
               );
         // Kuyruk kaydi atomik olarak yazilinca gonderim kesindir; soket o an
         // kapaliysa kuyruk baglaninca gonderir.
+        final deliveryId = _newDeliveryId();
         await sendReliably(
           EncryptedSignalMessage(
+            deliveryId: deliveryId,
+            soundTag: remoteSoundTag(
+              deliveryId,
+              group: isGroup ? recipientId : null,
+            ),
             senderId: localUserId,
             recipientId: target,
             timestamp: timestamp,

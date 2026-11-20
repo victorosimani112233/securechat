@@ -84,7 +84,7 @@ class _FakeNativeCalls implements NativeCallIntegration {
   Future<void> reportFailed(String callId) async {}
 
   @override
-  Future<void> dismissPendingIncoming() async {}
+  Future<void> dismissPendingIncoming({String? callId}) async {}
 }
 
 class _FakeMissedCalls implements MissedCallLifecycle {

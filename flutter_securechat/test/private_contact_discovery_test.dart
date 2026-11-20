@@ -117,6 +117,11 @@ void main() {
       expect(fixture.lastBlindedBatch, hasLength(256));
       expect(cache.saved.values.single.keys, {aliceHash, unknownHash});
 
+      // The server still lists Alice and her token is cached on the phone.
+      // A phonebook that does not include her number must not return her.
+      expect(await api().checkUsers([unknownHash], 'access-token'), isEmpty);
+      expect(fixture.evaluateRequests, 2);
+
       // Baska anahtarin belirtecleri kullanilmaz.
       cache.saved = {'other-key': cache.saved.values.single};
       await api().checkUsers([aliceHash], 'access-token');

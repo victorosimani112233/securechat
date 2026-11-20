@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cryptography/cryptography.dart';
 
 import '../chat/conversation_preview.dart';
+import '../crypto/incoming_delivery.dart';
 import '../chat/disappearing_timer_notice.dart';
 import '../chat/message_interaction_service.dart';
 import '../chat/poll_service.dart';
@@ -20,6 +21,7 @@ import '../media/peer_capabilities.dart';
 import '../groups/private_group_route.dart';
 import '../l10n/service_strings.dart';
 import '../media/call_media_key.dart';
+import '../media/call_models.dart';
 import '../safety/block_list.dart';
 import '../services/async_operation_tracker.dart';
 import '../services/crypto_service.dart';
@@ -45,6 +47,7 @@ class IncomingMessageEvent {
     required this.isMuted,
     required this.isMention,
     this.customSound,
+    this.expiresAt,
   });
 
   final String messageId;
@@ -58,6 +61,9 @@ class IncomingMessageEvent {
   /// Sohbete ozel bildirim sesinin adi; yoksa null ve uygulama genelindeki
   /// ses kullanilir.
   final String? customSound;
+  final int? expiresAt;
+  bool get expired =>
+      expiresAt != null && expiresAt! <= DateTime.now().millisecondsSinceEpoch;
 }
 
 /// Cozulmus bir cagri medya anahtarini cagri yoneticisine ulastiran sinir.
@@ -152,7 +158,39 @@ class IncomingMessageHandler {
   final _typing = <String, bool>{};
   final _presence = <String, PresenceInfo>{};
   final _typingTimers = <String, Timer>{};
-  final _seenMessageIds = <String>{};
+  // The server keeps unacknowledged envelopes. This bounded buffer also lets a
+  // sender key or group creation unblock the current connection immediately.
+  final _waitingForGroup =
+      <String, ({String group, EncryptedSignalMessage signal})>{};
+  int _waitingChars = 0;
+
+  void _deferGroup(String group, EncryptedSignalMessage signal) {
+    final token = signal.deliveryToken;
+    if (token == null || _waitingForGroup.containsKey(token)) return;
+    _waitingForGroup[token] = (group: group, signal: signal);
+    _waitingChars += signal.envelope.length;
+    while (_waitingForGroup.length > 64 || _waitingChars > 1024 * 1024) {
+      _waitingChars -= _waitingForGroup
+          .remove(_waitingForGroup.keys.first)!
+          .signal
+          .envelope
+          .length;
+    }
+  }
+
+  Future<void> _retryGroup(String group) async {
+    final waiting = _waitingForGroup.entries
+        .where((item) => item.value.group == group)
+        .toList();
+    for (final item in waiting) {
+      final pending = _waitingForGroup.remove(item.key);
+      if (pending != null) _waitingChars -= pending.signal.envelope.length;
+    }
+    for (final item in waiting) {
+      await _encryptedWithTransportAck(item.value.signal);
+    }
+  }
+
   var _processedDeliveriesSincePrune = 0;
   StreamSubscription<SignalMessage>? _subscription;
   Future<void> _handleTail = Future<void>.value();
@@ -226,6 +264,8 @@ class IncomingMessageHandler {
 
   Future<void> _close() async {
     await _subscription?.cancel();
+    _waitingForGroup.clear();
+    _waitingChars = 0;
     _subscription = null;
     await _operations.close();
     for (final timer in _typingTimers.values) {
@@ -261,6 +301,8 @@ class IncomingMessageHandler {
         await _timer(signal);
       case TypingIndicatorSignal() when privateChatControl:
         await _typingIfAllowed(signal);
+      case MissedCallSignal() when privateChatControl:
+        await _recordMissedCall(signal);
       case SharedPhoneSignal() when privateChatControl:
         await _phoneSharing?.accept(signal);
       case SharedProfileNameSignal() when privateChatControl:
@@ -306,9 +348,20 @@ class IncomingMessageHandler {
       return;
     }
 
-    final result = await _encrypted(signal);
+    final delivery = IncomingDelivery(
+      token: token,
+      sender: signal.senderId,
+      recipient: signal.recipientId,
+      envelope: signal.envelope,
+      retain: (body) =>
+          !body.startsWith('${CallMediaKey.prefix}:') &&
+          !isPrivateChatControl(body) &&
+          !isPrivateGroupControl(body),
+    );
+    final result = await _encrypted(signal, delivery: delivery);
     if (!result.processed) return;
     await _rememberProcessedDelivery(
+      delivery: delivery,
       token: token,
       senderId: signal.senderId,
       messageId: result.messageId,
@@ -406,21 +459,17 @@ class IncomingMessageHandler {
   }
 
   Future<void> _rememberProcessedDelivery({
+    required IncomingDelivery delivery,
     required String token,
     required String senderId,
     required String? messageId,
   }) async {
-    final expiresAt = DateTime.now()
-        .add(_processedDeliveryRetention)
-        .millisecondsSinceEpoch;
-    await _database.cryptoState.put(
-      '$_processedDeliveryPrefix$token',
-      jsonEncode({
-        'senderId': senderId,
-        if (messageId != null) 'messageId': messageId,
-        'expiresAt': expiresAt,
-      }),
-    );
+    if (await _database.cryptoState.get('$_processedDeliveryPrefix$token') ==
+        null) {
+      await _database.writeProtocol(
+        (tx) => _completeDelivery(tx, delivery, senderId, messageId),
+      );
+    }
     _processedDeliveriesSincePrune++;
     if (_processedDeliveriesSincePrune >= 128) {
       _processedDeliveriesSincePrune = 0;
@@ -428,8 +477,34 @@ class IncomingMessageHandler {
     }
   }
 
+  void _completeDelivery(
+    ProtocolWrite tx,
+    IncomingDelivery delivery,
+    String senderId,
+    String? messageId,
+  ) {
+    tx.setState(
+      '$_processedDeliveryPrefix${delivery.token}',
+      jsonEncode({
+        'senderId': senderId,
+        if (messageId != null) 'messageId': messageId,
+        'expiresAt': DateTime.now()
+            .add(_processedDeliveryRetention)
+            .millisecondsSinceEpoch,
+      }),
+    );
+    delivery.clear(tx);
+  }
+
   Future<void> _pruneProcessedDeliveries() async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    for (final entry in (await _database.cryptoState.getByPrefix(
+      IncomingDelivery.prefix,
+    )).entries) {
+      if (((jsonDecode(entry.value) as Map)['expiresAt'] as int) <= now) {
+        await _database.cryptoState.delete(entry.key);
+      }
+    }
     final entries = await _database.cryptoState.getByPrefix(
       _processedDeliveryPrefix,
     );
@@ -577,9 +652,24 @@ class IncomingMessageHandler {
   }
 
   Future<_EncryptedProcessingResult> _encrypted(
-    EncryptedSignalMessage signal,
-  ) async {
+    EncryptedSignalMessage signal, {
+    IncomingDelivery? delivery,
+  }) async {
     String plaintext;
+    final crypto = _crypto;
+    Future<String> decryptGroup(String group, String envelope) =>
+        crypto is ResumableMessageCrypto
+        ? crypto.decryptGroup(
+            senderId: signal.senderId,
+            groupId: group,
+            envelope: envelope,
+            delivery: delivery,
+          )
+        : crypto.decryptGroup(
+            senderId: signal.senderId,
+            groupId: group,
+            envelope: envelope,
+          );
     String conversationId = signal.senderId;
     var isGroup = false;
     try {
@@ -590,39 +680,55 @@ class IncomingMessageHandler {
         if (groupId == null) return const _EncryptedProcessingResult.rejected();
         conversationId = groupId;
         isGroup = true;
-        plaintext = await _crypto.decryptGroup(
-          senderId: signal.senderId,
-          groupId: groupId,
-          envelope: signal.envelope,
-        );
+        plaintext = await decryptGroup(groupId, signal.envelope);
       } else {
-        plaintext = await _crypto.decryptDirect(
-          senderId: directDecryptionPeer(
-            envelope: signal.envelope,
-            authenticatedSenderId: signal.senderId,
-            localRecipientId: signal.recipientId,
-          ),
+        final peer = directDecryptionPeer(
           envelope: signal.envelope,
+          authenticatedSenderId: signal.senderId,
+          localRecipientId: signal.recipientId,
         );
+        plaintext = crypto is ResumableMessageCrypto
+            ? await crypto.decryptDirect(
+                senderId: peer,
+                envelope: signal.envelope,
+                delivery: delivery,
+              )
+            : await crypto.decryptDirect(
+                senderId: peer,
+                envelope: signal.envelope,
+              );
         if (isPrivateGroupRoute(plaintext)) {
           final route = await decodePrivateGroupRoute(plaintext);
           final group = await _database.conversations.getById(route.groupId);
           final members = _csv(group?.groupMembers);
-          if (group == null ||
-              !group.isGroup ||
+          if (group == null) {
+            _deferGroup(route.groupId, signal);
+            return const _EncryptedProcessingResult.rejected();
+          }
+          if (!group.isGroup ||
               !members.contains(signal.senderId) ||
               !members.contains(_session.userId)) {
             return const _EncryptedProcessingResult.rejected();
           }
           conversationId = route.groupId;
           isGroup = true;
-          plaintext = await _crypto.decryptGroup(
-            senderId: signal.senderId,
-            groupId: route.groupId,
-            envelope: route.groupEnvelope,
-          );
+          plaintext = await decryptGroup(route.groupId, route.groupEnvelope);
         }
       }
+    } on MissingInboundGroupSession catch (error, stackTrace) {
+      if (delivery != null) {
+        _deferGroup(conversationId, signal);
+      } else {
+        await _recoverFromDecryptFailure(
+          signal,
+          error,
+          stackTrace,
+          conversationId: conversationId,
+        );
+      }
+      return const _EncryptedProcessingResult.rejected();
+    } on DeliveryAlreadyProcessed {
+      return const _EncryptedProcessingResult.rejected();
     } catch (error, stackTrace) {
       // Onceden burada sessiz `return` vardi: cozulemeyen her mesaj hicbir iz
       // birakmadan dusuyordu (ne log, ne teshis kaydi, ne kullanici uyarisi).
@@ -673,6 +779,7 @@ class IncomingMessageHandler {
           return const _EncryptedProcessingResult(processed: true);
         }
         await _groupNotification(control);
+        await _retryGroup(control.groupId);
       } catch (_) {
         // Malformed, mis-bound or unauthenticated control data is fail-closed.
         return const _EncryptedProcessingResult.rejected();
@@ -708,7 +815,22 @@ class IncomingMessageHandler {
       return const _EncryptedProcessingResult(processed: true);
     }
     if (plaintext.startsWith('SKDM:')) {
-      await _acceptSenderKey(signal.senderId, plaintext);
+      final groupId = _distributionGroup(plaintext);
+      if (groupId == null) return const _EncryptedProcessingResult.rejected();
+      final group = await _database.conversations.getById(groupId);
+      if (group == null) {
+        _deferGroup(groupId, signal);
+        return const _EncryptedProcessingResult.rejected();
+      }
+      final members = _csv(group.groupMembers);
+      if (!group.isGroup ||
+          !members.contains(signal.senderId) ||
+          !members.contains(_session.userId)) {
+        return const _EncryptedProcessingResult.rejected();
+      }
+      if (!await _acceptSenderKey(signal.senderId, plaintext))
+        return const _EncryptedProcessingResult.rejected();
+      await _retryGroup(groupId);
       return const _EncryptedProcessingResult(processed: true);
     }
     if (plaintext.startsWith(blobPointerPrefix)) {
@@ -726,21 +848,17 @@ class IncomingMessageHandler {
     final messageId =
         parsed.messageId ??
         '${signal.timestamp.microsecondsSinceEpoch}-${signal.senderId.hashCode.abs()}';
-    if (!_seenMessageIds.add(messageId) ||
-        await _database.messages.getById(messageId) != null) {
-      return _EncryptedProcessingResult(
-        processed: true,
-        messageId: parsed.messageId == null ? null : messageId,
-        deliveryReceiptRequired:
-            parsed.messageId != null && signal.deliveryToken != null,
-      );
-    }
+    final processed = _EncryptedProcessingResult(
+      processed: true,
+      messageId: parsed.messageId,
+      deliveryReceiptRequired: parsed.messageId != null,
+    );
     final identity = isGroup
         ? null
         : await _identityResolver?.resolve(signal.senderId);
     final conversation = await _database.conversations.getById(conversationId);
-    if (conversation == null) {
-      await _database.conversations.insert(
+    final target =
+        conversation ??
         ConversationEntity(
           id: conversationId,
           peerId: conversationId,
@@ -761,38 +879,45 @@ class IncomingMessageHandler {
           peerPhone: identity?.phoneNumber ?? '',
           isGroup: isGroup,
           groupMembers: isGroup ? signal.senderId : null,
-        ),
-      );
-    }
-    await _database.messages.insert(
+        );
+    final timestamp = _boundedTimestamp(signal.timestamp);
+    final stored = await _database.messages.receive(
       MessageEntity(
         id: messageId,
         conversationId: conversationId,
         senderId: signal.senderId,
         content: parsed.content,
         contentType: parsed.contentType,
-        timestamp: _boundedTimestamp(signal.timestamp),
+        timestamp: timestamp,
         status: StorageMessageStatus.delivered,
         replyToId: parsed.replyToId,
         isOutgoing: false,
         expiresAt: parsed.absoluteExpiresAt,
         isViewOnce: parsed.isViewOnce,
       ),
-    );
-    await _database.conversations.updateLastMessageById(
-      conversationId,
-      // Tek-gosterimlik icerik onizlemeye girmemeli; bildirim yolunda zaten
-      // korunuyordu, ayni kural sohbet listesine de uygulanir.
-      conversationPreview(
+      conversation: target,
+      preview: conversationPreview(
         content: parsed.content,
-        isViewOnce: parsed.isViewOnce,
         contentType: parsed.contentType,
+        isViewOnce: parsed.isViewOnce,
       ),
-      _boundedTimestamp(signal.timestamp),
-      type: parsed.contentType,
-      outgoing: false,
+      onDurable: delivery == null
+          ? null
+          : (tx) => _completeDelivery(
+              tx,
+              delivery,
+              signal.senderId,
+              parsed.messageId,
+            ),
     );
-    await _database.conversations.incrementUnreadCount(conversationId);
+    if (stored == IncomingMessageWrite.conflict)
+      return const _EncryptedProcessingResult.rejected();
+    if (stored == IncomingMessageWrite.duplicate && delivery == null) {
+      return const _EncryptedProcessingResult(processed: true);
+    }
+    if (stored == IncomingMessageWrite.duplicate ||
+        stored == IncomingMessageWrite.expired)
+      return processed;
     final storedConversation = await _database.conversations.getById(
       conversationId,
     );
@@ -815,13 +940,10 @@ class IncomingMessageHandler {
         isMuted: storedConversation?.isMuted == true,
         isMention: isMention,
         customSound: storedConversation?.customNotificationUri,
+        expiresAt: parsed.absoluteExpiresAt,
       ),
     );
-    return _EncryptedProcessingResult(
-      processed: true,
-      messageId: parsed.messageId == null ? null : messageId,
-      deliveryReceiptRequired: parsed.messageId != null,
-    );
+    return processed;
   }
 
   Future<void> _receipt(DeliveryReceiptSignal signal) async {
@@ -1003,6 +1125,28 @@ class IncomingMessageHandler {
         now,
       );
     }
+  }
+
+  Future<void> _recordMissedCall(MissedCallSignal signal) async {
+    final logId = incomingDirectCallLogId(signal.senderId, signal.callId);
+    if (logId == null ||
+        (signal.callType != 'VOICE' && signal.callType != 'VIDEO')) {
+      return;
+    }
+    final now = DateTime.now();
+    await _database.callLogs.insertIfAbsent(
+      CallLogEntity(
+        id: logId,
+        peerId: signal.senderId,
+        peerName: await _memberName(signal.senderId),
+        callType: signal.callType,
+        direction: 'INCOMING',
+        status: 'MISSED',
+        timestamp: (signal.timestamp.isAfter(now) ? now : signal.timestamp)
+            .millisecondsSinceEpoch,
+        duration: 0,
+      ),
+    );
   }
 
   Future<void> _typingIfAllowed(TypingIndicatorSignal signal) async {
@@ -1488,24 +1632,13 @@ class IncomingMessageHandler {
   /// Grup anahtari yalniz yerelde bilinen bir grupta, gonderen ve biz uye
   /// iken kabul edilir. Aksi halde grupta olmayan biri (ya da cikarilmis bir
   /// uye) kendi anahtarini dagitip mesajlarini gruba sokabilirdi.
-  Future<bool> _senderKeyAllowed(String senderId, String plaintext) async {
-    const prefixes = ['SKDM:v2:', 'SKDM:'];
-    final prefix = prefixes.firstWhere(plaintext.startsWith, orElse: () => '');
-    if (prefix.isEmpty) return false;
-    final rest = plaintext.substring(prefix.length);
-    final separator = rest.indexOf(':');
-    if (separator < 1) return false;
-    final group = await _database.conversations.getById(
-      rest.substring(0, separator),
-    );
-    final localUserId = _session.userId;
-    if (group == null || !group.isGroup || localUserId == null) return false;
-    final members = _csv(group.groupMembers);
-    return members.contains(senderId) && members.contains(localUserId);
+  String? _distributionGroup(String plaintext) {
+    final prefix = plaintext.startsWith('SKDM:v2:') ? 'SKDM:v2:' : 'SKDM:';
+    final end = plaintext.indexOf(':', prefix.length);
+    return end > prefix.length ? plaintext.substring(prefix.length, end) : null;
   }
 
-  Future<void> _acceptSenderKey(String senderId, String plaintext) async {
-    if (!await _senderKeyAllowed(senderId, plaintext)) return;
+  Future<bool> _acceptSenderKey(String senderId, String plaintext) async {
     final signalCrypto = _crypto;
     if (signalCrypto is GroupCryptoService) {
       try {
@@ -1518,14 +1651,15 @@ class IncomingMessageHandler {
         // cozulemez hale gelir ve hicbir iz kalmaz: 1:1 oturum kurtarmasi
         // sender key'i geri getirmez, yeniden isteme mekanizmasi da yoktur.
         _reportSenderKeyFailure(error, stackTrace);
+        return false;
       }
-      return;
+      return true;
     }
     final parts = plaintext.split(':');
-    if (parts.length != 3) return;
+    if (parts.length != 3) return false;
     try {
       final key = base64Decode(parts[2]);
-      if (key.length != 32) return;
+      if (key.length != 32) return false;
       await _database.senderKeys.put(
         SenderKeyEntity(
           groupId: parts[1],
@@ -1537,7 +1671,9 @@ class IncomingMessageHandler {
       );
     } catch (error, stackTrace) {
       _reportSenderKeyFailure(error, stackTrace);
+      return false;
     }
+    return true;
   }
 
   void _reportSenderKeyFailure(Object error, StackTrace stackTrace) {

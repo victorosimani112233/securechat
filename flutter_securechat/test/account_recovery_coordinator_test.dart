@@ -50,14 +50,14 @@ void main() {
   late _Api api;
   late SecureAccountRecoveryCoordinator recovery;
   var now = DateTime.utc(2026, 9, 23);
-  void coordinator() {
+  void coordinator({Future<String?> Function()? refreshAccessToken}) {
     recovery = SecureAccountRecoveryCoordinator(
       api: api,
       session: session,
       recoveryKeys: keys,
       signaling: signaling,
       signalingUrl: 'ws://test',
-      refreshAccessToken: () async => null,
+      refreshAccessToken: refreshAccessToken ?? () async => null,
       now: () => now,
     );
   }
@@ -77,7 +77,7 @@ void main() {
     );
     // Uygulama acilisinda on plan yayincisi hesabi yaratir; kurtarma her
     // zaman mevcut bir Olm hesabiyla calisir.
-    await store.withAccount((_) async {});
+    await store.withAccount((_) {});
     keys = _RecoveryKeys(store);
     session = SessionStore();
     signaling = InMemorySignalingService();
@@ -94,6 +94,29 @@ void main() {
   Future<RecoveryLoginApproval> approval() async => recovery.verifyLogin(
     await recovery.requestLogin('User@Example.com'),
     '123456',
+  );
+
+  test(
+    'enrollment retries a stale session token on the same account',
+    () async {
+      session
+        ..userId = account
+        ..accessToken = 'expired-access';
+      api.enrollmentAccess = 'refreshed-access';
+      coordinator(
+        refreshAccessToken: () async {
+          session.accessToken = 'refreshed-access';
+          return session.accessToken;
+        },
+      );
+
+      final challenge = await recovery.requestEnrollment('User@Example.com');
+      expect(challenge.userId, account);
+      expect(api.calls.map((entry) => entry.$3), [
+        'expired-access',
+        'refreshed-access',
+      ]);
+    },
   );
 
   test(
@@ -365,7 +388,7 @@ void main() {
     // Hesap arada yeniden yaratildi: kanittaki anahtar artik bu cihazin
     // degil. Yanlis kimligi oturuma baglamak yerine durmali.
     await database.vodozemacAccount.delete();
-    await store.withAccount((_) async {});
+    await store.withAccount((_) {});
     coordinator();
     await expectLater(
       recovery.resumePendingLogin(),
@@ -480,7 +503,7 @@ class _RecoveryKeys implements RecoveryIdentity {
 
   @override
   Future<String> ensureRecoverySigningKey() async {
-    await store.withAccount((_) async {});
+    await store.withAccount((_) {});
     return (await store.recoverySigningPublicKey())!;
   }
 
@@ -509,6 +532,7 @@ class _Api extends AuthApi {
   /// Sunucunun pinledigi Ed25519 anahtari (kanonik dolgulu base64).
   String pinned;
   String enrollmentProtocol = 'olm';
+  String? enrollmentAccess;
   final calls = <(String, Map<String, Object?>, String?)>[];
   final completions = <Map<String, Object?>>[];
   bool loseResponse = false;
@@ -527,6 +551,11 @@ class _Api extends AuthApi {
     String? accessToken,
   }) async {
     calls.add((endpoint, Map.of(body), accessToken));
+    if (endpoint.contains('/recovery-email/') &&
+        enrollmentAccess != null &&
+        accessToken != enrollmentAccess) {
+      throw const AuthApiException('unauthorized', statusCode: 401);
+    }
     if (malformed) return {};
     if (endpoint.endsWith('/recovery-email/status')) return {'bound': false};
     if (endpoint.endsWith('/recovery-email/request'))

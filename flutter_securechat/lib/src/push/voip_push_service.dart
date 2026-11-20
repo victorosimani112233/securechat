@@ -108,13 +108,12 @@ class MethodChannelVoipPushTransport implements VoipPushTransport {
         _tokens.add(values['token']?.toString() ?? '');
       case 'onVoipPush':
         final callId = values['callId']?.toString();
-        _trace('channel onVoipPush; hasCallId=${callId != null && callId.isNotEmpty}');
+        _trace(
+          'channel onVoipPush; hasCallId=${callId != null && callId.isNotEmpty}',
+        );
         if (callId == null || callId.isEmpty) return;
         _wakes.add(
-          VoipCallWake(
-            callId: callId,
-            hint: values['hint']?.toString() ?? '',
-          ),
+          VoipCallWake(callId: callId, hint: values['hint']?.toString() ?? ''),
         );
     }
   }
@@ -135,9 +134,8 @@ class MethodChannelVoipPushTransport implements VoipPushTransport {
 ///    kalicilik semasini degistirmek olurdu. Sunucu tarafi upsert oldugu
 ///    icin acilis basina bir fazladan istek zararsiz, semayi degistirmek
 ///    degil.
-///  * Ipucu anahtari gonderilmez; sunucu ipucunu kullanicinin FCM
-///    kaydindaki anahtarla muhurler, boylece ayni cihaz icin iki ayri sir
-///    tutulmaz.
+///  * VoIP ve FCM aynı cihaz anahtarını bağımsız kaydeder. Arama, FCM
+///    jetonunun hazır olmasını beklemez.
 class VoipPushCoordinator {
   VoipPushCoordinator({
     required VoipPushTransport transport,
@@ -145,6 +143,8 @@ class VoipPushCoordinator {
     required SessionStore session,
     required SignalingService signaling,
     AccessTokenProvider? refreshToken,
+    this.hintKeys = const PlatformPushHintKeyProvider(),
+    bool Function()? hasIncomingCall,
     AsyncOperationFailureHandler? onAsyncFailure,
     DateTime Function() now = DateTime.now,
   }) : _transport = transport,
@@ -152,6 +152,7 @@ class VoipPushCoordinator {
        _session = session,
        _signaling = signaling,
        _refreshToken = refreshToken,
+       _hasIncomingCall = hasIncomingCall,
        _now = now,
        _operations = AsyncOperationTracker(onFailure: onAsyncFailure);
 
@@ -162,16 +163,19 @@ class VoipPushCoordinator {
   final PushTokenApi _api;
   final SessionStore _session;
   final SignalingService _signaling;
+
   /// Ilk baglantiyi uyandirma kurabiliyor ve yasam dongusu, soketi zaten
   /// bagli bulursa kendi `connect()` cagrisini atliyor. Geri cagri burada
   /// verilmezse sunucu 1008 ile kapattiginda jeton bir daha yenilenemez.
   final AccessTokenProvider? _refreshToken;
+  final bool Function()? _hasIncomingCall;
   final DateTime Function() _now;
   final AsyncOperationTracker _operations;
 
   StreamSubscription<String>? _tokenSubscription;
   StreamSubscription<VoipCallWake>? _wakeSubscription;
-  String? _registeredToken;
+  final PushHintKeyProvider hintKeys;
+  (String, String, String?)? _registeredToken;
   DateTime? _registeredAt;
   bool _closed = false;
 
@@ -217,8 +221,15 @@ class VoipPushCoordinator {
     if (userId == null || accessToken == null || accessToken.isEmpty) {
       return false;
     }
+    String? key;
+    try {
+      key = await hintKeys.getOrCreateKey();
+    } catch (_) {
+      // Register a reachable call token even before iOS unlocks the Keychain.
+    }
+    final device = (userId, token, key);
     final last = _registeredAt;
-    if (_registeredToken == token &&
+    if (_registeredToken == device &&
         last != null &&
         _now().difference(last) < registrationRefreshInterval) {
       return true;
@@ -227,9 +238,10 @@ class VoipPushCoordinator {
       userId: userId,
       token: token,
       accessToken: accessToken,
+      pushHintKey: key,
     );
-    if (registered) {
-      _registeredToken = token;
+    if (registered && _session.userId == userId) {
+      _registeredToken = device;
       _registeredAt = _now();
     }
     return registered;
@@ -317,7 +329,9 @@ class VoipPushCoordinator {
       // o yeni baglantida bosaltilir (2026-11-05 cihaz olcumu: uyandirmadan
       // 80 saniye sonra uc teklif birden geldi).
       _trace('wake already connected; probing');
-      if (!await _awaitInboundFrame()) {
+      if (_hasIncomingCall?.call() != true &&
+          !await _awaitInboundFrame() &&
+          _hasIncomingCall?.call() != true) {
         _trace('wake refreshing a silent socket');
         await _signaling.retryConnection();
       }
@@ -382,7 +396,6 @@ class VoipPushCoordinator {
       return false;
     }
   }
-
 
   // ignore: use_setters_to_change_properties
   void onConnectFailed(Future<void> Function() handler) {

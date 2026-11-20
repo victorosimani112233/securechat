@@ -23,32 +23,75 @@ class ContactsScreen extends StatefulWidget {
     super.key,
     this.embedded = false,
     this.newChat = false,
+    this.active = true,
   });
 
   final bool embedded;
   final bool newChat;
+  final bool active;
 
   @override
   State<ContactsScreen> createState() => _ContactsScreenState();
 }
 
-class _ContactsScreenState extends State<ContactsScreen> {
+class _ContactsScreenState extends State<ContactsScreen>
+    with WidgetsBindingObserver {
   final _search = TextEditingController();
   String _query = '';
   bool _syncing = false;
   _ContactSyncFailure? _failure;
 
-  /// Rehberde olup ELÇİM kullanmayanlar. Yalniz bellekte tutulur.
-  List<DeviceContact> _invitable = const [];
+  Map<String, DeviceContact> _phonebook = const {};
+  Stream<List<ContactEntity>>? _registered;
+  ContactService? _service;
+  String? _userId;
+  int _refresh = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_syncing && _failure == null) _syncContacts();
+    final container = AppContainerScope.of(context);
+    final service = container.contacts;
+    if (_service == service && _userId == container.session.userId) return;
+    _refresh++;
+    _service = service;
+    _userId = container.session.userId;
+    _registered = service?.watchRegistered();
+    _syncing = false;
+    _phonebook = const {};
+    _failure = null;
+    _syncContacts();
+  }
+
+  @override
+  void didUpdateWidget(ContactsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active == oldWidget.active) return;
+    if (widget.active) {
+      _syncContacts();
+    } else {
+      _refresh++;
+      _syncing = false;
+      _phonebook = const {};
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ModalRoute.of(context)?.isCurrent == true)
+      _syncContacts();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
   }
@@ -82,9 +125,29 @@ class _ContactsScreenState extends State<ContactsScreen> {
         body: service == null
             ? Center(child: Text(context.l10n.contacts_permission_body))
             : StreamBuilder<List<ContactEntity>>(
-                stream: service.watchRegistered(),
+                key: ObjectKey(_registered),
+                stream: _registered,
                 builder: (context, snapshot) {
-                  final registered = snapshot.data ?? const <ContactEntity>[];
+                  final registered = [
+                    for (final c in snapshot.data ?? const <ContactEntity>[])
+                      if (c.id != _userId)
+                        if (c.addedManually)
+                          c
+                        else if (_phonebook[c.phoneHash] case final local?)
+                          local.registeredContact(
+                            c.id,
+                            c.phoneHash,
+                            lastSeen: c.lastSeen,
+                          ),
+                  ];
+                  final registeredHashes = {
+                    for (final c in registered) c.phoneHash,
+                  };
+                  final localInvitable = [
+                    for (final e in _phonebook.entries)
+                      if (snapshot.hasData && !registeredHashes.contains(e.key))
+                        e.value,
+                  ];
                   final contacts = registered
                       .where(
                         (contact) => matchesContactQuery(
@@ -94,7 +157,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                         ),
                       )
                       .toList(growable: false);
-                  final invitable = _invitable
+                  final invitable = localInvitable
                       .where(
                         (contact) => matchesContactQuery(
                           name: contact.displayName,
@@ -104,7 +167,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                       )
                       .toList(growable: false);
                   final noSearchResults =
-                      (registered.isNotEmpty || _invitable.isNotEmpty) &&
+                      (registered.isNotEmpty || localInvitable.isNotEmpty) &&
                       contacts.isEmpty &&
                       invitable.isEmpty;
                   final registeredGroups = groupContactsByLetter(
@@ -353,40 +416,29 @@ class _ContactsScreenState extends State<ContactsScreen> {
   /// Ekran acilisinda [force] yok: kisa surede ve rehber degismeden
   /// tekrarlanan eslesme sunucuya gitmez. Yenile dugmesi her zaman gider.
   Future<void> _syncContacts({bool force = false}) async {
-    final service = AppContainerScope.of(context).contacts;
-    if (service == null || _syncing) return;
+    final service = _service;
+    if (!widget.active || service == null || _syncing) return;
+    final refresh = ++_refresh;
     setState(() {
       _syncing = true;
       _failure = null;
+      _phonebook = const {};
     });
-    if (_invitable.isEmpty) {
-      // Davet listesi yalniz cihazda hesaplanir; sunucu eslemesi beklenmeden
-      // gosterilir, esleme bitince yeniden hesaplanir.
-      try {
-        final local = await service.loadInvitableContacts();
-        if (mounted) setState(() => _invitable = local);
-      } catch (_) {
-        // Rehber okunamadiysa esleme hatasi asagida gosterilir.
-      }
-    }
     try {
-      await service.importAndDiscover(force: force);
+      await service.importAndDiscover(
+        force: force,
+        onPhonebookRead: (byHash) {
+          if (mounted && _refresh == refresh) {
+            setState(() => _phonebook = byHash);
+          }
+        },
+      );
     } catch (error) {
-      if (mounted) setState(() => _failure = _presentFailure(error));
-    }
-    // Eslesme basarisiz olsa da onceki eslesmeye gore davet listesi
-    // gosterilir; liste cihazda hesaplanir, sunucuya bir sey gitmez.
-    var invitable = const <DeviceContact>[];
-    try {
-      invitable = await service.loadInvitableContacts();
-    } catch (_) {
-      // Rehber okunamadiysa davet listesi bos kalir; hata yukarida gosterildi.
-    }
-    if (mounted) {
-      setState(() {
-        _invitable = invitable;
-        _syncing = false;
-      });
+      if (mounted && _refresh == refresh) {
+        setState(() => _failure = _presentFailure(error));
+      }
+    } finally {
+      if (mounted && _refresh == refresh) setState(() => _syncing = false);
     }
   }
 
@@ -409,6 +461,13 @@ class _ContactsScreenState extends State<ContactsScreen> {
       );
     }
     if (error is PrivateDirectoryException) {
+      if (error.statusCode == 429) {
+        return _ContactSyncFailure(
+          title: context.l10n.contacts_secure_directory_unavailable_title,
+          body: context.l10n.recovery_error_rate_limit,
+          icon: Icons.hourglass_bottom_outlined,
+        );
+      }
       return _ContactSyncFailure(
         title: context.l10n.contacts_secure_directory_unavailable_title,
         body: context.l10n.contacts_secure_directory_verification_failed_body,

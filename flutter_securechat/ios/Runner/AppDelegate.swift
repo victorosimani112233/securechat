@@ -1,4 +1,5 @@
 import Flutter
+import CryptoKit
 import AVFoundation
 import Contacts
 import ContactsUI
@@ -88,6 +89,9 @@ enum SecureChatContactsAccess {
     }
     FLTFirebaseMessagingPlugin.configureNotificationCenterDelegate()
     requestRemoteNotificationRegistration()
+    callIntegration.onAudioActive = { [weak self] active in
+      self?.callTones.setAudioActive(active)
+    }
     NotificationCenter.default.addObserver(
       self,
       selector: #selector(userDidTakeScreenshot),
@@ -132,6 +136,29 @@ enum SecureChatContactsAccess {
     // tarafinda tek bir handler'i var (`native_call_integration.dart`) ve
     // ikinci bir handler onu sessizce degistirirdi; CallKit eylemleri o anda
     // calismaz hale gelir.
+    let policyChannel = FlutterMethodChannel(name: "com.securechat/notification-policy", binaryMessenger: registrar.messenger())
+    policyChannel.setMethodCallHandler { call, result in
+      guard call.method == "publishSoundPolicy",
+            let args = call.arguments as? [String: Any],
+            let global = args["global"] as? String,
+            let peers = args["peers"] as? [String: String],
+            let groups = args["groups"] as? [String: String] else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      do {
+        let encoded = try SecureChatPushHintKeyStore.getOrCreateEncoded()
+        let base64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        guard let raw = Data(base64Encoded: base64 + "="), raw.count == 32 else {
+          throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecDecode))
+        }
+        let key = HMAC<SHA256>.authenticationCode(for: Data("elcim.notification-sound.v1".utf8), using: SymmetricKey(data: raw))
+        try SoundPolicy(global: global, peers: peers, groups: groups, key: Data(key)).save()
+        result(nil)
+      } catch {
+        result(FlutterError(code: "SOUND_POLICY_WRITE_FAILED", message: nil, details: nil))
+      }
+    }
     let voip = FlutterMethodChannel(
       name: "com.securechat/voip",
       binaryMessenger: registrar.messenger()
@@ -213,7 +240,7 @@ enum SecureChatContactsAccess {
         // PushKit yolunda Dart'tan ONCE calan, arayani bilinmeyen bir CallKit
         // aramasi VAR. Burasi bos birakildiginda, arayan kapatsa bile Dart
         // oturumu kurulmadiysa iOS calmaya devam ediyordu.
-        self?.callIntegration.dismissPendingPushCall()
+        self?.callIntegration.dismissPendingPushCall((call.arguments as? [String: Any])?["callId"] as? String)
         result(nil)
       case "startNativeCallRingback":
         result(self?.callTones.startRingback() ?? false)
@@ -776,7 +803,19 @@ enum SecureChatPushHintKeyStore {
     }
     guard generated == errSecSuccess else { throw failure(generated) }
     try write(raw)
-    return encode(raw)
+    guard let stored = try read() else { throw failure(errSecItemNotFound) }
+    return encode(stored)
+  }
+
+  static func openCallReference(_ value: Any?) -> String? {
+    guard let encoded = value as? String, let bytes = Data(base64Encoded: encoded),
+          bytes.count == 98, let raw = try? read(),
+          let box = try? AES.GCM.SealedBox(combined: bytes) else { return nil }
+    let key = HMAC<SHA256>.authenticationCode(for: Data("elcim.call-reference.v1".utf8), using: SymmetricKey(data: raw))
+    guard let data = try? AES.GCM.open(box, using: SymmetricKey(data: Data(key))),
+          let ref = String(data: data, encoding: .utf8),
+          ref.range(of: "^offer-[0-9a-f]{64}$", options: .regularExpression) != nil else { return nil }
+    return ref
   }
 
   private static func read() throws -> Data? {
@@ -876,12 +915,13 @@ extension AppDelegate: PKPushRegistryDelegate {
     // hakkinin geri alinmasina yol acar. Bu yuzden once cagri bildirilir,
     // kimin aradigi sonra ogrenilir.
     //
-    // Govde kimlik tasimaz: sunucu yalniz muhurlenmis tur ipucunu (`k`)
-    // gonderiyor. Arayan adi bu yuzden jenerik baslar ve Dart baglanip
+    // Muhurlenmis arama referansi ayni teklifi esler. Arayan adi
+    // cihazda jenerik baslar ve Dart baglanip
     // ciphertext'i cozdukten sonra `CXCallUpdate` ile yerine konur.
-    let callId = (payload.dictionaryPayload["c"] as? String) ?? UUID().uuidString
+    let ref = SecureChatPushHintKeyStore.openCallReference(payload.dictionaryPayload["r"])
+    let callId = ref ?? (payload.dictionaryPayload["c"] as? String) ?? UUID().uuidString
     let hint = payload.dictionaryPayload["k"] as? String ?? ""
-    let hasCallId = payload.dictionaryPayload["c"] != nil
+    let hasCallId = ref != nil || payload.dictionaryPayload["c"] != nil
     SecureChatCallKitIntegration.trace(
       "push received; hasCallId=\(hasCallId) hasHint=\(!hint.isEmpty)"
     )
@@ -952,9 +992,26 @@ enum SecureChatPrivateFilePolicy {
 
 final class SecureChatCallTonePlayer: NSObject, AVAudioPlayerDelegate {
   private var player: AVAudioPlayer?
+  private var audioActive = false
+  private var wantsRingback = false
 
   func startRingback() -> Bool {
-    play(resource: "elcim_ringback", loops: -1)
+    wantsRingback = true
+    // Dart can enter the outgoing call screen before CallKit activates audio.
+    // Retain the request until CallKit has control of the audio route.
+    guard audioActive else { return true }
+    return play(resource: "elcim_ringback", loops: -1)
+  }
+
+  func setAudioActive(_ active: Bool) {
+    guard active != audioActive else { return }
+    audioActive = active
+    guard wantsRingback else { return }
+    if active {
+      _ = startRingback()
+    } else {
+      stopPlayer()
+    }
   }
 
   func playCue(_ cue: String) -> Bool {
@@ -969,12 +1026,17 @@ final class SecureChatCallTonePlayer: NSObject, AVAudioPlayerDelegate {
   }
 
   func stop() {
+    wantsRingback = false
+    stopPlayer()
+  }
+
+  private func stopPlayer() {
     player?.stop()
     player = nil
   }
 
   private func play(resource: String, loops: Int) -> Bool {
-    stop()
+    stopPlayer()
     guard let url = Bundle.main.url(forResource: resource, withExtension: "wav") else {
       return false
     }
@@ -1051,6 +1113,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   typealias CallEndReporter = (UUID, CXCallEndedReason) -> Void
 
   var onAction: ((String, String) -> Void)?
+  var onAudioActive: ((Bool) -> Void)?
   private var provider: CXProvider?
   private let requestTransaction: TransactionRequester
   private let incomingReporter: IncomingReporter?
@@ -1124,6 +1187,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   /// devralma hic olmuyor (ekranda jenerik ad kaliyor) ve Dart'a `end`
   /// verildigi icin arama oluyordu (2026-11-05 cihaz olcumu:
   /// "report skipped: push ring already declined" ardindan "end action").
+  private var endedOffers: [String: (uuid: UUID, at: Date)] = [:]
   private var pendingPushEndedAt: Date?
   /// Dart raporu, reddedilen calmadan hemen sonra gelir. Onceki 60 saniye
   /// bir aramanin suresinden uzundu ve sonraki aramayi kapsiyordu.
@@ -1194,15 +1258,34 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     update.localizedCallerName = peerName
     update.hasVideo = hasVideo
 
+    let correlated = callId.hasPrefix("offer-")
+    endedOffers = endedOffers.filter { Date().timeIntervalSince($0.value.at) < Self.pendingRingTimeout }
+    if correlated, let ended = endedOffers[callId] {
+      if fromPush {
+        // PushKit requires a new-call report, including for a delayed duplicate.
+        let finished: (Error?) -> Void = { [weak self] error in
+          DispatchQueue.main.async {
+            if error == nil { self?.reportCallEnded(ended.uuid, reason: .remoteEnded) }
+            completion(error)
+          }
+        }
+        if let incomingReporter { incomingReporter(ended.uuid, update, finished) }
+        else { provider?.reportNewIncomingCall(with: ended.uuid, update: update, completion: finished) }
+      } else {
+        onAction?("end", callId)
+        completion(nil)
+      }
+      return
+    }
     if fromPush, let existing = dartReportedUuid,
-       callIdByUuid[existing] != nil {
+       callIdByUuid[existing] != nil, (!correlated || callIdByUuid[existing] == callId) {
       // Push'un kimligi yok: ayni aramaya BILDIRILIR. Cozulmus arayan adi
       // ve video bayragi jenerik push yer tutucusuyla EZILMEZ.
       Self.trace("push reported onto the Dart call")
       reportPushRing(existing, fallback: update, completion: completion)
       return
     }
-    if fromPush, let pending = pendingPushUuid {
+    if fromPush, let pending = pendingPushUuid, !correlated || callIdByUuid[pending] == callId {
       reportPushRing(pending, fallback: update, completion: completion)
       return
     }
@@ -1219,7 +1302,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       }
       // Push aramasi hala caliyor: ayni CallKit kimligi DEVRALINIR, yalniz
       // adi ve video bayragi guncellenir.
-      if let pending = pendingPushUuid {
+      if let pending = pendingPushUuid, callIdByUuid[pending]?.hasPrefix("offer-") != true || callIdByUuid[pending] == callId {
         pendingPushUuid = nil
         Self.trace("push ring taken over by the Dart call")
         dartReportedUuid = pending
@@ -1250,6 +1333,10 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     }
     // Ayni kimlik yeniden raporlanirsa yeni arama acmak yerine guncelle;
     // `reportNewIncomingCall` var olan UUID icin hata verir.
+    if fromPush, reportedUuids.contains(uuid) {
+      reportPushRing(uuid, fallback: update, completion: completion)
+      return
+    }
     if reportedUuids.contains(uuid) {
       Self.trace("existing ring updated; fromPush=\(fromPush)")
       updateCall(uuid, update: update)
@@ -1351,22 +1438,21 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     let update = incomingUpdates[uuid] ?? fallback
     let inFlight = incomingReports[uuid] != nil
     Self.trace("push reported; inFlight=\(inFlight)")
-    if let incomingReporter {
-      incomingReporter(uuid, update) { _ in }
-    } else {
-      provider?.reportNewIncomingCall(with: uuid, update: update) { _ in }
+    if !inFlight {
+      startIncomingReport(uuid, update: update, fromPush: true, completion: completion)
+      return
     }
-    completeOrJoinIncomingReport(uuid, fromPush: true, completion: completion)
+    if let incomingReporter { incomingReporter(uuid, update) { _ in } }
+    else { provider?.reportNewIncomingCall(with: uuid, update: update) { _ in } }
+    completeOrJoinIncomingReport(uuid, completion: completion)
   }
 
   private func completeOrJoinIncomingReport(
-    _ uuid: UUID, fromPush: Bool = false, completion: @escaping (Error?) -> Void
+    _ uuid: UUID, completion: @escaping (Error?) -> Void
   ) {
     if let report = incomingReports[uuid] {
-      Self.trace("incoming report joined in-flight; fromPush=\(fromPush)")
+      Self.trace("incoming report joined in-flight")
       report.completions.append(completion)
-    } else if fromPush, reportedUuids.contains(uuid), let update = incomingUpdates[uuid] {
-      startIncomingReport(uuid, update: update, fromPush: true, completion: completion)
     } else {
       let error = reportedUuids.contains(uuid) ? nil : answerUnavailable()
       DispatchQueue.main.async { completion(error) }
@@ -1471,6 +1557,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     incomingReports.removeAll()
     incomingUpdates.removeAll()
     proximity.reset()
+    onAudioActive?(false)
     videoByUuid.removeAll()
     for (_, action) in pendingAnswerActions { action.fail() }
     pendingAnswerActions.removeAll()
@@ -1530,7 +1617,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       // yerde kalir. Ayrica bitis isaretlenir, yoksa 9. saniyede gelen
       // teklif YENI bir CallKit aramasi acip o karari ona uygulardi.
       if let callId = self.callIdByUuid[parked] { self.onAction?("end", callId) }
-      self.pendingPushEndedAt = Date()
+      if self.callIdByUuid[parked]?.hasPrefix("offer-") != true { self.pendingPushEndedAt = Date() }
       self.forget(uuid: parked)
     }
   }
@@ -1542,7 +1629,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
 
   /// Dart oturumu hic olusmazsa calmayi kendiliginden kapatir.
   ///
-  /// Baglanti kurulsa bile teklif gelmeyebilir: sunucu 30 saniyeden eski
+  /// Baglanti kurulsa bile teklif gelmeyebilir: sunucu 60 saniyeden eski
   /// `sdp_offer`'i bayat sayip atiyor, yani o esikten sonra arama zaten
   /// kurtarilamaz. Bildirilmezse ekran arayan vazgecene kadar calar.
   private func expirePendingPushRing(_ uuid: UUID) {
@@ -1553,27 +1640,31 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
       Self.trace("pending push ring expired without a Dart call")
       self.reportCallEnded(uuid, reason: .failed)
       // Gec gelen teklif bu calmayi yeniden acmasin.
-      self.pendingPushEndedAt = Date()
+      if self.callIdByUuid[uuid]?.hasPrefix("offer-") != true { self.pendingPushEndedAt = Date() }
       if let callId = self.callIdByUuid[uuid] { self.onAction?("end", callId) }
       self.forget(uuid: uuid)
     }
   }
 
   /// Sunucunun bayat teklif esigiyle ayni: o esikten sonra beklemek bos.
-  static let pendingRingTimeout: TimeInterval = 30
+  static let pendingRingTimeout: TimeInterval = 60
 
   /// Dart'tan once baslamis, arayani bilinmeyen push calmasini sonlandirir.
   ///
   /// Arayan kapattiginda ya da arayan engelliyse Dart burayi cagiriyor. Uzak
   /// tarafin bitirmesi icin Apple'in belirttigi neden `.remoteEnded`: arama
   /// ekrani oyle kapanir ve kacirilmis arama olarak dogru gorunur.
-  func dismissPendingPushCall() {
-    guard let uuid = pendingPushUuid else {
+  func dismissPendingPushCall(_ ref: String? = nil) {
+    guard let uuid = pendingPushUuid, ref == nil || callIdByUuid[uuid] == ref || callIdByUuid[uuid]?.hasPrefix("offer-") != true else {
+      if let ref, ref.hasPrefix("offer-"), uuidByCallId[ref] == nil {
+        endedOffers = endedOffers.filter { Date().timeIntervalSince($0.value.at) < Self.pendingRingTimeout }
+        if endedOffers[ref] == nil { endedOffers[ref] = (UUID(), Date()) }
+      }
       Self.trace("dismiss requested but no push ring is pending")
       return
     }
     pendingPushUuid = nil
-    pendingPushEndedAt = Date()
+    if callIdByUuid[uuid]?.hasPrefix("offer-") != true { pendingPushEndedAt = Date() }
     Self.trace("pending push ring dismissed as remote ended")
     reportCallEnded(uuid, reason: .remoteEnded)
     forget(uuid: uuid)
@@ -1624,7 +1715,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     // reddetme gonderilsin.
     if action.callUUID == pendingPushUuid {
       pendingPushUuid = nil
-      pendingPushEndedAt = Date()
+      if callIdByUuid[action.callUUID]?.hasPrefix("offer-") != true { pendingPushEndedAt = Date() }
     }
     Self.trace("end action; knownToDart=\(callIdByUuid[action.callUUID] != nil)")
     if let callId = callIdByUuid[action.callUUID] { onAction?("end", callId) }
@@ -1669,9 +1760,11 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
     RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
     proximity.setAudioActive(true)
+    onAudioActive?(true)
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+    onAudioActive?(false)
     proximity.setAudioActive(false)
     RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
   }
@@ -1695,6 +1788,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     videoByUuid.removeValue(forKey: uuid)
     completeAnswer(uuid: uuid, error: answerUnavailable())
     if let callId = callIdByUuid.removeValue(forKey: uuid) {
+      if callId.hasPrefix("offer-") { endedOffers[callId] = (uuid, Date()) }
       uuidByCallId.removeValue(forKey: callId)
     }
     report?.finish(answerUnavailable())

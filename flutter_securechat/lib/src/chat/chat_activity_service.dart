@@ -76,6 +76,7 @@ class ChatActivityService {
         final sent = await sendPrivateChatControl(
           crypto: _crypto,
           signaling: _signaling,
+          liveOnly: true,
           control: TypingIndicatorSignal(
             senderId: userId,
             recipientId: recipient,

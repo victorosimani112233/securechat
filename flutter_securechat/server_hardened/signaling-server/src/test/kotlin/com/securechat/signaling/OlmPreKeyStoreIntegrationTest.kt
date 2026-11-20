@@ -262,6 +262,28 @@ class OlmPreKeyStoreIntegrationTest {
         }
     }
 
+    @Test
+    fun `retry after lost upload reply does not republish consumed keys`() {
+        val user = enrolled()
+        fun encoded(seed: Int) = java.util.Base64.getEncoder().encodeToString(key(seed))
+        val batch = PreKeyUploadRequest(olmIdentityKey = encoded(1), olmSigningKey = encoded(2),
+            olmOneTimeKeys = listOf(OlmPreKeyEntry("k", encoded(3))), olmPublication = 1)
+        OlmPreKeyStore.publish(user, batch, null)
+        assertArrayEquals(key(3), OlmPreKeyStore.fetchBundle(user)!!.oneTimeKey)
+        OlmPreKeyStore.publish(user, batch, null)
+        assertNull(OlmPreKeyStore.fetchBundle(user))
+        assertThrows(OlmPreKeyStore.PublicationConflict::class.java) {
+            OlmPreKeyStore.publish(user, batch.copy(olmOneTimeKeys = emptyList()), null)
+        }
+        OlmPreKeyStore.publish(user, batch.copy(olmPublication = 2,
+            olmOneTimeKeys = listOf(OlmPreKeyEntry("next", encoded(4)))), null)
+        assertThrows(OlmPreKeyStore.PublicationConflict::class.java) {
+            OlmPreKeyStore.publish(user, batch, null)
+        }
+        assertArrayEquals(key(4), OlmPreKeyStore.fetchBundle(user)!!.oneTimeKey)
+        assertNull(OlmPreKeyStore.fetchBundle(user))
+    }
+
     // ---------------- Bundle ----------------
 
     @Test

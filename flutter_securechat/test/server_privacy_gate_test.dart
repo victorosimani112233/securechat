@@ -26,7 +26,7 @@ void main() {
     expect(
       privacy,
       contains(
-        '"OFFLINE_QUEUE_TTL_SECONDS",\n                    defaultValue = 900',
+        '"OFFLINE_QUEUE_TTL_SECONDS",\n                    defaultValue = 3_600',
       ),
     );
     expect(
@@ -205,7 +205,9 @@ void main() {
       connection.indexOf('private suspend fun deliverOfflineMessages'),
     );
     final sendIndex = delivery.indexOf('session.send(Frame.Text(message))');
-    final ackCommentIndex = delivery.indexOf('// Remove only after send');
+    final ackCommentIndex = delivery.indexOf(
+      'if (msgType != CALL_OPENING_TYPE || offerReference(message) == null)',
+    );
     final acknowledgedRemoveIndex = delivery.indexOf(
       'jedis.zrem(key, stored)',
       ackCommentIndex,

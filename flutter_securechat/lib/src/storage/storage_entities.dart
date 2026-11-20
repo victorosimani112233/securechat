@@ -102,7 +102,7 @@ class ConversationEntity {
     bool? isPinned,
     String? groupMembers,
     String? contactNote,
-    String? customNotificationUri,
+    Object? customNotificationUri = _notProvided,
     bool? isArchived,
     int? disappearingDuration,
     String? groupAdmins,
@@ -134,7 +134,9 @@ class ConversationEntity {
     isGroup: isGroup,
     groupMembers: groupMembers ?? this.groupMembers,
     contactNote: contactNote ?? this.contactNote,
-    customNotificationUri: customNotificationUri ?? this.customNotificationUri,
+    customNotificationUri: identical(customNotificationUri, _notProvided)
+        ? this.customNotificationUri
+        : customNotificationUri as String?,
     isArchived: isArchived ?? this.isArchived,
     disappearingDuration: disappearingDuration ?? this.disappearingDuration,
     groupAdmins: groupAdmins ?? this.groupAdmins,
@@ -850,12 +852,23 @@ class VodozemacAccountEntity {
   const VodozemacAccountEntity({
     required this.pickle,
     this.fallbackPublishedAt,
+    this.pendingUpload,
+    this.publication = 0,
   });
 
   /// Tek satir oldugu icin kimlik sabittir.
   static const singletonId = 'account';
 
   final String pickle;
+  final String? pendingUpload;
+  final int publication;
+
+  VodozemacAccountEntity withPickle(String value) => VodozemacAccountEntity(
+    pickle: value,
+    fallbackPublishedAt: fallbackPublishedAt,
+    pendingUpload: pendingUpload,
+    publication: publication,
+  );
 
   /// Fallback anahtarinin sunucuya en son ne zaman yuklendigi (epoch ms).
   ///
@@ -868,12 +881,16 @@ class VodozemacAccountEntity {
 
   factory VodozemacAccountEntity.fromJson(Map<String, Object?> json) =>
       VodozemacAccountEntity(
+        publication: (json['publication'] as num?)?.toInt() ?? 0,
+        pendingUpload: json['pendingUpload'] as String?,
         pickle: json['pickle'] as String? ?? '',
         fallbackPublishedAt: (json['fallbackPublishedAt'] as num?)?.toInt(),
       );
 
   Map<String, Object?> toJson() => {
     'pickle': pickle,
+    'publication': publication,
+    if (pendingUpload != null) 'pendingUpload': pendingUpload,
     if (fallbackPublishedAt != null) 'fallbackPublishedAt': fallbackPublishedAt,
   };
 }

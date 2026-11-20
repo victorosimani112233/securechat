@@ -17,6 +17,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/private_chat_control_support.dart';
 
 void main() {
+  test(
+    'an offline missed call is recorded once without a chat message',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.close);
+      final control = MissedCallSignal(
+        senderId: 'alice',
+        recipientId: 'me',
+        timestamp: DateTime(2026),
+        callId: 'abc-${List.filled(32, 'a').join()}',
+        callType: 'VOICE',
+      );
+      fixture.signaling.addIncoming(control);
+      await fixture.handler.waitForIdle();
+      expect(await fixture.database.callLogs.getAll().first, isEmpty);
+      for (var i = 0; i < 2; i++) {
+        fixture.signaling.addIncoming(
+          await encryptTestPrivateChatControl(
+            crypto: fixture.crypto,
+            control: control,
+          ),
+        );
+      }
+      await fixture.handler.waitForIdle();
+
+      final log = (await fixture.database.callLogs.getAll().first).single;
+      expect(log.status, 'MISSED');
+      expect(log.direction, 'INCOMING');
+      expect(log.peerId, 'alice');
+      expect(log.timestamp, control.timestamp.millisecondsSinceEpoch);
+    },
+  );
+
   for (final shareReads in [true, false]) {
     test(
       'private group receipts track each recipient (sharing $shareReads)',

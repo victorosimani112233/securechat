@@ -27,6 +27,28 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   pendingPlanPrivacyTests();
 
+  test('enabling schedules preserves an overdue one-shot plan', () async {
+    final f = await _Fixture.open();
+    addTearDown(f.close);
+    final plan = await f.save();
+    f.session.scheduledMessagesEnabled = false;
+    await f.service.setGloballyEnabled(false);
+    f.now = f.now.add(const Duration(hours: 2));
+    expect(await f.service.processDue(), 0);
+
+    f.session.scheduledMessagesEnabled = true;
+    await f.service.setGloballyEnabled(true);
+
+    final resumed = (await f.database.scheduledMessages.getById(plan.id))!;
+    expect(resumed.messageContent, plan.messageContent);
+    expect(resumed.nextTriggerTime, greaterThan(f.now.millisecondsSinceEpoch));
+    expect(
+      f.signaling.sentMessages.whereType<EncryptedSignalMessage>(),
+      isEmpty,
+    );
+    expect(await f.history(), isEmpty);
+  });
+
   test(
     'editing a disabled schedule preserves its persisted disabled state',
     () async {
@@ -287,6 +309,13 @@ void main() {
       await f.reopen();
       expect(await f.database.scheduledMessages.getById(plan.id), isNotNull);
       expect(await f.history(), isEmpty);
+      f.now = f.now.add(const Duration(minutes: 3));
+      expect(await f.service.processPlan(plan.id), isTrue);
+      expect(
+        f.signaling.sentMessages.whereType<EncryptedSignalMessage>(),
+        hasLength(1),
+      );
+      expect(await f.history(), hasLength(1));
     },
   );
 

@@ -82,6 +82,37 @@ void main() {
     },
   );
 
+  test(
+    'granted permission with a delayed device token retries without another prompt',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((request) async {
+        await request.drain<void>();
+        await request.response.close();
+      });
+      final transport = _FakePushTransport(null);
+      final session = SessionStore(userId: 'me', accessToken: 'access');
+      final coordinator = PushCoordinator(
+        transport: transport,
+        session: session,
+        api: PushTokenApi(baseUrl: 'http://127.0.0.1:${server.port}'),
+        pushHintKeys: const _FakePushHintKeyProvider('hint-key'),
+        retryDelays: const [Duration(milliseconds: 30)],
+        signaling: InMemorySignalingService(),
+      );
+      addTearDown(coordinator.close);
+      expect(await coordinator.requestRegistration(), (
+        permissionGranted: true,
+        registered: false,
+      ));
+      expect(session.pushRegisteredAt, isNull);
+      transport.token = 'late-token';
+      await _eventually(() => session.pushRegisteredAt != null);
+      expect(session.pushToken, 'late-token');
+    },
+  );
+
   test('an unchanged registration is sent at most once a day', () async {
     var registrations = 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

@@ -52,21 +52,33 @@ class _CallScreenState extends State<CallScreen> {
     _started = true;
     final calls = AppContainerScope.of(context).mediaRuntime?.calls;
     if (calls == null) return;
-    _session = calls.currentSession;
+    final initial = calls.currentSession;
+    final args = ModalRoute.of(context)?.settings.arguments;
+    var awaitingOutgoing =
+        args is CallRouteArguments && (initial == null || initial.isTerminal);
+    _session = awaitingOutgoing ? null : initial;
     _applyWindowPolicy(_session);
     _subscription = calls.sessions.listen((session) {
       if (!mounted) return;
+      // A quick redial may arrive while the previous HANGUP is being
+      // acknowledged. Only the new session belongs to this route.
+      if (awaitingOutgoing) {
+        if (session == null || session.callId == initial?.callId) return;
+        awaitingOutgoing = false;
+      }
       setState(() => _session = session);
       _applyWindowPolicy(session);
-      if (session == null && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
+      if (session == null ||
+          session.state == CallState.ended ||
+          (session.state == CallState.rejected &&
+              session.direction == CallDirection.incoming)) {
+        _dismissCallScreen();
       }
     });
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _session?.state == CallState.active) setState(() {});
     });
-    final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is CallRouteArguments && calls.currentSession == null) {
+    if (awaitingOutgoing && args is CallRouteArguments) {
       _runCallAction(
         () => args.isGroupCall
             ? calls.initiateGroupCall(
@@ -80,7 +92,21 @@ class _CallScreenState extends State<CallScreen> {
                 peerName: args.peerName,
                 callType: args.callType,
               ),
-      );
+      ).then((_) {
+        if (mounted &&
+            awaitingOutgoing &&
+            (calls.currentSession == null ||
+                calls.currentSession?.callId == initial?.callId)) {
+          _dismissCallScreen();
+        }
+      });
+    }
+  }
+
+  void _dismissCallScreen() {
+    if (ModalRoute.of(context)?.isCurrent == true &&
+        Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
     }
   }
 
@@ -987,13 +1013,15 @@ class _CallScreenState extends State<CallScreen> {
   Future<void> _runCallAction(FutureOr<dynamic> Function() action) async {
     try {
       final result = await action();
-      if (result == false && mounted) {
+      if (result == false &&
+          mounted &&
+          ModalRoute.of(context)?.isCurrent == true) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(context.l10n.connection_failed)));
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(context.l10n.connection_failed)));

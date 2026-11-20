@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -66,6 +67,17 @@ class HttpOlmPreKeyBundleProvider implements OlmPreKeyBundleProvider {
   @override
   Future<OlmPreKeyBundle?> fetch(String recipientId) async {
     try {
+      return await _fetchAuthenticated(recipientId);
+    } on _TransientBundleException {
+      // Only the lookup is retried. Identity and signature failures propagate.
+    } on SocketException {
+    } on TimeoutException {}
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    return _fetchAuthenticated(recipientId);
+  }
+
+  Future<OlmPreKeyBundle?> _fetchAuthenticated(String recipientId) async {
+    try {
       return await _fetchOnce(recipientId, await _accessTokenProvider());
     } on _BundleUnauthorizedException {
       // Arka plan isolate'i 1 saatlik access token ile 15 dakikada bir
@@ -89,10 +101,16 @@ class HttpOlmPreKeyBundleProvider implements OlmPreKeyBundleProvider {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
     }
     final response = await request.close().timeout(const Duration(seconds: 20));
-    final body = await utf8.decoder.bind(response).join();
+    final body = await utf8.decoder
+        .bind(response)
+        .join()
+        .timeout(const Duration(seconds: 15));
     if (response.statusCode == HttpStatus.notFound) return null;
     if (response.statusCode == HttpStatus.unauthorized) {
       throw const _BundleUnauthorizedException();
+    }
+    if (const {502, 503, 504}.contains(response.statusCode)) {
+      throw _TransientBundleException('Prekey service unavailable', uri: uri);
     }
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException(
@@ -220,9 +238,7 @@ class HttpOlmPreKeyBundleProvider implements OlmPreKeyBundleProvider {
     try {
       return base64Decode(base64.normalize(encoded));
     } on FormatException {
-      throw OlmPreKeyBundleFormatException(
-        '$field gecerli base64 degil',
-      );
+      throw OlmPreKeyBundleFormatException('$field gecerli base64 degil');
     }
   }
 }
@@ -252,4 +268,8 @@ class _BundleUnauthorizedException implements Exception {
 
   @override
   String toString() => 'Prekey bundle fetch unauthorized (HTTP 401)';
+}
+
+class _TransientBundleException extends HttpException {
+  _TransientBundleException(super.message, {super.uri});
 }

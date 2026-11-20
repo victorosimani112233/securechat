@@ -31,7 +31,7 @@ data class PrivacyConfig(
                 offlineQueueTtlSeconds = boundedLong(
                     environment,
                     "OFFLINE_QUEUE_TTL_SECONDS",
-                    defaultValue = 900,
+                    defaultValue = 3_600,
                     range = 60L..3_600L
                 ),
                 offlineFileTtlSeconds = boundedLong(

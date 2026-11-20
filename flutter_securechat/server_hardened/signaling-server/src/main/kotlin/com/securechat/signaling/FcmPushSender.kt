@@ -50,7 +50,7 @@ class FcmPushSender private constructor(
      * uygulamaya teslim edilmiyor. Bu yuzden cagri uyandirmasi, kaydi varsa,
      * Apple'a dogrudan gider; mesaj uyandirmasi FCM'de kalir.
      */
-    private val voipTokenLookup: (String) -> String? = { null },
+    private val voipRegistrationLookup: (String) -> FcmTokenStore.DeviceRegistration? = { null },
     /** Apple token'i reddettiginde (`TOKEN_INVALID`) kaydi dusurur. */
     private val voipTokenRemover: (String) -> Unit = {},
     private val voipSender: ApnsVoipPushSender? = null,
@@ -82,7 +82,7 @@ class FcmPushSender private constructor(
         { userId -> tokenStore.removeToken(userId) },
         serviceAccountPath,
         null,
-        { userId -> apnsVoipTokenStore?.getToken(userId) },
+        { userId -> apnsVoipTokenStore?.getRegistration(userId) },
         { userId -> apnsVoipTokenStore?.removeToken(userId) },
         apnsVoipPushSender,
     )
@@ -178,6 +178,7 @@ class FcmPushSender private constructor(
         recipientId: String,
         messageType: String,
         now: Long = System.currentTimeMillis(),
+        silent: Boolean = false,
     ): Boolean {
         if (messageType in transientTypes) return false
         if (messageType in SELF_QUEUED_CALL_TYPES) return false
@@ -187,7 +188,7 @@ class FcmPushSender private constructor(
             messageType in CALL_SIGNAL_TYPES -> lastCallPushTime
             else -> lastPushTime
         }
-        val rateKey = ServerPrivacy.blindIndex("push-rate", recipientId)
+        val rateKey = ServerPrivacy.blindIndex(if (silent) "push-sync-rate" else "push-rate", recipientId)
         var allowed = false
         rateLimitMap.compute(rateKey) { _, lastTime ->
             if (lastTime != null && now - lastTime < RATE_LIMIT_MS) {
@@ -213,7 +214,10 @@ class FcmPushSender private constructor(
      * @param messageType Mesaj tipi (encrypted_message, sdp_offer, vb.)
      * @return Push basariyla gonderildiyse true
      */
-    suspend fun sendWakeUpPush(recipientId: String, messageType: String): Boolean {
+    suspend fun sendWakeUpPush(recipientId: String, messageType: String, silent: Boolean = false): Boolean =
+        sendWakeUpPush(recipientId, messageType, silent, null)
+
+    internal suspend fun sendWakeUpPush(recipientId: String, messageType: String, silent: Boolean, soundHint: NotificationSoundHint?, offerRef: String? = null): Boolean {
         if (!initialized) {
             Metrics.recordPushDiagnostic(PushDiagnosticStage.NOT_OPERATIONAL)
             log.warn("[FCM] Wake skipped; reason=sender_not_operational")
@@ -228,14 +232,14 @@ class FcmPushSender private constructor(
         var gateAllowed = false
         fun gate(): Boolean {
             if (!gateChecked) {
-                gateAllowed = allowPush(recipientId, messageType)
+                gateAllowed = allowPush(recipientId, messageType, silent = silent)
                 gateChecked = true
             }
             return gateAllowed
         }
 
         if (voipSender != null && messageType in VOIP_RING_TYPES) {
-            when (sendVoipCallWake(recipientId, messageType, ::gate)) {
+            when (sendVoipCallWake(recipientId, messageType, offerRef, ::gate)) {
                 VoipWake.DELIVERED -> return true
                 // Kayit yok ya da Apple teslim etmedi: FCM yolu denenir.
                 // Android alicisi icin tek yol o; iOS'ta ise en azindan
@@ -268,7 +272,7 @@ class FcmPushSender private constructor(
             return false
         }
         val isCallSignal = messageType in CALL_SIGNAL_TYPES
-        val userVisible = messageType in APNS_ALERT_TYPES
+        val userVisible = !silent && messageType in APNS_ALERT_TYPES
 
         val fcmToken = registration.token
         val pushHintKey = registration.pushHintKey
@@ -321,6 +325,11 @@ class FcmPushSender private constructor(
                 // istemcisini uyandirmaz.
                 .setApnsConfig(
                     ApnsConfig.builder()
+                        .also { apns ->
+                            if (userVisible && pushHintKey != null && soundHint != null) {
+                                apns.putCustomData("es", soundHint.seal(pushHintKey))
+                            }
+                        }
                         // Kullaniciya gorunen mesajlar ALERT gider. Apple
                         // `background` push'u kullanicinin kaydirarak
                         // kapattigi uygulamaya HIC teslim etmiyor ve
@@ -377,10 +386,8 @@ class FcmPushSender private constructor(
                                 // Metin JENERIK. Sunucu duz metni hic
                                 // gormuyor; gonderen ve icerik cihazda,
                                 // kimlik dogrulanmis soket bosaltmasindan
-                                // sonra ogrenilir. `mutable-content`, ileride
-                                // eklenecek bildirim uzantisinin bu metni
-                                // cihazda cozup zenginlestirmesine izin verir
-                                // ve o adim sunucu degisikligi gerektirmez.
+                                // sonra ogrenilir. Bildirim uzantisi sadece
+                                // cihazdaki ses tercihini uygular.
                                 Aps.builder()
                                     .setAlert(
                                         ApsAlert.builder()
@@ -390,6 +397,7 @@ class FcmPushSender private constructor(
                                     )
                                     .setSound("default")
                                     .setMutableContent(true)
+                                    .setContentAvailable(true)
                                     .build()
                             } else {
                                 // content-available: veri tasiyan sessiz
@@ -452,27 +460,30 @@ class FcmPushSender private constructor(
     private suspend fun sendVoipCallWake(
         recipientId: String,
         messageType: String,
+        offerRef: String?,
         gate: () -> Boolean,
     ): VoipWake {
         val sender = voipSender ?: return VoipWake.UNAVAILABLE
-        val deviceToken = try {
-            voipTokenLookup(recipientId)
+        val voip = try {
+            voipRegistrationLookup(recipientId)
         } catch (error: Exception) {
             log.warn("[APNs] VoIP kayit okunamadi: {}", error.javaClass.simpleName)
             null
         } ?: return VoipWake.UNAVAILABLE
         if (!gate()) return VoipWake.SUPPRESSED
 
-        val hint = try {
+        val key = voip.pushHintKey ?: try {
             registrationLookup(recipientId)?.pushHintKey
-                ?.let { pushHintCipher.seal(it, pushHintKind(messageType)) }
         } catch (error: Exception) {
             log.warn("[APNs] Ipucu anahtari okunamadi: {}", error.javaClass.simpleName)
             null
         }
 
+        val hint = key?.let { pushHintCipher.seal(it, pushHintKind(messageType)) }
+        val ring = if (key != null && offerRef != null)
+            sealPushContext(key, "elcim.call-reference.v1", offerRef.toByteArray(Charsets.UTF_8)) else null
         val outcome = withContext(Dispatchers.IO) {
-            sender.send(deviceToken, hint, CALL_PUSH_TTL_MILLIS / 1000L)
+            sender.send(voip.token, hint, CALL_PUSH_TTL_MILLIS / 1000L, ring)
         }
         Metrics.apnsVoipPushes(outcome.name).increment()
         log.info("[APNs] VoIP cagri uyandirmasi; outcome={}; hint={}", outcome.name, hint != null)
@@ -527,7 +538,7 @@ class FcmPushSender private constructor(
         /** Jenerik bildirim metni; sunucu icerigi bilmiyor. */
         internal const val APNS_ALERT_TITLE = "ELÇİM"
         internal const val APNS_ALERT_BODY = "Yeni mesaj"
-        private const val CALL_PUSH_TTL_MILLIS = 30_000L
+        private const val CALL_PUSH_TTL_MILLIS = 60_000L
 
         private val CALL_SIGNAL_TYPES = setOf(
             "sdp_offer",
@@ -572,6 +583,7 @@ class FcmPushSender private constructor(
         internal fun forCallWakeTest(
             registrationLookup: (String) -> FcmTokenStore.DeviceRegistration?,
             voipTokenLookup: (String) -> String?,
+            voipHintKey: ByteArray? = null,
             voipTokenRemover: (String) -> Unit,
             voipSender: ApnsVoipPushSender?,
             messageSender: (Message) -> Unit,
@@ -580,7 +592,7 @@ class FcmPushSender private constructor(
             {},
             null,
             messageSender,
-            voipTokenLookup,
+            { id -> voipTokenLookup(id)?.let { FcmTokenStore.DeviceRegistration(it, voipHintKey) } },
             voipTokenRemover,
             voipSender,
         )

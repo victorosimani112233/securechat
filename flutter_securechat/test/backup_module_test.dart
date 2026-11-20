@@ -30,6 +30,82 @@ void main() {
   });
 
   test(
+    'concurrent backups stay distinct and never include ephemeral history',
+    () async {
+      final f = await _fixture();
+      addTearDown(() => f.root.delete(recursive: true));
+      await f.database.conversations.insert(
+        const ConversationEntity(
+          id: 'chat',
+          peerId: 'chat',
+          peerName: 'Contact',
+          peerPhone: '',
+          lastMessage: 'private-preview',
+        ),
+      );
+      for (final id in ['normal', 'once', 'timer']) {
+        await f.database.messages.insert(
+          MessageEntity(
+            id: id,
+            conversationId: 'chat',
+            senderId: 'chat',
+            content: id == 'normal' ? 'keep' : 'private-preview',
+            contentType: StorageMessageContentType.text,
+            timestamp: 1,
+            status: StorageMessageStatus.delivered,
+            isOutgoing: false,
+            isViewOnce: id == 'once',
+            expiresAt: id == 'timer' ? 100 : null,
+          ),
+        );
+      }
+      final backups = await Future.wait([
+        f.service.createBackup('password-one'),
+        f.service.createBackup('password-two'),
+      ]);
+      expect(backups.map((file) => file.path).toSet(), hasLength(2));
+      for (var i = 0; i < backups.length; i++) {
+        final data = await BackupCrypto().decrypt(
+          await backups[i].readAsBytes(),
+          ['password-one', 'password-two'][i],
+        );
+        final raw = utf8.decode(gzip.decode(data!));
+        expect(raw, isNot(contains('private-preview')));
+        expect(raw, contains('keep'));
+      }
+      // Importing a legacy history must apply the same policy.
+      final legacy = File('${f.root.path}/old.elbk');
+      await legacy.writeAsBytes(
+        await BackupCrypto().encrypt(
+          gzip.encode(
+            utf8.encode(
+              jsonEncode({
+                'version': 2,
+                'profile': {
+                  'userId': f.session.userId,
+                  'phoneNumber': f.session.phoneNumber,
+                  'displayName': 'Test',
+                },
+                'database': jsonDecode(await f.database.exportPortableJson()),
+              }),
+            ),
+          ),
+          'password-old',
+        ),
+      );
+      expect(
+        await f.service.restoreBackup(legacy, 'password-old'),
+        isA<BackupRestoreSuccess>(),
+      );
+      expect(await f.database.messages.getMessageCount('chat'), 1);
+      expect(
+        (await f.database.conversations.getById('chat'))?.lastMessage,
+        'keep',
+      );
+    },
+  );
+
+  test(
     'version 3 backup restores app data without cloning Signal state',
     () async {
       final fixture = await _fixture();

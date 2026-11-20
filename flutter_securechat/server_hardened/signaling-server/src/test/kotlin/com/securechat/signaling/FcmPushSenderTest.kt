@@ -163,7 +163,7 @@ class FcmPushSenderTest {
             assertFalse(payload.containsKey("notification"))
             val android = payload.getValue("android").jsonObject
             assertEquals("high", android.getValue("priority").jsonPrimitive.content)
-            assertEquals("30s", android.getValue("ttl").jsonPrimitive.content)
+            assertEquals("60s", android.getValue("ttl").jsonPrimitive.content)
         }
     }
 
@@ -364,7 +364,7 @@ class FcmPushSenderTest {
             ),
         )
         assertEquals(
-            30_000L,
+            60_000L,
             FcmPushSender.androidTtlMillis(
                 isCallSignal = true,
                 offlineQueueTtlSeconds = 900,
@@ -394,7 +394,7 @@ class FcmPushSenderTest {
         val messageExpiry = apnsExpiration(captured[1])
         val queueTtl = ServerPrivacy.config.offlineQueueTtlSeconds
 
-        assertTrue(callExpiry in (before + 30)..(after + 30), "arama: $callExpiry")
+        assertTrue(callExpiry in (before + 60)..(after + 60), "arama: $callExpiry")
         assertTrue(
             messageExpiry in (before + queueTtl)..(after + queueTtl),
             "mesaj: $messageExpiry, kuyruk TTL: $queueTtl",
@@ -427,7 +427,7 @@ class FcmPushSenderTest {
         // Metin JENERIK kalmali: sunucu duz metni gormuyor ve bildirime
         // gonderen adi ya da icerik koymasi sizinti olurdu.
         assertEquals("Yeni mesaj", alert["body"]?.jsonPrimitive?.content)
-        assertEquals(null, aps["content-available"])
+        assertEquals(1, aps["content-available"]?.jsonPrimitive?.content?.toInt())
         // Cokertme YOK: iki ayri sohbetten gelen iki mesaj tek bildirime
         // dusunce kullanici ikincisinin varligini hic ogrenmiyordu.
         assertEquals(null, headers["apns-collapse-id"])
@@ -442,6 +442,23 @@ class FcmPushSenderTest {
             1,
             control["payload"]!!.jsonObject["aps"]!!.jsonObject["content-available"]
                 ?.jsonPrimitive?.content?.toInt(),
+        )
+    }
+
+    @Test
+    fun `silent history sync leaves the next real message alert available`() = runBlocking {
+        val captured = mutableListOf<Message>()
+        val push = FcmPushSender.forDeliveryTest(
+            { FcmTokenStore.DeviceRegistration("synthetic-sync-token", null) },
+            { captured.add(it) },
+        )
+        val recipient = "synthetic-sync-recipient"
+
+        assertTrue(push.sendWakeUpPush(recipient, "encrypted_message", silent = true))
+        assertTrue(push.sendWakeUpPush(recipient, "encrypted_message"))
+        assertEquals(
+            listOf("background", "alert"),
+            captured.map { apns(it)["headers"]!!.jsonObject["apns-push-type"]!!.jsonPrimitive.content },
         )
     }
 

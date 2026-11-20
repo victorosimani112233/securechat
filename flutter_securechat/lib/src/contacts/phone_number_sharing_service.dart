@@ -97,6 +97,7 @@ class PhoneNumberSharingService {
         recipientId: recipientId,
         timestamp: now,
         envelope: envelope,
+        suppressPush: true,
       );
       return await (send == null ? _signaling.send(signal) : send(signal));
     } catch (error) {

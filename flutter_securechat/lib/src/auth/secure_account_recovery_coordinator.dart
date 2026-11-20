@@ -54,10 +54,9 @@ class SecureAccountRecoveryCoordinator extends AccountRecoveryCoordinator
 
   @override
   Future<bool> getEnrollmentStatus() async {
-    final json = await _api.recoveryRequest(
+    final json = await _enrollmentRequest(
       '/api/v1/account/recovery-email/status',
       {},
-      accessToken: _access,
     );
     if (json['bound'] is! bool) throw const AuthApiException.invalidResponse();
     return json['bound'] as bool;
@@ -67,17 +66,18 @@ class SecureAccountRecoveryCoordinator extends AccountRecoveryCoordinator
   Future<RecoveryChallenge> requestEnrollment(String email) =>
       _exclusive(() async {
         final userId = _session.userId;
-        final access = _access;
+        if (!_session.isLoggedIn) {
+          throw const AuthApiException('recovery_trusted_device_required');
+        }
         if (await _recovery.recoverySigningPublicKey() == null) {
           throw const AuthApiException('recovery_trusted_device_required');
         }
         final normalized = _email(email);
-        final json = await _api.recoveryRequest(
+        final json = await _enrollmentRequest(
           '/api/v1/account/recovery-email/request',
           {'email': normalized},
-          accessToken: access,
         );
-        if (_session.userId != userId || _session.accessToken != access) {
+        if (_session.userId != userId || !_session.isLoggedIn) {
           throw const AuthApiException('recovery_session_changed');
         }
         return RecoveryChallenge(
@@ -96,8 +96,8 @@ class SecureAccountRecoveryCoordinator extends AccountRecoveryCoordinator
     RecoveryChallenge challenge,
     String code,
   ) => _exclusive(() async {
-    final access = _access;
-    if (challenge.userId != _session.userId ||
+    if (!_session.isLoggedIn ||
+        challenge.userId != _session.userId ||
         challenge.nonce == null ||
         challenge.credentialEpoch == null ||
         challenge.identityProtocol != 'olm') {
@@ -115,13 +115,39 @@ class SecureAccountRecoveryCoordinator extends AccountRecoveryCoordinator
         'olm',
       ].join('\n'),
     );
-    final json = await _api.recoveryRequest(
+    if (challenge.userId != _session.userId) {
+      throw const AuthApiException('recovery_session_changed');
+    }
+    final json = await _enrollmentRequest(
       '/api/v1/account/recovery-email/verify',
       {'challengeId': challenge.id, 'otp': _code(code), 'signature': signature},
-      accessToken: access,
     );
     if (json['status'] != 'ok') throw const AuthApiException.invalidResponse();
   });
+
+  Future<Map<String, Object?>> _enrollmentRequest(
+    String path,
+    Map<String, Object?> body,
+  ) async {
+    final userId = _session.userId;
+    final access = _access;
+    try {
+      return await _api.recoveryRequest(path, body, accessToken: access);
+    } on AuthApiException catch (error) {
+      // An authorization rejection happens before the enrollment operation.
+      if (error.statusCode != 401 || _session.userId != userId) rethrow;
+      final refreshed = _session.accessToken != access
+          ? _session.accessToken
+          : await _refreshAccessToken();
+      if (_session.userId != userId ||
+          refreshed == null ||
+          refreshed.isEmpty ||
+          refreshed == access) {
+        rethrow;
+      }
+      return _api.recoveryRequest(path, body, accessToken: refreshed);
+    }
+  }
 
   @override
   Future<RecoveryChallenge> requestLogin(String email) => _exclusive(() async {

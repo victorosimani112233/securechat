@@ -451,6 +451,7 @@ class MessageNotificationCoordinator {
   }
 
   Future<void> _onMessage(IncomingMessageEvent event) async {
+    if (event.expired) return;
     final unreadCounts = _unreadCounts;
     if (unreadCounts != null) {
       // Background isolates are recreated between pushes; their counters cannot
@@ -479,6 +480,7 @@ class MessageNotificationCoordinator {
     final body = privacy
         ? (await _strings.load()).notification_private_summary(total, chatCount)
         : event.preview;
+    if (event.expired) return;
     await _presenter.show(
       LocalMessageNotification(
         id: privacy ? privacyNotificationId : _stableId(event.conversationId),

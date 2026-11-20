@@ -48,6 +48,19 @@ void main() {
     await icons.load();
   });
 
+  testWidgets('hangup returns to the previous screen before session cleanup', (
+    tester,
+  ) async {
+    final calls = await _mount(tester, _voice, pushed: true);
+    await tester.tap(find.byIcon(Icons.call_end));
+    await tester.pumpAndSettle();
+    expect(calls.currentSession?.state, CallState.ended);
+    expect(find.text('Chat'), findsOneWidget);
+    calls.changes.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Chat'), findsOneWidget);
+  });
+
   for (final viewport in [
     (name: 'compact', size: const Size(320, 568), scale: 1.0),
     (name: 'iphone', size: const Size(390, 844), scale: 1.0),
@@ -567,6 +580,7 @@ Future<_Calls> _mount(
   Size size = const Size(390, 844),
   double scale = 1,
   bool group = false,
+  bool pushed = false,
   bool rtl = false,
   Locale locale = const Locale('en'),
 }) async {
@@ -602,11 +616,16 @@ Future<_Calls> _mount(
             ),
           ),
         ),
-        home: const CallScreen(),
+        home: pushed ? const Scaffold(body: Text('Chat')) : const CallScreen(),
+        routes: {'/calls': (_) => const CallScreen()},
       ),
     ),
   );
   await tester.pump();
+  if (pushed) {
+    tester.state<NavigatorState>(find.byType(Navigator)).pushNamed('/calls');
+    await tester.pumpAndSettle();
+  }
   return calls;
 }
 

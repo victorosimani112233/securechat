@@ -123,6 +123,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.send));
     await tester.pump(const Duration(milliseconds: 350));
+    final composer = find.descendant(
+      of: find.byKey(const ValueKey('chat-message-composer')),
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(composer).focusNode.hasFocus, isTrue);
 
     final messages = await repository.watchMessages('peer-ayse').first;
     final sent = messages.last;

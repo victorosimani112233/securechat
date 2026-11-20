@@ -26,6 +26,84 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'ending an unanswered call sends a history record for its offer',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.dispose);
+      final signaling = InMemorySignalingService();
+      await signaling.connect(
+        userId: 'me',
+        url: 'wss://test.invalid',
+        accessToken: 'token',
+      );
+      addTearDown(signaling.dispose);
+      final media = _FakeMediaEngine();
+      final native = _FakeNativeCalls();
+      final manager = CallManager(
+        session: SessionStore(userId: 'me', accessToken: 'token'),
+        signaling: signaling,
+        media: media,
+        nativeCalls: native,
+        iceServers: const StaticIceServerProvider([]),
+        callLogs: fixture.database.callLogs,
+      );
+      addTearDown(manager.dispose);
+      expect(
+        await manager.initiateCall(
+          peerId: 'peer',
+          peerName: 'Peer',
+          callType: CallType.voice,
+        ),
+        isTrue,
+      );
+      final offer = signaling.sentMessages.whereType<SdpOfferSignal>().single;
+
+      final ending = manager.endCall();
+      final repeatedEnd = manager.endCall();
+      await _flush();
+      // The server has not acknowledged HANGUP yet.
+      expect(manager.currentSession?.state, CallState.ended);
+      expect(media.closeCount, 1);
+      expect(native.ended, [offer.callId]);
+      final redial = manager.initiateCall(
+        peerId: 'peer',
+        peerName: 'Peer',
+        callType: CallType.voice,
+      );
+      await _flush();
+      expect(signaling.sentMessages.whereType<SdpOfferSignal>(), hasLength(1));
+      final hangup = signaling.sentMessages
+          .whereType<CallControlSignal>()
+          .single;
+      signaling.addIncoming(
+        SignalMessage.decode(
+          jsonEncode({
+            'type': 'call_control_ack',
+            'messageId': hangup.messageId,
+            'action': 'HANGUP',
+            'timestamp': DateTime.now().millisecondsSinceEpoch,
+          }),
+        ),
+      );
+      await ending;
+      await repeatedEnd;
+      expect(
+        signaling.sentMessages.whereType<CallControlSignal>(),
+        hasLength(1),
+      );
+      expect(await redial, isTrue);
+      expect(manager.currentSession?.callId, isNot(offer.callId));
+      expect(manager.currentSession?.state, CallState.ringing);
+
+      final missed = signaling.sentMessages
+          .whereType<MissedCallSignal>()
+          .single;
+      expect(missed.callId, offer.callId);
+      expect(missed.recipientId, 'peer');
+    },
+  );
+
+  test(
     'outgoing call performs SDP/ICE flow and records completed call',
     () async {
       final fixture = await _Fixture.open();
@@ -164,6 +242,114 @@ void main() {
       signaling.sentMessages.whereType<SdpAnswerSignal>().single.sdp,
       'answer',
     );
+  });
+
+  test(
+    'a cancellation that arrives before its offer only silences that call',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.dispose);
+      final signaling = InMemorySignalingService();
+      await signaling.connect(
+        userId: 'me',
+        url: 'wss://test.invalid',
+        accessToken: 'token',
+      );
+      addTearDown(signaling.dispose);
+      final native = _FakeNativeCalls();
+      final manager = CallManager(
+        session: SessionStore(userId: 'me', accessToken: 'token'),
+        signaling: signaling,
+        media: _FakeMediaEngine(),
+        iceServers: const StaticIceServerProvider([]),
+        nativeCalls: native,
+        callLogs: fixture.database.callLogs,
+      );
+      addTearDown(manager.dispose);
+      SdpOfferSignal offer(String id) => SdpOfferSignal(
+        senderId: 'peer',
+        recipientId: 'me',
+        timestamp: DateTime.now(),
+        callType: 'VOICE',
+        sdp: 'remote-offer',
+        callId: id,
+        offerRef: incomingDirectCallLogId('peer', id),
+      );
+      final first = offer('ab-11111111111111111111111111111111');
+      final second = offer('ac-22222222222222222222222222222222');
+      signaling.addIncoming(
+        CallControlSignal(
+          senderId: 'peer',
+          recipientId: 'me',
+          timestamp: DateTime.now(),
+          action: 'HANGUP',
+          offerRef: first.offerRef,
+        ),
+      );
+      signaling.addIncoming(first);
+      await _flush();
+      expect(native.reported, isEmpty);
+      signaling.addIncoming(second);
+      await _flush();
+      expect(native.reported.map((call) => call.callId), [second.offerRef]);
+      expect(
+        signaling.sentMessages
+            .whereType<CallControlSignal>()
+            .where((s) => s.action == 'RINGING')
+            .map((s) => s.offerRef),
+        [second.offerRef],
+      );
+    },
+  );
+
+  test('native report failure ends the call and informs its caller', () async {
+    final fixture = await _Fixture.open();
+    addTearDown(fixture.dispose);
+    final signaling = InMemorySignalingService();
+    await signaling.connect(
+      userId: 'me',
+      url: 'wss://test.invalid',
+      accessToken: 'token',
+    );
+    addTearDown(signaling.dispose);
+    final native = _FakeNativeCalls()..failIncomingReport = true;
+    final manager = CallManager(
+      session: SessionStore(userId: 'me', accessToken: 'token'),
+      signaling: signaling,
+      media: _FakeMediaEngine(),
+      iceServers: const StaticIceServerProvider([]),
+      nativeCalls: native,
+      callLogs: fixture.database.callLogs,
+    );
+    addTearDown(manager.dispose);
+    const id = 'ab-11111111111111111111111111111111';
+    final ref = incomingDirectCallLogId('peer', id);
+    signaling.addIncoming(
+      SdpOfferSignal(
+        senderId: 'peer',
+        recipientId: 'me',
+        timestamp: DateTime.now(),
+        callType: 'VOICE',
+        sdp: 'offer',
+        callId: id,
+        offerRef: ref,
+      ),
+    );
+    await _flush();
+    expect(manager.currentSession?.state, CallState.failed);
+    final sent = signaling.sentMessages.whereType<CallControlSignal>().single;
+    expect((sent.action, sent.offerRef), ('HANGUP', ref));
+    signaling.addIncoming(
+      SignalMessage.decode(
+        jsonEncode({
+          'type': 'call_control_ack',
+          'action': 'HANGUP',
+          'messageId': sent.messageId,
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        }),
+      ),
+    );
+    await _flush();
   });
 
   test('call from a blocked user never rings and gets no reply', () async {
@@ -1312,6 +1498,7 @@ void main() {
 Future<void> _flush() => Future<void>.delayed(const Duration(milliseconds: 20));
 
 class _FakeMediaEngine implements MediaEngine {
+  int closeCount = 0;
   final _states = StreamController<MediaConnectionState>.broadcast();
   final _local = RTCVideoRenderer();
   final _remote = RTCVideoRenderer();
@@ -1360,7 +1547,7 @@ class _FakeMediaEngine implements MediaEngine {
   }) async => candidates.add((candidate, sdpMid, sdpMLineIndex));
 
   @override
-  Future<void> close() async {}
+  Future<void> close() async => closeCount++;
   @override
   Future<void> dispose() async => _states.close();
   @override
@@ -1494,6 +1681,7 @@ class _FakeGroupMediaEngine implements GroupMediaEngine {
 }
 
 class _FakeNativeCalls implements NativeCallIntegration {
+  final ended = <String>[];
   final _actions = StreamController<NativeCallAction>.broadcast();
   final speakerRequests = <(String, bool)>[];
   bool handlesSpeaker = false;
@@ -1507,13 +1695,17 @@ class _FakeNativeCalls implements NativeCallIntegration {
   @override
   Future<void> initialize() async {}
   final reported = <CallSession>[];
+  bool failIncomingReport = false;
   var dismissed = 0;
   var answersConfirmed = 0;
   var answersFailed = 0;
 
   @override
-  Future<void> reportIncoming(CallSession session) async =>
-      reported.add(session);
+  Future<void> reportIncoming(CallSession session) async {
+    if (failIncomingReport) throw StateError('native report refused');
+    reported.add(session);
+  }
+
   @override
   Future<void> reportOutgoing(CallSession session) async {}
   @override
@@ -1530,7 +1722,7 @@ class _FakeNativeCalls implements NativeCallIntegration {
   }
 
   @override
-  Future<void> end(String callId) async {}
+  Future<void> end(String callId) async => ended.add(callId);
 
   @override
   Future<void> confirmAnswered(String callId) async => answersConfirmed++;
@@ -1539,7 +1731,7 @@ class _FakeNativeCalls implements NativeCallIntegration {
   Future<void> reportFailed(String callId) async => answersFailed++;
 
   @override
-  Future<void> dismissPendingIncoming() async => dismissed++;
+  Future<void> dismissPendingIncoming({String? callId}) async => dismissed++;
 }
 
 class _Fixture {

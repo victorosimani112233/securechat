@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/crypto/vodozemac/olm_pre_key_publisher.dart';
@@ -39,8 +40,8 @@ void main() {
   late int Function() statusFor;
   late DateTime fakeNow;
 
-  setUp(() async {
-    final directory = await Directory.systemTemp.createTemp('olm-publish');
+  late Directory directory;
+  Future<void> openDatabase() async {
     final masterKey = List<int>.generate(32, (index) => index * 5 + 2);
     database = await SecureChatDatabase.open(
       file: File('${directory.path}/database.securejson'),
@@ -52,7 +53,11 @@ void main() {
       crypto: crypto,
       pickleKey: await VodozemacProtocolStore.derivePickleKey(masterKey),
     );
+  }
 
+  setUp(() async {
+    directory = await Directory.systemTemp.createTemp('olm-publish');
+    await openDatabase();
     uploads = [];
     seenTokens = [];
     statusFor = () => HttpStatus.ok;
@@ -79,6 +84,7 @@ void main() {
 
   OlmPreKeyPublisher build({
     Future<String?> Function()? refresh,
+    Future<String?> Function()? readToken,
     String? token = 'ilk-token',
     Duration rotation = const Duration(days: 7),
     bool createAccount = true,
@@ -87,7 +93,7 @@ void main() {
     store: store,
     apiBaseUrl: baseUrl,
     httpClient: HttpClient(),
-    accessTokenProvider: () async => token,
+    accessTokenProvider: readToken ?? () async => token,
     refreshAccessToken: refresh,
     createAccountIfMissing: createAccount,
     fallbackRotationInterval: rotation,
@@ -169,9 +175,7 @@ void main() {
 
       final upload = uploads.single;
       final verified = await Ed25519().verify(
-        base64Decode(
-          base64.normalize(upload['olmFallbackKey']! as String),
-        ),
+        base64Decode(base64.normalize(upload['olmFallbackKey']! as String)),
         signature: Signature(
           base64Decode(
             base64.normalize(upload['olmFallbackKeySignature']! as String),
@@ -287,31 +291,56 @@ void main() {
       expect(uploads, hasLength(1));
     });
 
-    test('republishAfterIdentityReset kimlik + fallback + yeni anahtar yukler', () async {
-      final publisher = build();
-      await publisher.publishIfNeeded();
-      fakeNow = fakeNow.add(const Duration(days: 1));
-      final firstKeys = (uploads.single['olmOneTimeKeys'] as List)
-          .cast<Map<String, Object?>>()
-          .map((entry) => entry['keyId'])
-          .toSet();
+    test(
+      'republishAfterIdentityReset kimlik + fallback + yeni anahtar yukler',
+      () async {
+        final publisher = build();
+        await publisher.publishIfNeeded();
+        fakeNow = fakeNow.add(const Duration(days: 1));
+        final firstKeys = (uploads.single['olmOneTimeKeys'] as List)
+            .cast<Map<String, Object?>>()
+            .map((entry) => entry['keyId'])
+            .toSet();
 
-      await publisher.republishAfterIdentityReset();
+        await publisher.republishAfterIdentityReset();
 
-      expect(uploads, hasLength(2));
-      final second = uploads[1];
-      // Ayni Olm hesabi: kimlik degismez, sunucu setIdentity ile yeniden pinler.
-      expect(second['olmIdentityKey'], uploads[0]['olmIdentityKey']);
-      expect(second['olmSigningKey'], uploads[0]['olmSigningKey']);
-      expect(second['olmFallbackKey'], isA<String>());
-      final secondKeys = (second['olmOneTimeKeys'] as List)
-          .cast<Map<String, Object?>>()
-          .map((entry) => entry['keyId'])
-          .toSet();
-      // Sunucu havuzu bos: taze anahtarlar gitmeli, eskiler tekrar degil.
-      expect(secondKeys, isNotEmpty);
-      expect(secondKeys.intersection(firstKeys), isEmpty);
-    });
+        expect(uploads, hasLength(2));
+        final second = uploads[1];
+        // Ayni Olm hesabi: kimlik degismez, sunucu setIdentity ile yeniden pinler.
+        expect(second['olmIdentityKey'], uploads[0]['olmIdentityKey']);
+        expect(second['olmSigningKey'], uploads[0]['olmSigningKey']);
+        expect(second['olmFallbackKey'], isA<String>());
+        final secondKeys = (second['olmOneTimeKeys'] as List)
+            .cast<Map<String, Object?>>()
+            .map((entry) => entry['keyId'])
+            .toSet();
+        // Sunucu havuzu bos: taze anahtarlar gitmeli, eskiler tekrar degil.
+        expect(secondKeys, isNotEmpty);
+        expect(secondKeys.intersection(firstKeys), isEmpty);
+      },
+    );
+
+    test(
+      'recovery survives a token read failure before the first upload',
+      () async {
+        await build().publishIfNeeded();
+        final failing = build(
+          readToken: () async => throw StateError('token unavailable'),
+        );
+        await expectLater(
+          failing.republishAfterIdentityReset(),
+          throwsStateError,
+        );
+        await database.close();
+        await openDatabase();
+        await build().publishIfNeeded();
+        expect(uploads, hasLength(2));
+        expect(
+          uploads.last['olmFallbackKey'],
+          isNot(uploads.first['olmFallbackKey']),
+        );
+      },
+    );
 
     test('yeniden yayin basarisiz olursa bakim kendini iyilestirir', () async {
       final publisher = build();
@@ -346,20 +375,38 @@ void main() {
         build().publishIfNeeded(),
         throwsA(isA<OlmPreKeyPublishException>()),
       );
-      final firstKeys = (uploads.single['olmOneTimeKeys'] as List)
-          .cast<Map<String, Object?>>()
-          .map((entry) => entry['keyId'])
-          .toSet();
-
-      // Simdi basarili olsun: AYNI anahtarlar yeniden gonderilmeli.
+      final first = uploads.single;
+      final peer = crypto.createAccount();
+      addTearDown(peer.dispose);
+      final session = peer.createOutboundSession(
+        theirIdentityKey: first['olmIdentityKey'] as String,
+        theirOneTimeKey:
+            (first['olmOneTimeKeys'] as List).first['publicKey'] as String,
+      );
+      addTearDown(session.dispose);
+      final envelope = session.encrypt(
+        Uint8List.fromList(utf8.encode('first message')),
+      );
+      await database.close();
+      await openDatabase();
+      // A peer may have been given a key even before we receive the HTTP reply.
+      final opened = await store.withAccount((account) {
+        final incoming = account.createInboundSession(
+          theirIdentityKey: peer.identityKeys()['curve25519']!,
+          preKeyMessageBase64: envelope.body,
+        );
+        try {
+          return utf8.decode(incoming.plaintext);
+        } finally {
+          incoming.session.dispose();
+        }
+      });
+      expect(opened, 'first message');
       statusFor = () => HttpStatus.ok;
       await build().publishIfNeeded();
-
-      final secondKeys = (uploads[1]['olmOneTimeKeys'] as List)
-          .cast<Map<String, Object?>>()
-          .map((entry) => entry['keyId'])
-          .toSet();
-      expect(secondKeys.containsAll(firstKeys), isTrue);
+      expect(jsonEncode(uploads[1]) == jsonEncode(first), isTrue);
+      await build().publishIfNeeded();
+      expect(uploads, hasLength(2));
     });
 
     test('basarisiz yukleme fallback yayin zamanini isaretlemez', () async {
@@ -393,38 +440,41 @@ void main() {
 
   // QA 2026-10-13 T5 madde 3: kimlik sapmasi sessiz bir teshis satirinda
   // kaliyordu; kullanici mesaj alamadigini hic ogrenmiyordu.
-  test('rejected identity raises the recovery flag until a publish succeeds', () async {
-    statusFor = () => HttpStatus.conflict;
-    responseBody = '{"error":"identity_recovery_required"}';
-    await expectLater(
-      build().publishIfNeeded(),
-      throwsA(
-        isA<OlmPreKeyPublishException>().having(
-          (error) => error.identityRecoveryRequired,
-          'identityRecoveryRequired',
-          isTrue,
+  test(
+    'rejected identity raises the recovery flag until a publish succeeds',
+    () async {
+      statusFor = () => HttpStatus.conflict;
+      responseBody = '{"error":"identity_recovery_required"}';
+      await expectLater(
+        build().publishIfNeeded(),
+        throwsA(
+          isA<OlmPreKeyPublishException>().having(
+            (error) => error.identityRecoveryRequired,
+            'identityRecoveryRequired',
+            isTrue,
+          ),
         ),
-      ),
-    );
-    expect(identityRecoveryNeeded.value, isTrue);
-    expect(
-      await database.cryptoState.get(
-        OlmPreKeyPublisher.identityRecoveryRequiredKey,
-      ),
-      isNotNull,
-    );
+      );
+      expect(identityRecoveryNeeded.value, isTrue);
+      expect(
+        await database.cryptoState.get(
+          OlmPreKeyPublisher.identityRecoveryRequiredKey,
+        ),
+        isNotNull,
+      );
 
-    statusFor = () => HttpStatus.ok;
-    responseBody = '{"status":"ok"}';
-    await build().publishIfNeeded();
-    expect(identityRecoveryNeeded.value, isFalse);
-    expect(
-      await database.cryptoState.get(
-        OlmPreKeyPublisher.identityRecoveryRequiredKey,
-      ),
-      isNull,
-    );
-  });
+      statusFor = () => HttpStatus.ok;
+      responseBody = '{"status":"ok"}';
+      await build().publishIfNeeded();
+      expect(identityRecoveryNeeded.value, isFalse);
+      expect(
+        await database.cryptoState.get(
+          OlmPreKeyPublisher.identityRecoveryRequiredKey,
+        ),
+        isNull,
+      );
+    },
+  );
 
   group('kimlik dogrulama', () {
     test('401 token yenilenip BIR KEZ tekrar denenir', () async {

@@ -350,6 +350,6 @@ class PushRegistrationDeliveryIntegrationTest {
         }
         val android = payload.getValue("android").jsonObject
         assertEquals("high", android.getValue("priority").jsonPrimitive.content)
-        assertEquals("30s", android.getValue("ttl").jsonPrimitive.content)
+        assertEquals("60s", android.getValue("ttl").jsonPrimitive.content)
     }
 }

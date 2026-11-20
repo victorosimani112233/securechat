@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_securechat/src/app.dart';
+import 'package:flutter_securechat/src/features/auth/auth_screen.dart';
 import 'package:flutter_securechat/src/features/onboarding/launch_flow.dart';
 import 'package:flutter_securechat/src/l10n/generated/app_localizations.dart';
 import 'package:flutter_securechat/src/onboarding/onboarding_service.dart';
 import 'package:flutter_securechat/src/onboarding/permission_service.dart';
+import 'package:flutter_securechat/src/push/push_service.dart';
 import 'package:flutter_securechat/src/services/app_container.dart';
+import 'package:flutter_securechat/src/services/session_store.dart';
+import 'package:flutter_securechat/src/widgets/main_shell.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/test_app_container.dart';
@@ -11,6 +16,47 @@ import 'support/test_app_container.dart';
 /// QA 2026-10-13 T8: izin ekrani sistemde verilmis izinler icin de
 /// "Izin ver" gosteriyordu.
 void main() {
+  testWidgets('notification permission is offered after the first sign-in', (
+    tester,
+  ) async {
+    final base = createWidgetTestContainer();
+    final session = SessionStore();
+    final transport = _PermissionPushTransport();
+    final coordinator = PushCoordinator(
+      transport: transport,
+      api: PushTokenApi(baseUrl: 'https://test.invalid'),
+      session: session,
+      signaling: base.signaling,
+    );
+    addTearDown(coordinator.close);
+    final container = AppContainer.testing(
+      session: session,
+      conversations: base.conversations,
+      crypto: base.crypto,
+      signaling: base.signaling,
+      chatAccessRuntime: base.chatAccessRuntime,
+      callReadinessRuntime: base.callReadinessRuntime,
+      pushRuntime: AppPushRuntime(coordinator: coordinator),
+    );
+    await tester.pumpWidget(SecureChatFlutterApp(container: container));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(transport.requests, 0);
+    final navigator = Navigator.of(tester.element(find.byType(AuthScreen)));
+
+    session.login(
+      userId: 'me',
+      displayName: 'Tester',
+      phoneNumber: '+905000000000',
+      accessToken: 'access',
+      refreshToken: 'refresh',
+    );
+    navigator.pushReplacementNamed('/');
+    await tester.pumpAndSettle();
+    expect(find.byType(MainShell), findsOneWidget);
+    expect(transport.requests, 1);
+  });
+
   Future<_MemoryOnboarding> pump(
     WidgetTester tester,
     Set<AppPermission> granted,
@@ -95,4 +141,26 @@ class _FixedPermissions implements AppPermissionPlatform {
 
   @override
   Future<bool> request(AppPermission permission) async => true;
+}
+
+class _PermissionPushTransport implements PushTransport {
+  var requests = 0;
+
+  @override
+  Future<bool> requestPermission() async {
+    requests++;
+    return false;
+  }
+
+  @override
+  Stream<String> get tokenRefreshes => const Stream.empty();
+
+  @override
+  Stream<PushWakeEvent> get foregroundMessages => const Stream.empty();
+
+  @override
+  Future<String?> getToken() async => null;
+
+  @override
+  Future<void> deleteToken() async {}
 }

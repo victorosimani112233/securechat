@@ -76,6 +76,7 @@ class PrivateGroupControlSender {
     String? description,
     String? photo,
     DateTime? timestamp,
+    bool suppressPush = false,
     Future<bool> Function(EncryptedSignalMessage signal)? sendSignal,
     void Function(String recipientId, Object error)? onRecipientUnavailable,
   }) async {
@@ -130,6 +131,7 @@ class PrivateGroupControlSender {
         recipientId: recipientId,
         timestamp: sentAt,
         envelope: envelope,
+        suppressPush: suppressPush || action != 'CREATE',
       );
       final delivered =
           await (sendSignal?.call(signal) ?? _signaling.send(signal));

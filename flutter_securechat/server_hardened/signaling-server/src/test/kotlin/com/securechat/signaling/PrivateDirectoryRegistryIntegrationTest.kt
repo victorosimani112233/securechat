@@ -239,6 +239,9 @@ class PrivateDirectoryRegistryIntegrationTest {
         setIdentityColumns(readyId, libsignal = false, olm = true)
         DirectorySnapshotCache.invalidate()
 
+        org.junit.jupiter.api.Assertions.assertThrows(DirectoryEligibilityUnavailable::class.java) {
+            DirectorySnapshotCache.snapshotFor(readyId, registry, directory, keylessUsers = { null })
+        }
         val first = DirectorySnapshotCache.snapshotFor(readyId, registry, directory)
         DirectorySnapshotCache.invalidate()
         val rebuilt = DirectorySnapshotCache.snapshotFor(readyId, registry, directory)
@@ -386,6 +389,8 @@ class PrivateDirectoryRegistryIntegrationTest {
                     "signing_public_key",
                     // V30 kayit kilidi: PIN degil, istemci kanitinin sunucu
                     // anahtarli HMAC'i ve deneme sayaci.
+                    "olm_publication",
+                    "olm_publication_hash",
                     "registration_lock_verifier",
                     "registration_lock_failures",
                     "registration_lock_until",

@@ -3,12 +3,19 @@ package com.securechat.signaling
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketExtension
 import io.ktor.websocket.WebSocketSession
+import io.ktor.websocket.readText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.UUID
@@ -62,6 +69,18 @@ class ConnectionLifecycleTest {
     }
 
     @Test
+    fun `a live only ciphertext reaches a connected recipient without an ACK token`() = runBlocking {
+        val session = FakeSession()
+        assertTrue(manager.addConnection(user, session))
+        val message = """{"type":"encrypted_message","envelope":"AAAA","liveOnly":true}"""
+
+        manager.routeMessage(user, message)
+
+        val frame = session.outgoing.tryReceive().getOrNull() as? Frame.Text
+        assertEquals(message, frame?.readText())
+    }
+
+    @Test
     fun `a stale socket close does not evict the reconnected socket`() = runBlocking {
         val old = FakeSession()
         val new = FakeSession()
@@ -83,6 +102,28 @@ class ConnectionLifecycleTest {
         manager.removeConnection(user, session)
 
         assertFalse(manager.isOnline(user))
+    }
+
+    @Test
+    fun `disconnect announces offline even when last seen is hidden`() = runBlocking {
+        val watched = FakeSession()
+        val watcher = FakeSession()
+        val watcherId = UUID.randomUUID().toString()
+        assertTrue(manager.addConnection(user, watched))
+        assertTrue(manager.addConnection(watcherId, watcher))
+        manager.handlePresenceUpdate(user, isOnline = true, hideLastSeen = true)
+        assertTrue(manager.subscribePresence(watcherId, user))
+        val initial = Json.parseToJsonElement((watcher.outgoing.receive() as Frame.Text).readText()).jsonObject
+        assertTrue(initial.getValue("isOnline").jsonPrimitive.boolean)
+
+        manager.removeConnection(user, watched)
+
+        val update = watcher.outgoing.tryReceive().getOrNull() as? Frame.Text
+        assertNotNull(update, "An open chat needs the offline update without resubscribing")
+        val offline = Json.parseToJsonElement(requireNotNull(update).readText()).jsonObject
+        assertFalse(offline.getValue("isOnline").jsonPrimitive.boolean)
+        assertTrue(offline.getValue("hideLastSeen").jsonPrimitive.boolean)
+        assertEquals(0L, offline.getValue("lastSeen").jsonPrimitive.long)
     }
 
     @Test

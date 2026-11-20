@@ -58,7 +58,7 @@ void main() {
     // kabul ediyorsa, iki uc birbirini kabul eder.
     test('imza anahtari hesap yokken null, olusunca 32 bayt', () async {
       expect(await store.recoverySigningPublicKey(), isNull);
-      await store.withAccount((_) async {}); // hesabi olusturur
+      await store.withAccount((_) {}); // hesabi olusturur
       final key = await store.recoverySigningPublicKey();
       expect(key, isNotNull);
       expect(base64Decode(base64.normalize(key!)), hasLength(32));
@@ -67,7 +67,7 @@ void main() {
     test(
       'signRecoveryProof standart Ed25519 uretir (sunucu dogrular)',
       () async {
-        await store.withAccount((_) async {});
+        await store.withAccount((_) {});
         const message = 'securechat/recovery-complete/v1\ntoken\nuser\nolm';
         final publicKey = (await store.recoverySigningPublicKey())!;
         final signature = await store.signRecoveryProof(message);
@@ -87,7 +87,7 @@ void main() {
     );
 
     test('degistirilen mesaj imzayi gecersiz kilar', () async {
-      await store.withAccount((_) async {});
+      await store.withAccount((_) {});
       const message = 'securechat/recovery-complete/v1\ntoken\nuser\nolm';
       final publicKey = (await store.recoverySigningPublicKey())!;
       final signature = await store.signRecoveryProof(message);
@@ -143,9 +143,7 @@ void main() {
     test('ilk withAccount cagrisi hesabi olusturup saklar', () async {
       expect(await store.hasAccount(), isFalse);
 
-      final keys = await store.withAccount(
-        (account) async => account.identityKeys(),
-      );
+      final keys = await store.withAccount((account) => account.identityKeys());
 
       expect(await store.hasAccount(), isTrue);
       expect(keys.keys, containsAll(['curve25519', 'ed25519']));
@@ -153,7 +151,7 @@ void main() {
 
     test('kimlik anahtari acilislar arasinda korunur', () async {
       final first = await store.withAccount(
-        (account) async => account.identityKeys(),
+        (account) => account.identityKeys(),
       );
 
       final second = await store.readAccount(
@@ -167,9 +165,7 @@ void main() {
       // En kritik degismez: anahtarlar hesabin ICINDE tutuluyor, yani
       // uretim sonrasi pickle yazilmazsa sunucuya yuklenen anahtarlarin
       // yerel karsiligi olmaz ve karsi taraf oturum kurdugunda cozulemez.
-      await store.withAccount(
-        (account) async => account.generateOneTimeKeys(5),
-      );
+      await store.withAccount((account) => account.generateOneTimeKeys(5));
 
       final count = await store.readAccount(
         (account) async => account.storedOneTimeKeyCount,
@@ -178,11 +174,30 @@ void main() {
       expect(count, 5);
     });
 
+    test(
+      'restoring chat history preserves the local Olm account and its keys',
+      () async {
+        await store.withAccount((account) => account.generateOneTimeKeys(3));
+        final before = await store.recoverySigningPublicKey();
+        await database.replaceFromPortableJson(
+          '{"schema":1}',
+          preserveLocalSecurityState: true,
+        );
+        expect(await store.recoverySigningPublicKey(), before);
+        expect(
+          await store.readAccount(
+            (account) async => account.storedOneTimeKeyCount,
+          ),
+          3,
+        );
+      },
+    );
+
     test('action firlatirsa durum yazilmaz', () async {
-      await store.withAccount((account) async => account.identityKeys());
+      await store.withAccount((account) => account.identityKeys());
 
       await expectLater(
-        store.withAccount((account) async {
+        store.withAccount((account) {
           account.generateOneTimeKeys(7);
           throw StateError('yari yolda hata');
         }),
@@ -211,18 +226,20 @@ void main() {
       addTearDown(peer.dispose);
       final peerOneTime = peer.generateOneTimeKeys(1);
 
-      return store.withAccount((account) async {
-        final session = account.createOutboundSession(
-          theirIdentityKey: peer.identityKeys()['curve25519']!,
-          theirOneTimeKey: peerOneTime.values.single,
-        );
-        try {
-          await store.persistNewSession(peerId, session);
-          return session.sessionId;
-        } finally {
-          session.dispose();
-        }
-      });
+      return database.writeProtocol(
+        (tx) => store.updateAccount(tx, (account) {
+          final session = account.createOutboundSession(
+            theirIdentityKey: peer.identityKeys()['curve25519']!,
+            theirOneTimeKey: peerOneTime.values.single,
+          );
+          try {
+            store.saveSession(tx, peerId, session);
+            return session.sessionId;
+          } finally {
+            session.dispose();
+          }
+        }),
+      );
     }
 
     test('kurulan oturum saklanir ve geri okunur', () async {
@@ -237,13 +254,13 @@ void main() {
       final first = await store.withSession(
         'alice',
         sessionId,
-        (session) async =>
+        (session) =>
             session.encrypt(Uint8List.fromList(utf8.encode('bir'))).body,
       );
       final second = await store.withSession(
         'alice',
         sessionId,
-        (session) async =>
+        (session) =>
             session.encrypt(Uint8List.fromList(utf8.encode('bir'))).body,
       );
 
@@ -257,12 +274,11 @@ void main() {
       final before = await store.withSession(
         'alice',
         sessionId,
-        (session) async =>
-            session.encrypt(Uint8List.fromList(utf8.encode('x'))).body,
+        (session) => session.encrypt(Uint8List.fromList(utf8.encode('x'))).body,
       );
 
       await expectLater(
-        store.withSession('alice', sessionId, (session) async {
+        store.withSession('alice', sessionId, (session) {
           session.encrypt(Uint8List.fromList(utf8.encode('x')));
           throw StateError('cozme basarisiz');
         }),
@@ -272,8 +288,7 @@ void main() {
       final after = await store.withSession(
         'alice',
         sessionId,
-        (session) async =>
-            session.encrypt(Uint8List.fromList(utf8.encode('x'))).body,
+        (session) => session.encrypt(Uint8List.fromList(utf8.encode('x'))).body,
       );
 
       // Basarisiz deneme ratchet'i tuketmis gibi kaydedilmemeli: ikinci
@@ -305,7 +320,7 @@ void main() {
 
     test('bilinmeyen oturum acikca hata verir', () {
       expect(
-        () => store.withSession('alice', 'yok', (session) async => null),
+        () => store.withSession('alice', 'yok', (session) => null),
         throwsA(isA<StateError>()),
       );
     });
@@ -315,12 +330,12 @@ void main() {
     test('giden oturum olusturulur ve kalici olur', () async {
       final key = await store.withGroupSession(
         'grup-1',
-        (session) async => session.sessionKey,
+        (session) => session.sessionKey,
       );
 
       final sameKey = await store.withGroupSession(
         'grup-1',
-        (session) async => session.sessionKey,
+        (session) => session.sessionKey,
       );
 
       // Ayni grup icin ayni oturum devam etmeli, her cagri yeni oturum
@@ -331,12 +346,11 @@ void main() {
     test('mesaj indeksi acilislar arasinda korunur', () async {
       await store.withGroupSession(
         'grup-1',
-        (session) async =>
-            session.encrypt(Uint8List.fromList(utf8.encode('ilk'))),
+        (session) => session.encrypt(Uint8List.fromList(utf8.encode('ilk'))),
       );
       final sessionKey = await store.withGroupSession(
         'grup-1',
-        (session) async => session.sessionKey,
+        (session) => session.sessionKey,
       );
       await store.acceptGroupSessionKey(
         groupId: 'grup-1',
@@ -347,8 +361,7 @@ void main() {
 
       final message = await store.withGroupSession(
         'grup-1',
-        (session) async =>
-            session.encrypt(Uint8List.fromList(utf8.encode('ikinci'))),
+        (session) => session.encrypt(Uint8List.fromList(utf8.encode('ikinci'))),
       );
       final plaintext = await store.decryptGroupMessage(
         groupId: 'grup-1',
@@ -363,7 +376,7 @@ void main() {
     test('replay reddedilir', () async {
       final sessionKey = await store.withGroupSession(
         'grup-1',
-        (session) async => session.sessionKey,
+        (session) => session.sessionKey,
       );
       await store.acceptGroupSessionKey(
         groupId: 'grup-1',
@@ -373,7 +386,7 @@ void main() {
       final sessionId = crypto.inboundGroupSession(sessionKey).sessionId;
       final message = await store.withGroupSession(
         'grup-1',
-        (session) async =>
+        (session) =>
             session.encrypt(Uint8List.fromList(utf8.encode('bir kez'))),
       );
 
@@ -412,7 +425,7 @@ void main() {
     test('dagitimi tekrar gondermek replay korumasini sifirlamaz', () async {
       final sessionKey = await store.withGroupSession(
         'grup-1',
-        (session) async => session.sessionKey,
+        (session) => session.sessionKey,
       );
       await store.acceptGroupSessionKey(
         groupId: 'grup-1',
@@ -422,8 +435,7 @@ void main() {
       final sessionId = crypto.inboundGroupSession(sessionKey).sessionId;
       final message = await store.withGroupSession(
         'grup-1',
-        (session) async =>
-            session.encrypt(Uint8List.fromList(utf8.encode('x'))),
+        (session) => session.encrypt(Uint8List.fromList(utf8.encode('x'))),
       );
       await store.decryptGroupMessage(
         groupId: 'grup-1',
@@ -466,13 +478,13 @@ void main() {
     test('giden oturum sifirlanirsa yeni anahtar uretilir', () async {
       final first = await store.withGroupSession(
         'grup-1',
-        (session) async => session.sessionKey,
+        (session) => session.sessionKey,
       );
 
       await store.resetGroupSession('grup-1');
       final second = await store.withGroupSession(
         'grup-1',
-        (session) async => session.sessionKey,
+        (session) => session.sessionKey,
       );
 
       // Uye cikarildiginda ayrilan uye yeni mesajlari cozememeli.
@@ -482,7 +494,7 @@ void main() {
     test('grup oturumlari topluca silinebilir', () async {
       final sessionKey = await store.withGroupSession(
         'grup-1',
-        (session) async => session.sessionKey,
+        (session) => session.sessionKey,
       );
       await store.acceptGroupSessionKey(
         groupId: 'grup-1',
@@ -530,7 +542,7 @@ void main() {
         pickleKey: pickle,
       );
       final identity = await firstStore.withAccount(
-        (account) async => account.identityKeys()['curve25519']!,
+        (account) => account.identityKeys()['curve25519']!,
       );
       await first.close();
 
@@ -611,24 +623,24 @@ void main() {
     // hesabin Olm kimligini ve oturumlarini siliyor, sunucu da yeni kimligi
     // reddediyordu.
     test('var olan vodozemac hesabini ve oturumlarini silmez', () async {
-      await store.withAccount(
-        (account) async => account.generateOneTimeKeys(3),
-      );
+      await store.withAccount((account) => account.generateOneTimeKeys(3));
       final identity = await store.recoverySigningPublicKey();
       final peer = crypto.createAccount();
       addTearDown(peer.dispose);
       final peerOneTime = peer.generateOneTimeKeys(1);
-      await store.withAccount((account) async {
-        final session = account.createOutboundSession(
-          theirIdentityKey: peer.identityKeys()['curve25519']!,
-          theirOneTimeKey: peerOneTime.values.single,
-        );
-        try {
-          await store.persistNewSession('bob', session);
-        } finally {
-          session.dispose();
-        }
-      });
+      await database.writeProtocol(
+        (tx) => store.updateAccount(tx, (account) {
+          final session = account.createOutboundSession(
+            theirIdentityKey: peer.identityKeys()['curve25519']!,
+            theirOneTimeKey: peerOneTime.values.single,
+          );
+          try {
+            store.saveSession(tx, 'bob', session);
+          } finally {
+            session.dispose();
+          }
+        }),
+      );
       final migration = VodozemacMigration(database);
       expect(await migration.isPending(), isTrue);
 
@@ -653,9 +665,7 @@ void main() {
     });
 
     test('vodozemac durumu da temizlenir', () async {
-      await store.withAccount(
-        (account) async => account.generateOneTimeKeys(3),
-      );
+      await store.withAccount((account) => account.generateOneTimeKeys(3));
       expect(await store.hasAccount(), isTrue);
 
       await database.clearCryptoProtocolState();

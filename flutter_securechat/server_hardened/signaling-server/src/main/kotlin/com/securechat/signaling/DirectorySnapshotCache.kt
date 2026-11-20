@@ -21,6 +21,8 @@ import java.util.Base64
  * Onbellek gizlilik acisindan notrdur: her istemci zaten ayni listeyi alir,
  * dolayisiyla paylasilan kopya yeni bir bilgi vermez.
  */
+class DirectoryEligibilityUnavailable : RuntimeException()
+
 object DirectorySnapshotCache {
 
     /** Eleman sayisi bu katlara yuvarlanir. */
@@ -126,7 +128,7 @@ object DirectorySnapshotCache {
         cached?.takeIf { it.isFresh(version, oprf.keyId, nowMillis) }?.let { return it }
         synchronized(lock) {
             cached?.takeIf { it.isFresh(version, oprf.keyId, nowMillis) }?.let { return it }
-            val hidden = keylessUsers()
+            val hidden = keylessUsers() ?: throw DirectoryEligibilityUnavailable()
             val built = Built(
                 entries = build(registry, oprf, hidden),
                 hidden = hidden,
@@ -180,18 +182,17 @@ object DirectorySnapshotCache {
      * duser. Listede gorunselerdi ayni numarayla yeniden kayit olan
      * istemci numarayi "baskasinda" sanip sunucuya devir istegi bile
      * gondermeden dururdu. Anahtarini yayinlayan hesap en gec [TTL_MILLIS]
-     * icinde gorunur. Sorgu basarisizsa ([hidden] null) herkes listelenir.
+     * icinde gorunur. Basarisiz sorgu yayinlanabilir bir liste uretmez.
      */
     internal fun messageable(
         users: List<RegisteredUser>,
-        hidden: Set<String>?,
-    ): List<RegisteredUser> =
-        if (hidden == null) users else users.filter { it.userId !in hidden }
+        hidden: Set<String>,
+    ): List<RegisteredUser> = users.filter { it.userId !in hidden }
 
     private fun build(
         registry: UserRegistry,
         oprf: PrivateDirectoryOprf,
-        hidden: Set<String>?,
+        hidden: Set<String>,
     ): List<PrivateDirectoryEntry> {
         val real = messageable(registry.privateDirectorySnapshot(), hidden).map { user ->
             oprf.sealUserId(user.directoryToken, user.userId)

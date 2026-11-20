@@ -82,8 +82,6 @@ class DirectorySnapshotPaddingTest {
             listOf(ready),
             DirectorySnapshotCache.messageable(users, setOf(stale.userId, abandoned.userId)),
         )
-        // Sorgu basarisizsa kimse rehberden kaybolmaz.
-        assertEquals(users, DirectorySnapshotCache.messageable(users, null))
     }
 
     @Test

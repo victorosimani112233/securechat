@@ -188,15 +188,16 @@ class PushTokenApi {
 
   /// iOS PushKit cihaz tokeni. FCM tokeninden ayri bir degerdir ve ayni cihaz
   /// ikisine birden sahiptir: mesajlar FCM ile, aramalar VoIP push ile
-  /// uyandirir. Ipucu anahtari burada gonderilmez — sunucu ipucunu FCM
-  /// kaydindaki anahtarla muhurler.
+  /// uyandirir. VoIP kaydi FCM jetonundan bagimsiz bir ipucu anahtari tasir.
   Future<bool> registerVoip({
     required String userId,
     required String token,
     required String accessToken,
+    String? pushHintKey,
   }) => _post('/api/v1/apns/voip/register', {
     'userId': userId,
     'voipToken': token,
+    if (pushHintKey != null) 'pushHintKey': pushHintKey,
   }, accessToken);
 
   Future<bool> unregisterVoip({
@@ -255,6 +256,12 @@ class PushCoordinator {
     PushHintKeyProvider? pushHintKeys,
     AsyncOperationFailureHandler? onAsyncFailure,
     DateTime Function() now = DateTime.now,
+    this.refreshAccessToken,
+    this.retryDelays = const [
+      Duration(seconds: 5),
+      Duration(seconds: 30),
+      Duration(minutes: 2),
+    ],
   }) : _transport = transport,
        _api = api,
        _session = session,
@@ -283,6 +290,10 @@ class PushCoordinator {
   StreamSubscription<PushWakeEvent>? _messageSubscription;
   Future<void>? _closeTask;
   bool _closed = false;
+  final Future<String?> Function()? refreshAccessToken;
+  final List<Duration> retryDelays;
+  Timer? _registrationRetry;
+  int _attempt = 0;
 
   Future<void> initialize() async {
     if (_closed) throw StateError('Push coordinator is closed');
@@ -296,10 +307,14 @@ class PushCoordinator {
   }
 
   Future<bool> requestPermissionAndRegister() async {
+    return (await requestRegistration()).registered;
+  }
+
+  Future<({bool permissionGranted, bool registered})>
+  requestRegistration() async {
     final granted = await _transport.requestPermission();
-    if (!granted) return false;
-    await refreshRegistration();
-    return true;
+    if (!granted) return (permissionGranted: false, registered: false);
+    return (permissionGranted: true, registered: await refreshRegistration());
   }
 
   Future<bool> registerToken(String token) async {
@@ -328,7 +343,13 @@ class PushCoordinator {
       accessToken: accessToken,
       pushHintKey: pushHintKey,
     );
+    if (registered &&
+        (_session.userId != userId || _session.pushToken != token))
+      return false;
     if (registered) {
+      _registrationRetry?.cancel();
+      _registrationRetry = null;
+      _attempt = 0;
       _session
         ..pushRegistrationFingerprint = fingerprint
         ..pushRegisteredAt = _now().millisecondsSinceEpoch;
@@ -347,6 +368,32 @@ class PushCoordinator {
   }
 
   Future<bool> refreshRegistration() async {
+    _registrationRetry?.cancel();
+    _registrationRetry = null;
+    _attempt = 0;
+    return _attemptRegistration();
+  }
+
+  Future<bool> _attemptRegistration() async {
+    final user = _session.userId;
+    final ok = await _readTokenAndRegister();
+    if (!ok &&
+        !_closed &&
+        user != null &&
+        user == _session.userId &&
+        _registrationRetry == null &&
+        _attempt < retryDelays.length) {
+      _registrationRetry = Timer(retryDelays[_attempt++], () {
+        _registrationRetry = null;
+        if (!_closed && _session.userId == user) {
+          _operations.run('push.retry-registration', _attemptRegistration());
+        }
+      });
+    }
+    return ok;
+  }
+
+  Future<bool> _readTokenAndRegister() async {
     try {
       final token = await _transport.getToken();
       if (token == null || token.isEmpty) {
@@ -378,6 +425,8 @@ class PushCoordinator {
   }
 
   Future<bool> unregister() async {
+    _registrationRetry?.cancel();
+    _registrationRetry = null;
     final userId = _session.userId;
     final accessToken = _session.accessToken;
     if (userId == null || accessToken == null || accessToken.isEmpty)
@@ -401,13 +450,20 @@ class PushCoordinator {
 
   Future<void> _wake(PushWakeEvent event) async {
     if (!event.isWakeUp || !_session.isLoggedIn) return;
-    if (!_signaling.currentStatus.isConnected) {
-      await _signaling.connect(
-        userId: _session.userId!,
-        url: AppConfig.current.signalingUrl,
-        accessToken: _session.accessToken!,
-        tokenProvider: () async => _session.accessToken,
-      );
+    final status = _signaling.currentStatus;
+    if (!status.isConnected &&
+        status.state != SignalingConnectionState.connecting) {
+      if (_signaling.currentUserId == _session.userId) {
+        await _signaling.retryConnection();
+      } else {
+        await _signaling.connect(
+          userId: _session.userId!,
+          url: AppConfig.current.signalingUrl,
+          accessToken: _session.accessToken!,
+          tokenProvider: () async => _session.accessToken,
+          refreshToken: refreshAccessToken,
+        );
+      }
     }
     await _signaling.ensureConnected(timeout: const Duration(seconds: 10));
   }
@@ -440,6 +496,7 @@ class PushCoordinator {
     final active = _closeTask;
     if (active != null) return active;
     _closed = true;
+    _registrationRetry?.cancel();
     final operation = _close();
     _closeTask = operation;
     return operation;
@@ -468,7 +525,9 @@ Future<void> firebasePushBackgroundHandler(RemoteMessage message) async {
     // calisilir. Sira bekleyen motor, oncekinin bitirdigi kuyrugu yeniden
     // bosaltir; bu sirada gelen mesaj kacmaz.
     await BackgroundRunGuard.run(() async {
-      final runtime = await SecureChatBackgroundRuntime.open();
+      final runtime = await SecureChatBackgroundRuntime.open(
+        systemShowsNotification: Platform.isIOS && message.notification != null,
+      );
       try {
         await runtime.execute(
           WorkmanagerBackgroundScheduler.pushDrainTask,

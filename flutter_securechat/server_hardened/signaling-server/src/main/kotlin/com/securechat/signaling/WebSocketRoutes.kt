@@ -28,7 +28,8 @@ internal val PLAINTEXT_CHAT_CONTROL_TYPES = setOf(
     "message_pin",
     "typing_indicator",
     "disappearing_timer",
-    "session_reset_request"
+    "session_reset_request",
+    "missed_call",
 )
 
 internal fun isPlaintextChatControlType(type: String?): Boolean =
@@ -53,7 +54,7 @@ internal const val CALL_CAPABILITY_HEADER = "X-SecureChat-Call-Capable"
 internal const val RESERVED_SFU_ROOM_TYPE = "sfu_room_created"
 
 internal fun isServerOnlyFrameType(type: String?): Boolean =
-    type in setOf(RESERVED_SERVER_ACK_TYPE, RESERVED_SFU_ROOM_TYPE, "group_call_status_response",
+    type in setOf(RESERVED_SERVER_ACK_TYPE, RESERVED_SFU_ROOM_TYPE, "call_control_ack", "group_call_status_response",
         "group_call_error", "group_call_coordinator_changed", "group_call_member_left")
 
 
@@ -545,7 +546,7 @@ private suspend fun handleMessage(
             if (connectionManager.hasActiveCallSession(senderId, recipientId)) {
                 logger.info("[call] sdp_offer: aktif session zaten var — yine de route ediliyor (client tarafi idempotent)")
             }
-            connectionManager.setActiveCallSession(senderId, recipientId)
+            connectionManager.setActiveCallSession(senderId, recipientId, (element["offerRef"] as? JsonPrimitive)?.contentOrNull)
         }
 
         // --- Grup aramasi HANGUP: explicit ayrilis (disconnect handler ile ayni semantik) ---
@@ -617,8 +618,12 @@ private suspend fun handleMessage(
             // 1-1 arama: ACCEPT geldigi anda aranan tarafin kuyruğundaki eski
             // caller->callee offer/ice artik gecersizdir. Sonraki HANGUP server'a
             // ulasamasa bile reconnect'te ayni offer tekrar drain edilmemeli.
+            val offerRef = (element["offerRef"] as? JsonPrimitive)?.contentOrNull
+            if (action == "RINGING" && !recipientId.isNullOrBlank() && offerRef != null) {
+                connectionManager.purgePendingCallSignals(senderId, recipientId, offerRef, offerOnly = true)
+            }
             if (action == "ACCEPT" && !recipientId.isNullOrBlank()) {
-                connectionManager.purgePendingCallSignals(senderId, recipientId)
+                connectionManager.purgePendingCallSignals(senderId, recipientId, offerRef)
             }
 
             // 1-1 arama: HANGUP/REJECT/BUSY — HER IKI YONUN offline queue'sundaki
@@ -629,10 +634,10 @@ private suspend fun handleMessage(
             //   queue drain → B'de hayalet incoming call → otomatik geri arama gibi gozukuyordu.
             // Yeni: hem sender hem recipient queue'su temizlenir → hayalet call kalmaz.
             if (action in setOf("HANGUP", "REJECT", "BUSY") && !recipientId.isNullOrBlank()) {
-                connectionManager.purgePendingCallSignals(recipientId, senderId)
-                connectionManager.purgePendingCallSignals(senderId, recipientId)
+                connectionManager.purgePendingCallSignals(recipientId, senderId, offerRef)
+                connectionManager.purgePendingCallSignals(senderId, recipientId, offerRef)
                 // Active call session state da temizle — orphan birakma
-                connectionManager.clearActiveCallSession(senderId, recipientId)
+                connectionManager.clearActiveCallSession(senderId, recipientId, offerRef)
             }
 
             // ACK gonder — client HANGUP/REJECT/BUSY/ACCEPT'i kaybetmedigini bilsin
@@ -641,7 +646,10 @@ private suspend fun handleMessage(
                 val msgId = element["messageId"]?.jsonPrimitive?.contentOrNull
                 if (msgId != null) {
                     try {
-                        val ackJson = """{"type":"call_control_ack","messageId":"$msgId","action":"$action","timestamp":${System.currentTimeMillis()}}"""
+                        val ackJson = serverFrame("call_control_ack", senderId) {
+                            put("messageId", msgId)
+                            put("action", action)
+                        }
                         connectionManager.connections()[senderId]?.send(io.ktor.websocket.Frame.Text(ackJson))
                     } catch (_: Exception) { /* ack opsiyonel */ }
                 }

@@ -2,6 +2,10 @@ package com.securechat.signaling
 
 import com.securechat.signaling.db.Database
 import org.slf4j.LoggerFactory
+import java.sql.Connection
+import java.security.MessageDigest
+import java.util.Base64
+import kotlinx.serialization.json.Json
 
 private val log = LoggerFactory.getLogger("OlmPreKeyStore")
 
@@ -117,54 +121,54 @@ object OlmPreKeyStore {
         identityKey: ByteArray,
         signingKey: ByteArray,
         expectedEpoch: String? = null,
-    ) {
+    ) = transaction(userId) { conn -> setIdentity(conn, userId, identityKey, signingKey, expectedEpoch) }
+
+    private fun setIdentity(conn: Connection, userId: String, identityKey: ByteArray, signingKey: ByteArray, expectedEpoch: String?) {
         requireKey("identityKey", identityKey)
         requireKey("signingKey", signingKey)
-        transaction(userId) { conn ->
-            val existing = conn.prepareStatement(
-                "SELECT olm_identity_key, signing_public_key, " +
-                    "recovery_identity_pin, recovery_identity_protocol FROM users " +
-                    "WHERE user_id = ?::uuid FOR UPDATE",
-            ).use { statement ->
-                statement.setString(1, userId)
-                statement.executeQuery().use { rows ->
-                    check(rows.next()) { "Unknown account" }
-                    listOf(rows.getBytes(1), rows.getBytes(2), rows.getBytes(3)) to
-                        rows.getString(4)
-                }
+        val existing = conn.prepareStatement(
+            "SELECT olm_identity_key, signing_public_key, " +
+                "recovery_identity_pin, recovery_identity_protocol FROM users " +
+                "WHERE user_id = ?::uuid FOR UPDATE",
+        ).use { statement ->
+            statement.setString(1, userId)
+            statement.executeQuery().use { rows ->
+                check(rows.next()) { "Unknown account" }
+                listOf(rows.getBytes(1), rows.getBytes(2), rows.getBytes(3)) to
+                    rows.getString(4)
             }
-            PreKeyIdentityGuard.check(conn, userId, expectedEpoch = expectedEpoch)
-            val (keys, pinProtocol) = existing
-            val (oldIdentity, oldSigning, recoveryPin) = keys
-            // Kurtarma (replace) Olm kimlik kolonlarini bosaltir ve yeni
-            // cihazin Ed25519 imza anahtarini `recovery_identity_pin`'e yazar.
-            // Ilk yukleme bu pine baglanmazsa kurtarma tokenine sahip biri
-            // kurtarmada imzaladigindan BASKA bir imza anahtari yazabilirdi.
-            // Eski v1/v2 pinleri (libsignal bicimi) Olm anahtariyla
-            // karsilastirilamaz; onlar burada engel olmaz.
-            if (pinProtocol == "olm" && recoveryPin != null &&
-                !recoveryPin.contentEquals(signingKey)
-            ) {
-                throw IdentityRecoveryRequiredException()
-            }
-            if (oldIdentity != null && !oldIdentity.contentEquals(identityKey)) {
-                throw IdentityRecoveryRequiredException()
-            }
-            // Imza anahtari da kimligin parcasi. Kimlik ayni kalirken imza
-            // anahtarinin degismesine izin vermek, TOFU pinlemesini
-            // (`identityBytes` ikisini birlikte pinler) anlamsiz kilardi.
-            if (oldSigning != null && !oldSigning.contentEquals(signingKey)) {
-                throw IdentityRecoveryRequiredException()
-            }
-            conn.prepareStatement(
-                "UPDATE users SET olm_identity_key = ?, signing_public_key = ? " +
-                    "WHERE user_id = ?::uuid",
-            ).use { statement ->
-                statement.setBytes(1, identityKey)
-                statement.setBytes(2, signingKey)
-                statement.setString(3, userId)
-                statement.executeUpdate()
-            }
+        }
+        PreKeyIdentityGuard.check(conn, userId, expectedEpoch = expectedEpoch)
+        val (keys, pinProtocol) = existing
+        val (oldIdentity, oldSigning, recoveryPin) = keys
+        // Kurtarma (replace) Olm kimlik kolonlarini bosaltir ve yeni
+        // cihazin Ed25519 imza anahtarini `recovery_identity_pin`'e yazar.
+        // Ilk yukleme bu pine baglanmazsa kurtarma tokenine sahip biri
+        // kurtarmada imzaladigindan BASKA bir imza anahtari yazabilirdi.
+        // Eski v1/v2 pinleri (libsignal bicimi) Olm anahtariyla
+        // karsilastirilamaz; onlar burada engel olmaz.
+        if (pinProtocol == "olm" && recoveryPin != null &&
+            !recoveryPin.contentEquals(signingKey)
+        ) {
+            throw IdentityRecoveryRequiredException()
+        }
+        if (oldIdentity != null && !oldIdentity.contentEquals(identityKey)) {
+            throw IdentityRecoveryRequiredException()
+        }
+        // Imza anahtari da kimligin parcasi. Kimlik ayni kalirken imza
+        // anahtarinin degismesine izin vermek, TOFU pinlemesini
+        // (`identityBytes` ikisini birlikte pinler) anlamsiz kilardi.
+        if (oldSigning != null && !oldSigning.contentEquals(signingKey)) {
+            throw IdentityRecoveryRequiredException()
+        }
+        conn.prepareStatement(
+            "UPDATE users SET olm_identity_key = ?, signing_public_key = ? " +
+                "WHERE user_id = ?::uuid",
+        ).use { statement ->
+            statement.setBytes(1, identityKey)
+            statement.setBytes(2, signingKey)
+            statement.setString(3, userId)
+            statement.executeUpdate()
         }
     }
 
@@ -173,26 +177,26 @@ object OlmPreKeyStore {
         userId: String,
         key: FallbackKey,
         expectedEpoch: String? = null,
-    ) {
+    ) = transaction(userId) { conn -> setFallbackKey(conn, userId, key, expectedEpoch) }
+
+    private fun setFallbackKey(conn: Connection, userId: String, key: FallbackKey, expectedEpoch: String?) {
         requireKey("fallbackKey", key.publicKey)
         require(key.signature.size == SIGNATURE_LENGTH) {
             "fallbackKeySignature must be $SIGNATURE_LENGTH bytes"
         }
-        transaction(userId) { conn ->
-            PreKeyIdentityGuard.check(conn, userId, expectedEpoch = expectedEpoch)
-            conn.prepareStatement(
-                """INSERT INTO olm_fallback_keys (user_id, public_key, signature)
-                   VALUES (?::uuid, ?, ?)
-                   ON CONFLICT (user_id) DO UPDATE
-                       SET public_key = EXCLUDED.public_key,
-                           signature = EXCLUDED.signature,
-                           created_at = NOW()""",
-            ).use { statement ->
-                statement.setString(1, userId)
-                statement.setBytes(2, key.publicKey)
-                statement.setBytes(3, key.signature)
-                statement.executeUpdate()
-            }
+        PreKeyIdentityGuard.check(conn, userId, expectedEpoch = expectedEpoch)
+        conn.prepareStatement(
+            """INSERT INTO olm_fallback_keys (user_id, public_key, signature)
+               VALUES (?::uuid, ?, ?)
+               ON CONFLICT (user_id) DO UPDATE
+                   SET public_key = EXCLUDED.public_key,
+                       signature = EXCLUDED.signature,
+                       created_at = NOW()""",
+        ).use { statement ->
+            statement.setString(1, userId)
+            statement.setBytes(2, key.publicKey)
+            statement.setBytes(3, key.signature)
+            statement.executeUpdate()
         }
     }
 
@@ -206,51 +210,107 @@ object OlmPreKeyStore {
         userId: String,
         keys: List<OneTimeKey>,
         expectedEpoch: String? = null,
-    ) {
+    ) = transaction(userId) { conn -> addOneTimeKeys(conn, userId, keys, expectedEpoch) }
+
+    private fun addOneTimeKeys(conn: Connection, userId: String, keys: List<OneTimeKey>, expectedEpoch: String?) {
         if (keys.isEmpty()) return
         for (key in keys) requireKey("oneTimeKey ${key.keyId}", key.publicKey)
         val byId = keys.associateBy { it.keyId }
         require(byId.size == keys.size) { "Duplicate keyId in the same upload" }
 
-        transaction(userId) { conn ->
-            PreKeyIdentityGuard.check(conn, userId, expectedEpoch = expectedEpoch)
-            // Catismayi yazmadan ONCE tespit et. Yazdiktan sonra bakmak,
-            // catisan satirlar icin "yazilmadi" ile "ayni zaten vardi"
-            // arasini ayirt etmeyi zorlastirir.
-            conn.prepareStatement(
-                "SELECT key_id, public_key FROM olm_one_time_prekeys " +
-                    "WHERE user_id = ?::uuid AND key_id = ANY (?)",
-            ).use { statement ->
-                statement.setString(1, userId)
-                statement.setArray(
-                    2,
-                    conn.createArrayOf("text", byId.keys.toTypedArray()),
-                )
-                statement.executeQuery().use { rows ->
-                    while (rows.next()) {
-                        val keyId = rows.getString(1)
-                        val stored = rows.getBytes(2)
-                        val incoming = byId.getValue(keyId).publicKey
-                        if (!stored.contentEquals(incoming)) {
-                            throw KeyConflictException(keyId)
-                        }
+        PreKeyIdentityGuard.check(conn, userId, expectedEpoch = expectedEpoch)
+        // Catismayi yazmadan ONCE tespit et. Yazdiktan sonra bakmak,
+        // catisan satirlar icin "yazilmadi" ile "ayni zaten vardi"
+        // arasini ayirt etmeyi zorlastirir.
+        conn.prepareStatement(
+            "SELECT key_id, public_key FROM olm_one_time_prekeys " +
+                "WHERE user_id = ?::uuid AND key_id = ANY (?)",
+        ).use { statement ->
+            statement.setString(1, userId)
+            statement.setArray(
+                2,
+                conn.createArrayOf("text", byId.keys.toTypedArray()),
+            )
+            statement.executeQuery().use { rows ->
+                while (rows.next()) {
+                    val keyId = rows.getString(1)
+                    val stored = rows.getBytes(2)
+                    val incoming = byId.getValue(keyId).publicKey
+                    if (!stored.contentEquals(incoming)) {
+                        throw KeyConflictException(keyId)
                     }
                 }
             }
-            conn.prepareStatement(
-                "INSERT INTO olm_one_time_prekeys (user_id, key_id, public_key) " +
-                    "VALUES (?::uuid, ?, ?) ON CONFLICT (user_id, key_id) DO NOTHING",
-            ).use { statement ->
-                for (key in keys) {
-                    statement.setString(1, userId)
-                    statement.setString(2, key.keyId)
-                    statement.setBytes(3, key.publicKey)
-                    statement.addBatch()
-                }
-                statement.executeBatch()
-            }
         }
-        log.info("[OlmPreKey] {} adet one-time key eklendi", keys.size)
+        conn.prepareStatement(
+            "INSERT INTO olm_one_time_prekeys (user_id, key_id, public_key) " +
+                "VALUES (?::uuid, ?, ?) ON CONFLICT (user_id, key_id) DO NOTHING",
+        ).use { statement ->
+            for (key in keys) {
+                statement.setString(1, userId)
+                statement.setString(2, key.keyId)
+                statement.setBytes(3, key.publicKey)
+                statement.addBatch()
+            }
+            statement.executeBatch()
+        }
+    }
+
+    class PublicationConflict : IllegalStateException("Prekey publication mismatch")
+    class PoolFull : IllegalStateException("Prekey pool full")
+
+    /** One receipt per account. A retried batch must never refill consumed one-time keys. */
+    fun publish(userId: String, req: PreKeyUploadRequest, expectedEpoch: String?) {
+        val sequence = req.olmPublication
+        val decoder = Base64.getDecoder()
+        val digest = sequence?.let {
+            val canonical = req.copy(olmOneTimeKeys = req.olmOneTimeKeys.sortedBy { key -> key.keyId })
+            MessageDigest.getInstance("SHA-256").digest(
+                Json.encodeToString(PreKeyUploadRequest.serializer(), canonical).toByteArray(Charsets.UTF_8),
+            )
+        }
+        transaction(userId) { conn ->
+            PreKeyIdentityGuard.check(conn, userId, expectedEpoch = expectedEpoch)
+            setIdentity(conn, userId, decoder.decode(req.olmIdentityKey!!), decoder.decode(req.olmSigningKey!!), expectedEpoch)
+            if (sequence != null) {
+                val (previous, fingerprint) = conn.prepareStatement(
+                    "SELECT olm_publication, olm_publication_hash FROM users WHERE user_id = ?::uuid",
+                ).use { stmt ->
+                    stmt.setString(1, userId)
+                    stmt.executeQuery().use { rows -> check(rows.next()); rows.getLong(1) to rows.getBytes(2) }
+                }
+                if (sequence == previous && fingerprint.contentEquals(digest)) return@transaction
+                if (sequence <= previous) throw PublicationConflict()
+                // The first durable batch replaces the unclaimed legacy pool. Its private
+                // counterparts are already on disk, including when the previous app lost a reply.
+                if (previous == 0L && req.olmOneTimeKeys.isNotEmpty()) {
+                    conn.prepareStatement("DELETE FROM olm_one_time_prekeys WHERE user_id = ?::uuid").use {
+                        it.setString(1, userId)
+                        it.executeUpdate()
+                    }
+                }
+                conn.prepareStatement(
+                    "UPDATE users SET olm_publication = ?, olm_publication_hash = ? WHERE user_id = ?::uuid",
+                ).use { stmt ->
+                    stmt.setLong(1, sequence)
+                    stmt.setBytes(2, digest)
+                    stmt.setString(3, userId)
+                    stmt.executeUpdate()
+                }
+            }
+            if (req.olmFallbackKey != null) {
+                setFallbackKey(conn, userId, FallbackKey(decoder.decode(req.olmFallbackKey),
+                    decoder.decode(req.olmFallbackKeySignature!!)), expectedEpoch)
+            }
+            addOneTimeKeys(conn, userId, req.olmOneTimeKeys.map {
+                OneTimeKey(it.keyId, decoder.decode(it.publicKey))
+            }, expectedEpoch)
+            val count = conn.prepareStatement("SELECT COUNT(*) FROM olm_one_time_prekeys WHERE user_id = ?::uuid").use {
+                it.setString(1, userId)
+                it.executeQuery().use { rows -> check(rows.next()); rows.getInt(1) }
+            }
+            if (count > MAX_STORED_ONE_TIME_PREKEYS) throw PoolFull()
+        }
     }
 
     /**
@@ -259,64 +319,57 @@ object OlmPreKeyStore {
      * Havuz bossa `oneTimeKey` null doner ama fallback varsa bundle yine
      * kullanilabilir. Ikisi de yoksa null doner — oturum kurulamaz.
      */
-    fun fetchBundle(userId: String): Bundle? {
-        return try {
-            Database.getConnection().use { conn ->
-                val identity = conn.prepareStatement(
-                    "SELECT olm_identity_key, signing_public_key FROM users " +
-                        "WHERE user_id = ?::uuid",
-                ).use { statement ->
-                    statement.setString(1, userId)
-                    statement.executeQuery().use { rows ->
-                        if (!rows.next()) return null
-                        val identityKey = rows.getBytes(1) ?: return null
-                        val signingKey = rows.getBytes(2) ?: return null
-                        identityKey to signingKey
-                    }
-                }
-
-                // Tuketilen satir ve erisim zamani PostgreSQL'de bir
-                // haberlesme zaman cizgisi olusturmamali; satir silinerek
-                // tuketilir.
-                val oneTimeKey = conn.prepareStatement(
-                    """WITH next_key AS (
-                           SELECT id FROM olm_one_time_prekeys
-                           WHERE user_id = ?::uuid
-                           ORDER BY id LIMIT 1
-                           FOR UPDATE SKIP LOCKED
-                       )
-                       DELETE FROM olm_one_time_prekeys
-                       USING next_key
-                       WHERE olm_one_time_prekeys.id = next_key.id
-                       RETURNING olm_one_time_prekeys.public_key""",
-                ).use { statement ->
-                    statement.setString(1, userId)
-                    statement.executeQuery().use { rows ->
-                        if (rows.next()) rows.getBytes(1) else null
-                    }
-                }
-
-                val fallback = conn.prepareStatement(
-                    "SELECT public_key, signature FROM olm_fallback_keys " +
-                        "WHERE user_id = ?::uuid",
-                ).use { statement ->
-                    statement.setString(1, userId)
-                    statement.executeQuery().use { rows ->
-                        if (rows.next()) {
-                            FallbackKey(rows.getBytes(1), rows.getBytes(2))
-                        } else {
-                            null
-                        }
-                    }
-                }
-
-                if (oneTimeKey == null && fallback == null) return null
-                Bundle(identity.first, identity.second, oneTimeKey, fallback)
+    fun fetchBundle(userId: String): Bundle? = transaction(userId) { conn ->
+        val identity = conn.prepareStatement(
+            "SELECT olm_identity_key, signing_public_key FROM users " +
+                "WHERE user_id = ?::uuid FOR SHARE",
+        ).use { statement ->
+            statement.setString(1, userId)
+            statement.executeQuery().use { rows ->
+                if (!rows.next()) return@transaction null
+                val identityKey = rows.getBytes(1) ?: return@transaction null
+                val signingKey = rows.getBytes(2) ?: return@transaction null
+                identityKey to signingKey
             }
-        } catch (error: Exception) {
-            log.error("[OlmPreKey] Bundle fetch hatasi: {}", error.javaClass.simpleName)
-            null
         }
+
+        // Tuketilen satir ve erisim zamani PostgreSQL'de bir
+        // haberlesme zaman cizgisi olusturmamali; satir silinerek
+        // tuketilir.
+        val oneTimeKey = conn.prepareStatement(
+            """WITH next_key AS (
+                   SELECT id FROM olm_one_time_prekeys
+                   WHERE user_id = ?::uuid
+                   ORDER BY id LIMIT 1
+                   FOR UPDATE SKIP LOCKED
+               )
+               DELETE FROM olm_one_time_prekeys
+               USING next_key
+               WHERE olm_one_time_prekeys.id = next_key.id
+               RETURNING olm_one_time_prekeys.public_key""",
+        ).use { statement ->
+            statement.setString(1, userId)
+            statement.executeQuery().use { rows ->
+                if (rows.next()) rows.getBytes(1) else null
+            }
+        }
+
+        val fallback = conn.prepareStatement(
+            "SELECT public_key, signature FROM olm_fallback_keys " +
+                "WHERE user_id = ?::uuid",
+        ).use { statement ->
+            statement.setString(1, userId)
+            statement.executeQuery().use { rows ->
+                if (rows.next()) {
+                    FallbackKey(rows.getBytes(1), rows.getBytes(2))
+                } else {
+                    null
+                }
+            }
+        }
+
+        if (oneTimeKey == null && fallback == null) return@transaction null
+        Bundle(identity.first, identity.second, oneTimeKey, fallback)
     }
 
     /** Kalan tuketilmemis tek kullanimlik anahtar sayisi. */

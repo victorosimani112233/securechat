@@ -1,6 +1,13 @@
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter_securechat/src/contacts/contact_service.dart';
+import 'package:flutter_securechat/src/core/signal_message.dart';
+import 'package:flutter_securechat/src/crypto/incoming_delivery.dart';
+import 'package:flutter_securechat/src/groups/private_group_route.dart';
+import 'package:flutter_securechat/src/incoming/incoming_message_handler.dart';
+import 'package:flutter_securechat/src/services/session_store.dart';
+import 'package:flutter_securechat/src/services/signaling_service.dart';
 import 'package:flutter_securechat/src/crypto/vodozemac/securechat_crypto_ffi.dart';
 import 'package:flutter_securechat/src/crypto/vodozemac/vodozemac_crypto_service.dart';
 import 'package:flutter_securechat/src/crypto/vodozemac/vodozemac_protocol_store.dart';
@@ -40,7 +47,284 @@ void main() {
     });
   });
 
+  Future<VodozemacCryptoService> otherRuntime() async {
+    final masterKey = List<int>.generate(32, (i) => i + alice.id.length);
+    final otherDb = await SecureChatDatabase.open(
+      file: File('${alice.directoryRef.path}/database.securejson'),
+      crypto: LocalAeadCryptoService(SecretKey(masterKey)),
+    );
+    addTearDown(otherDb.close);
+    return VodozemacCryptoService(
+      database: otherDb,
+      store: VodozemacProtocolStore(
+        database: otherDb,
+        crypto: SecureChatCrypto.open(libraryPath: libraryPath),
+        pickleKey: await VodozemacProtocolStore.derivePickleKey(masterKey),
+      ),
+      preKeyBundles: _DirectoryBundleProvider(alice.directory),
+    );
+  }
+
+  test(
+    'redelivery after interrupted receive persists one message and then acknowledges',
+    () async {
+      final signaling = InMemorySignalingService();
+      addTearDown(signaling.dispose);
+      await signaling.connect(
+        userId: 'alice',
+        url: 'ws://local',
+        accessToken: 'test',
+      );
+      IncomingMessageHandler listen(
+        VodozemacCryptoService crypto, {
+        ContactIdentityResolver? resolver,
+      }) => IncomingMessageHandler(
+        signaling: signaling,
+        crypto: crypto,
+        database: alice.database,
+        session: SessionStore(userId: 'alice', accessToken: 'test'),
+        identityResolver: resolver,
+        onAsyncFailure: (_, _, _) {},
+      )..start();
+      final interrupted = listen(
+        alice.service,
+        resolver: _UnavailableResolver(),
+      );
+      addTearDown(interrupted.close);
+      final signal = EncryptedSignalMessage(
+        senderId: 'bob',
+        recipientId: 'alice',
+        timestamp: DateTime.now(),
+        deliveryToken: 'A' * 43,
+        envelope: await bob.service.encryptDirect(
+          recipientId: 'alice',
+          plaintext: 'MSGID:after-restart:private test body',
+        ),
+      );
+      signaling.addIncoming(signal);
+      await interrupted.waitForIdle();
+      expect(await alice.database.messages.getById('after-restart'), isNull);
+      expect(
+        signaling.sentMessages.whereType<DeliveryTransportAckSignal>(),
+        isEmpty,
+      );
+      final pending = await alice.database.cryptoState.getByPrefix(
+        IncomingDelivery.prefix,
+      );
+      expect(pending.length, 1);
+      expect(pending.values.single.contains('private test body'), isFalse);
+      await interrupted.close();
+
+      final resumed = listen(await otherRuntime());
+      addTearDown(resumed.close);
+      for (var i = 0; i < 2; i++) {
+        signaling.addIncoming(signal);
+        await resumed.waitForIdle();
+      }
+      expect(
+        (await alice.database.messages.getById('after-restart'))?.content,
+        'private test body',
+      );
+      expect(
+        (await alice.database.conversations.getById('bob'))?.unreadCount,
+        1,
+      );
+      expect(
+        signaling.sentMessages.whereType<DeliveryTransportAckSignal>().length,
+        2,
+      );
+      expect(
+        await alice.database.cryptoState.getByPrefix(IncomingDelivery.prefix),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'a group envelope delivered before its sender key resumes after restart',
+    () async {
+      await alice.database.conversations.insert(
+        const ConversationEntity(
+          id: 'group',
+          peerId: 'group',
+          peerName: 'Group',
+          peerPhone: '',
+          isGroup: true,
+          groupMembers: 'alice,bob',
+        ),
+      );
+      final distribution = await bob.service.createSenderKeyDistribution(
+        groupId: 'group',
+        senderId: 'bob',
+      );
+      final inner = await bob.service.encryptGroup(
+        senderId: 'bob',
+        groupId: 'group',
+        plaintext: 'MSGID:delayed-group:after sender key',
+      );
+      final signal = EncryptedSignalMessage(
+        senderId: 'bob',
+        recipientId: 'alice',
+        timestamp: DateTime.now(),
+        deliveryToken: 'B' * 43,
+        envelope: await bob.service.encryptDirect(
+          recipientId: 'alice',
+          plaintext: encodePrivateGroupRoute(
+            groupId: 'group',
+            groupEnvelope: inner,
+          ),
+        ),
+      );
+      final signaling = InMemorySignalingService();
+      addTearDown(signaling.dispose);
+      await signaling.connect(
+        userId: 'alice',
+        url: 'ws://local',
+        accessToken: 'test',
+      );
+      IncomingMessageHandler listen(VodozemacCryptoService service) =>
+          IncomingMessageHandler(
+            signaling: signaling,
+            crypto: service,
+            database: alice.database,
+            session: SessionStore(userId: 'alice', accessToken: 'test'),
+            onAsyncFailure: (_, _, _) {},
+          )..start();
+      final first = listen(alice.service);
+      addTearDown(first.close);
+      signaling.addIncoming(signal);
+      await first.waitForIdle();
+      expect(
+        signaling.sentMessages.whereType<DeliveryTransportAckSignal>(),
+        isEmpty,
+      );
+      await first.close();
+      final second = listen(await otherRuntime());
+      addTearDown(second.close);
+      signaling.addIncoming(signal);
+      await second.waitForIdle();
+      expect(await alice.database.messages.getById('delayed-group'), isNull);
+      signaling.addIncoming(
+        EncryptedSignalMessage(
+          senderId: 'bob',
+          recipientId: 'alice',
+          timestamp: DateTime.now(),
+          deliveryToken: 'D' * 43,
+          envelope: await bob.service.encryptDirect(
+            recipientId: 'alice',
+            plaintext: distribution,
+          ),
+        ),
+      );
+      await second.waitForIdle();
+      expect(
+        (await alice.database.messages.getById('delayed-group'))?.content,
+        'after sender key',
+      );
+      expect(
+        signaling.sentMessages.whereType<DeliveryTransportAckSignal>().length,
+        2,
+      );
+      expect(
+        await alice.database.cryptoState.getByPrefix(IncomingDelivery.prefix),
+        isEmpty,
+      );
+    },
+  );
+
+  test('two receiving engines retain both initial prekey messages', () async {
+    final other = await otherRuntime();
+    final first = await bob.service.encryptDirect(
+      recipientId: 'alice',
+      plaintext: 'one',
+    );
+    final second = await bob.service.encryptDirect(
+      recipientId: 'alice',
+      plaintext: 'two',
+    );
+    expect(
+      await Future.wait([
+        alice.service.decryptDirect(senderId: 'bob', envelope: first),
+        other.decryptDirect(senderId: 'bob', envelope: second),
+      ]),
+      ['one', 'two'],
+    );
+  });
+
+  test('two receiving engines retain both incoming group indexes', () async {
+    final distribution = await bob.service.createSenderKeyDistribution(
+      groupId: 'g',
+      senderId: 'bob',
+    );
+    await alice.service.processSenderKeyDistribution(
+      senderId: 'bob',
+      plaintext: distribution,
+    );
+    final other = await otherRuntime();
+    // Delay index 0 so both later indexes must remain in the out-of-order set.
+    await bob.service.encryptGroup(
+      senderId: 'bob',
+      groupId: 'g',
+      plaintext: 'delayed',
+    );
+    final first = await bob.service.encryptGroup(
+      senderId: 'bob',
+      groupId: 'g',
+      plaintext: 'one',
+    );
+    final second = await bob.service.encryptGroup(
+      senderId: 'bob',
+      groupId: 'g',
+      plaintext: 'two',
+    );
+    expect(
+      await Future.wait([
+        alice.service.decryptGroup(
+          senderId: 'bob',
+          groupId: 'g',
+          envelope: first,
+        ),
+        other.decryptGroup(senderId: 'bob', groupId: 'g', envelope: second),
+      ]),
+      ['one', 'two'],
+    );
+    final row = await alice.database.vodozemacInboundGroupSessions.get(
+      'g',
+      'bob',
+      first.split(':')[3],
+    );
+    expect(row!.highestMessageIndex, -1);
+    expect(row.seenMessageIndexes, containsAll([1, 2]));
+  });
+
   group('direct mesajlar', () {
+    test('two runtimes can encrypt on the same established session', () async {
+      final first = await alice.service.encryptDirect(
+        recipientId: 'bob',
+        plaintext: 'first',
+      );
+      await bob.service.decryptDirect(senderId: 'alice', envelope: first);
+      final reply = await bob.service.encryptDirect(
+        recipientId: 'alice',
+        plaintext: 'reply',
+      );
+      await alice.service.decryptDirect(senderId: 'bob', envelope: reply);
+
+      final other = await otherRuntime();
+      final encrypted = await Future.wait([
+        alice.service.encryptDirect(recipientId: 'bob', plaintext: 'message'),
+        other.encryptDirect(recipientId: 'bob', plaintext: 'receipt'),
+      ]);
+      final decrypted = [
+        for (final envelope in encrypted)
+          await bob.service.decryptDirect(
+            senderId: 'alice',
+            envelope: envelope,
+          ),
+      ];
+      expect(decrypted, ['message', 'receipt']);
+    });
+
     test('oturum kurulur ve mesaj iki yonlu tasinir', () async {
       final envelope = await alice.service.encryptDirect(
         recipientId: 'bob',
@@ -314,39 +598,45 @@ void main() {
       expect(pinned.trustLevel, TrustLevel.trustedUnverified);
     });
 
-    test('dogrulanmis kimlik degisirse oturum kurulmaz — fail closed', () async {
-      await alice.service.ensureSession('bob');
-      // Alice parmak izini bizzat karsilastirip onaylamis.
-      final review = await alice.service.reviewPeerIdentity('bob');
-      await alice.service.approvePeerIdentity(review);
-      // Bob cihaz degistirir: yeni hesap, yeni kimlik.
-      await bob.replaceIdentity();
+    test(
+      'dogrulanmis kimlik degisirse oturum kurulmaz — fail closed',
+      () async {
+        await alice.service.ensureSession('bob');
+        // Alice parmak izini bizzat karsilastirip onaylamis.
+        final review = await alice.service.reviewPeerIdentity('bob');
+        await alice.service.approvePeerIdentity(review);
+        // Bob cihaz degistirir: yeni hesap, yeni kimlik.
+        await bob.replaceIdentity();
 
-      await expectLater(
-        alice.service.rebuildPeerSession('bob'),
-        throwsA(isA<PeerIdentityChangedException>()),
-      );
-      // Uyari, sohbetin DURDUGUNU soylemek zorunda: yalniz "numara degisti"
-      // demek kullaniciyi mesajlarin neden gitmedigini bilmeden birakiyordu.
-      expect(alice.rotationNotices, ['bob (engelli)']);
-    });
+        await expectLater(
+          alice.service.rebuildPeerSession('bob'),
+          throwsA(isA<PeerIdentityChangedException>()),
+        );
+        // Uyari, sohbetin DURDUGUNU soylemek zorunda: yalniz "numara degisti"
+        // demek kullaniciyi mesajlarin neden gitmedigini bilmeden birakiyordu.
+        expect(alice.rotationNotices, ['bob (engelli)']);
+      },
+    );
 
     // Eski davranis her kimlik degisiminde fail-closed idi ve cikis yolu
     // yalniz sohbet bilgi ekranindaki onaydi. Kisi telefon degistirdiginde
     // ya da uygulamayi yeniden kurdugunda sohbet kullanici o ekrani
     // bulana kadar KALICI olarak oluyordu (2026-11-04 cihaz testi).
-    test('dogrulanmamis kimlik degisimi kabul edilir ama uyari yazilir', () async {
-      await alice.service.ensureSession('bob');
-      final before = await alice.database.identities.get('bob');
-      await bob.replaceIdentity();
+    test(
+      'dogrulanmamis kimlik degisimi kabul edilir ama uyari yazilir',
+      () async {
+        await alice.service.ensureSession('bob');
+        final before = await alice.database.identities.get('bob');
+        await bob.replaceIdentity();
 
-      expect(await alice.service.rebuildPeerSession('bob'), isTrue);
-      expect(alice.rotationNotices, ['bob']);
-      final after = await alice.database.identities.get('bob');
-      expect(after!.identityKey, isNot(before!.identityKey));
-      // Kabul guven DEGIL: pin dogrulanmamis kalir.
-      expect(after.trustLevel, TrustLevel.trustedUnverified);
-    });
+        expect(await alice.service.rebuildPeerSession('bob'), isTrue);
+        expect(alice.rotationNotices, ['bob']);
+        final after = await alice.database.identities.get('bob');
+        expect(after!.identityKey, isNot(before!.identityKey));
+        // Kabul guven DEGIL: pin dogrulanmamis kalir.
+        expect(after.trustLevel, TrustLevel.trustedUnverified);
+      },
+    );
 
     test('ayar acikken dogrulanmamis kimlik degisimi de engellenir', () async {
       await alice.service.ensureSession('bob');
@@ -480,6 +770,41 @@ void main() {
   });
 
   group('grup mesajlari', () {
+    test('two runtimes can send to the same group concurrently', () async {
+      final distribution = await alice.service.createSenderKeyDistribution(
+        groupId: 'group',
+        senderId: 'alice',
+      );
+      await bob.service.processSenderKeyDistribution(
+        senderId: 'alice',
+        plaintext: distribution,
+      );
+      final other = await otherRuntime();
+      final envelopes = await Future.wait([
+        alice.service.encryptGroup(
+          senderId: 'alice',
+          groupId: 'group',
+          plaintext: 'one',
+        ),
+        other.encryptGroup(
+          senderId: 'alice',
+          groupId: 'group',
+          plaintext: 'two',
+        ),
+      ]);
+      expect(
+        [
+          for (final envelope in envelopes)
+            await bob.service.decryptGroup(
+              senderId: 'alice',
+              groupId: 'group',
+              envelope: envelope,
+            ),
+        ],
+        ['one', 'two'],
+      );
+    });
+
     test('dagitim, sifreleme ve cozme', () async {
       final distribution = await alice.service.createSenderKeyDistribution(
         groupId: 'grup-1',
@@ -728,7 +1053,7 @@ class _Party {
   bool padsOutgoing = false;
 
   /// Bu tarafin yayinlayacagi bundle: kimlik + taze tek kullanimlik anahtar.
-  Future<OlmPreKeyBundle> publishBundle() => store.withAccount((account) async {
+  Future<OlmPreKeyBundle> publishBundle() => store.withAccount((account) {
     final keys = account.identityKeys();
     final oneTime = account.generateOneTimeKeys(1);
     account.markKeysAsPublished();
@@ -742,7 +1067,7 @@ class _Party {
   /// Cihaz degisimini taklit eder: hesap silinir, yeni kimlik dogar.
   Future<void> replaceIdentity() async {
     await database.vodozemacAccount.delete();
-    await store.withAccount((account) async => account.identityKeys());
+    await store.withAccount((account) => account.identityKeys());
   }
 
   Future<void> dispose() async {
@@ -772,4 +1097,10 @@ String? _resolveHostLibrary() {
     if (File(candidate).existsSync()) return File(candidate).absolute.path;
   }
   return null;
+}
+
+class _UnavailableResolver extends Fake implements ContactIdentityResolver {
+  @override
+  Future<ContactIdentity> resolve(String userId) =>
+      throw StateError('local read interrupted');
 }

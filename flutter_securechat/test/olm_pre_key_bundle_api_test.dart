@@ -62,10 +62,7 @@ void main() {
       // 64 bayt: once imza anahtari, sonra kimlik anahtari. Yalniz birini
       // pinlemek digerini degistirilebilir birakirdi.
       expect(bundle!.identityBytes, hasLength(64));
-      expect(
-        bundle.identityBytes.sublist(0, 32),
-        base64Decode(_key(2)),
-      );
+      expect(bundle.identityBytes.sublist(0, 32), base64Decode(_key(2)));
       expect(bundle.identityBytes.sublist(32), base64Decode(_key(1)));
     });
   });
@@ -325,8 +322,7 @@ void main() {
       seenTokens = [];
       statusFor = () => HttpStatus.ok;
       bodyFor = () => jsonEncode({
-        'protocolVersion':
-            HttpOlmPreKeyBundleProvider.expectedProtocolVersion,
+        'protocolVersion': HttpOlmPreKeyBundleProvider.expectedProtocolVersion,
         'identityKey': _key(1),
         'signingKey': _key(2),
         'oneTimeKey': _key(3),
@@ -360,6 +356,17 @@ void main() {
       expect(seenTokens, ['Bearer ilk-token']);
     });
 
+    test(
+      'a temporary service error during initial key lookup recovers',
+      () async {
+        statusFor = () => seenTokens.length == 1
+            ? HttpStatus.serviceUnavailable
+            : HttpStatus.ok;
+        expect((await build().fetch('peer-1'))?.oneTimeKey, _key(3));
+        expect(seenTokens.length, 2);
+      },
+    );
+
     test('404 null dondurur', () async {
       statusFor = () => HttpStatus.notFound;
 
@@ -371,7 +378,8 @@ void main() {
       // uyaniyor; yenileme yolu olmadan token bayatladiginda prekey
       // cekimi sessizce olurdu.
       var attempt = 0;
-      statusFor = () => ++attempt == 1 ? HttpStatus.unauthorized : HttpStatus.ok;
+      statusFor = () =>
+          ++attempt == 1 ? HttpStatus.unauthorized : HttpStatus.ok;
 
       final bundle = await build(refresh: () async => 'yeni-token').fetch('p');
 
@@ -400,10 +408,7 @@ void main() {
     test('500 HttpException yukseltir', () async {
       statusFor = () => HttpStatus.internalServerError;
 
-      await expectLater(
-        build().fetch('peer-1'),
-        throwsA(isA<HttpException>()),
-      );
+      await expectLater(build().fetch('peer-1'), throwsA(isA<HttpException>()));
     });
   });
 }

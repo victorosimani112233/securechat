@@ -764,6 +764,10 @@ class WebSocketSignalingService implements SignalingService {
   }
 
   Future<void> _closeSocket({bool invalidate = true}) async {
+    final subscription = _subscription;
+    final channel = _channel;
+    _subscription = null;
+    _channel = null;
     if (invalidate) {
       _generation++;
       // Kusak artinca devam eden `_open` denemesi sahipligini kaybeder ve
@@ -772,14 +776,11 @@ class WebSocketSignalingService implements SignalingService {
       // kurulmaz. Sahada bu kilitlenme VoIP uyandirmasinda goruldu: acilis
       // yolu baglanmaya baslarken uyandirma `connect()` cagiriyor, soket
       // kapaniyor ama durum takili kaliyordu.
-      if (_status.state == SignalingConnectionState.connecting) {
+      if (_status.isConnected ||
+          _status.state == SignalingConnectionState.connecting) {
         _setStatus(null, SignalingConnectionState.disconnected);
       }
     }
-    final subscription = _subscription;
-    final channel = _channel;
-    _subscription = null;
-    _channel = null;
     await subscription?.cancel();
     await channel?.sink.close(1000, 'Client disconnect');
   }

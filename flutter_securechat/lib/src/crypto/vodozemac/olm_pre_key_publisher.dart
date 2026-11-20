@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../services/identity_recovery_status.dart';
 import '../../storage/secure_chat_database.dart';
+import '../../storage/storage_entities.dart';
 import 'vodozemac_protocol_store.dart';
 
 /// Olm acik anahtarlarini yayinlama yetenegi.
@@ -123,7 +124,6 @@ class OlmPreKeyPublisher implements OlmKeyPublisher, RecoveryIdentity {
   final SecureChatDatabase _database;
   final VodozemacProtocolStore _store;
   final Uri _apiBaseUrl;
-  String _lastBody = '';
 
   /// Sunucu cihaz kimligini reddettiginde yazilan isaret; basarili yayinda
   /// silinir. Sohbet listesi buna bakarak kurtarma seridini gosterir.
@@ -158,7 +158,7 @@ class OlmPreKeyPublisher implements OlmKeyPublisher, RecoveryIdentity {
   @override
   Future<String> ensureRecoverySigningKey() async {
     // Ilk withAccount cagrisi hesabi olusturup saklar.
-    await _store.withAccount((_) async {});
+    await _store.withAccount((_) {});
     final key = await _store.recoverySigningPublicKey();
     if (key == null) throw StateError('Olm hesabi olusturulamadi');
     return key;
@@ -182,176 +182,131 @@ class OlmPreKeyPublisher implements OlmKeyPublisher, RecoveryIdentity {
   Future<void> clearLocalCryptoState() => _database.clearCryptoProtocolState();
 
   @override
-  Future<void> republishAfterIdentityReset() async {
-    // Sunucu havuzu bosaltti ve kimligi NULL'a cekti. Yerel "yayinlandi"
-    // isareti ve markKeysAsPublished ile isaretlenmis anahtarlar artik
-    // yalan: fallback isaretini sil (yeni fallback + kimlik yuklensin) ve
-    // yeni bir tek kullanimlik parti uret (sunucu havuzu bos). Yayin
-    // basarisiz olursa isaret null kaldigi icin sonraki bakim tekrar dener.
-    await _database.vodozemacAccount.clearFallbackPublished();
-    if (await _store.hasAccount()) {
-      await _store.withAccount((account) async {
-        account.generateOneTimeKeys(targetOneTimeKeys);
-      });
-    }
-    await publishIfNeeded();
-  }
+  Future<void> republishAfterIdentityReset() => _publishReporting(reset: true);
 
-  /// ayni kimlik + ayni materyali idempotent kabul eder.
   @override
-  Future<void> publishIfNeeded() async {
+  Future<void> publishIfNeeded() => _publishReporting(reset: false);
+
+  Future<void> _publishReporting({required bool reset}) async {
     try {
-      await _publish();
+      await _publish(reset: reset);
     } catch (error, stackTrace) {
       _onFailure?.call('olm-prekey-publish', error, stackTrace);
       rethrow;
     }
   }
 
-  Future<void> _publish() async {
-    if (!createAccountIfMissing && !await _store.hasAccount()) {
-      // Hesap henuz yok ve bu cagri onu yaratmamali. Sessizce gecmek
-      // dogru: yaratma yetkisi olan yol kisa sure icinde kosacak.
-      return;
-    }
-    // Oturum yoksa yayinlanacak bir sunucu hesabi da yok. Cikis yapilmis
-    // cihazda bakim dongusu yayinciyi yine cagiriyor; eskiden token'siz bir
-    // yukleme gidiyor, sunucu reddediyor ve her acilista bir hata raporu
-    // dusuyordu. Hesap ise (yetki varsa) yine OLUSTURULUR: yeni kurulumda
-    // hesap kurtarma kaniti bu Olm hesabinin Ed25519 anahtariyla imzalanir.
-    final token = await _accessTokenProvider();
-    if (token == null || token.isEmpty) {
+  Future<void> _publish({required bool reset}) async {
+    var token = reset ? null : await _accessTokenProvider();
+    if (!reset && (token == null || token.isEmpty)) {
       if (createAccountIfMissing && !await _store.hasAccount()) {
-        await _store.withAccount((_) async {});
+        await _store.withAccount((_) {});
       }
       return;
     }
-    final fallbackPublishedAt = await _database.vodozemacAccount
-        .readFallbackPublishedAt();
-    final now = _now();
-    final shouldRotateFallback =
-        fallbackPublishedAt == null ||
-        now
-                .difference(
-                  DateTime.fromMillisecondsSinceEpoch(fallbackPublishedAt),
-                )
-                .compareTo(fallbackRotationInterval) >=
-            0;
-
-    final published = await _store.withAccount((account) async {
-      final identity = account.identityKeys();
-      final identityKey = identity['curve25519'];
-      final signingKey = identity['ed25519'];
-      if (identityKey == null || signingKey == null) {
-        throw StateError('Olm kimlik anahtarlari okunamadi');
-      }
-
-      if (account.storedOneTimeKeyCount < replenishThreshold) {
-        account.generateOneTimeKeys(
-          targetOneTimeKeys - account.storedOneTimeKeyCount,
-        );
-      }
-      final oneTimeKeys = account.unpublishedOneTimeKeys();
-
-      String? fallbackKey;
-      String? fallbackSignature;
-      if (shouldRotateFallback) {
-        final generated = account.generateFallbackKey();
-        final entry = generated.entries.firstOrNull;
-        if (entry != null) {
-          fallbackKey = entry.value;
-          // Fallback anahtari hesabin KENDI Ed25519 anahtariyla imzalanir.
-          // Sunucu imzayi dogrulamaz ve dogrulayamaz da — imzanin anlami
-          // aliciya degil, bundle'i cekene yoneliktir: sunucu kendi
-          // fallback anahtarini koyarsa mesaji okuyamaz ama alicinin
-          // cozmesini de engelleyebilir. Imza bunu gorunur kilar.
-          fallbackSignature = account.sign(
-            base64Decode(base64.normalize(entry.value)),
+    final now = _now().millisecondsSinceEpoch;
+    final body = await _database.writeProtocol((tx) {
+      final old = tx.account;
+      if (old == null && !createAccountIfMissing) return null;
+      if (!reset && old?.pendingUpload != null) return old!.pendingUpload;
+      final lastRotation = old?.fallbackPublishedAt;
+      final migrating =
+          old != null && old.publication == 0 && lastRotation != null;
+      final rotate =
+          reset ||
+          migrating ||
+          lastRotation == null ||
+          now - lastRotation >= fallbackRotationInterval.inMilliseconds;
+      final sequence = (old?.publication ?? 0) + 1;
+      final batch = _store.updateAccount(tx, (account) {
+        if (reset || migrating) {
+          account.markKeysAsPublished();
+          account.generateOneTimeKeys(targetOneTimeKeys);
+        } else if (account.storedOneTimeKeyCount < replenishThreshold) {
+          account.generateOneTimeKeys(
+            targetOneTimeKeys - account.storedOneTimeKeyCount,
           );
         }
+        final keys = account.unpublishedOneTimeKeys();
+        if (!rotate && keys.isEmpty) return null;
+        final identity = account.identityKeys();
+        final fallback = rotate
+            ? account.generateFallbackKey().values.single
+            : null;
+        return jsonEncode({
+          'olmPublication': sequence,
+          'olmIdentityKey': identity['curve25519']!,
+          'olmSigningKey': identity['ed25519']!,
+          'olmOneTimeKeys': [
+            for (final key in keys.entries)
+              {'keyId': key.key, 'publicKey': key.value},
+          ],
+          if (fallback != null) 'olmFallbackKey': fallback,
+          if (fallback != null)
+            'olmFallbackKeySignature': account.sign(
+              base64Decode(base64.normalize(fallback)),
+            ),
+        });
+      });
+      if (batch != null) {
+        tx.saveAccount(
+          VodozemacAccountEntity(
+            pickle: tx.account!.pickle,
+            fallbackPublishedAt: reset ? null : lastRotation,
+            publication: sequence,
+            pendingUpload: batch,
+          ),
+        );
       }
-
-      // Yayinlanacak YENI bir sey yoksa sunucuya hic gidilmez.
-      //
-      // Onceden her on plana gecis, yalniz kimligi tasiyan bos bir yukleme
-      // gonderiyordu. Sunucunun hesap basina 30 yazma/saat siniri var ve bu
-      // bos yuklemeler kotayi tuketip gercek bir tamamlama gerektiginde
-      // 429'a carpilmasina yol aciyordu. Ilk yayin yapilmissa
-      // (`fallbackPublishedAt` yalniz sunucu kabul ettikten sonra yazilir)
-      // ve ne yeni anahtar ne de fallback donusu varsa, gonderilecek bir
-      // sey de yoktur.
-      if (oneTimeKeys.isEmpty &&
-          fallbackKey == null &&
-          fallbackPublishedAt != null) {
-        return null;
-      }
-
-      final accepted = await _upload(
-        identityKey: identityKey,
-        signingKey: signingKey,
-        oneTimeKeys: oneTimeKeys,
-        fallbackKey: fallbackKey,
-        fallbackSignature: fallbackSignature,
-      );
-
-      // Yayin basarisi GORUNUR olmali. Oncesinde basarili bir yayin hicbir
-      // iz birakmiyordu ve "bu cihaz anahtarlarini yukledi mi" sorusu
-      // ancak sunucu veritabanina bakarak cevaplanabiliyordu. Yalniz
-      // sayilar yazilir; anahtar materyali loga ASLA girmez.
-      debugPrint(
-        'SC-PREKEY published one_time=${oneTimeKeys.length} '
-        'fallback=${fallbackKey != null} accepted=$accepted',
-      );
-
-      // SIRALAMA KRITIK: isaretleme yalniz sunucu kabul ettikten SONRA.
-      // Once isaretlenseydi ve yukleme basarisiz olsaydi, anahtarlar
-      // "yayinlanmamis" kumesinden duser ve bir daha hic gonderilmezdi;
-      // karsi taraf o hesapla hicbir zaman oturum kuramazdi.
-      if (accepted) account.markKeysAsPublished();
-      return accepted ? fallbackKey != null : null;
+      return batch;
     });
-
-    if (published == true) {
-      await _database.vodozemacAccount.markFallbackPublished(
-        now.millisecondsSinceEpoch,
+    if (body == null) return;
+    // A recovered identity must have a durable pending batch even if obtaining
+    // the new access token fails. Normal maintenance reuses this exact batch.
+    if (reset) token = await _accessTokenProvider();
+    if (token == null || token.isEmpty) return;
+    if (!await _upload(body, token)) return;
+    final committed = await _database.writeProtocol((tx) {
+      final row = tx.account;
+      // An older reply cannot acknowledge a recovery, a logout or a later batch.
+      if (row == null || row.pendingUpload != body) return false;
+      _store.updateAccount(tx, (account) => account.markKeysAsPublished());
+      final rotated = (jsonDecode(body) as Map).containsKey('olmFallbackKey');
+      tx.saveAccount(
+        VodozemacAccountEntity(
+          pickle: tx.account!.pickle,
+          fallbackPublishedAt: rotated ? now : row.fallbackPublishedAt,
+          publication: row.publication,
+        ),
       );
+      tx.removeState(identityRecoveryRequiredKey);
+      return true;
+    });
+    if (committed) {
+      identityRecoveryNeeded.value = false;
+      debugPrint('SC-PREKEY published');
     }
   }
 
-  Future<bool> _upload({
-    required String identityKey,
-    required String signingKey,
-    required Map<String, String> oneTimeKeys,
-    String? fallbackKey,
-    String? fallbackSignature,
-  }) async {
-    final body = jsonEncode({
-      'olmIdentityKey': identityKey,
-      'olmSigningKey': signingKey,
-      'olmOneTimeKeys': [
-        for (final entry in oneTimeKeys.entries)
-          {'keyId': entry.key, 'publicKey': entry.value},
-      ],
-      if (fallbackKey != null) 'olmFallbackKey': fallbackKey,
-      if (fallbackSignature != null)
-        'olmFallbackKeySignature': fallbackSignature,
-    });
-
-    var token = await _accessTokenProvider();
-    var status = await _post(body, token);
+  Future<bool> _upload(String body, String token) async {
+    var response = await _post(body, token);
+    var status = response.statusCode;
     if (status == HttpStatus.unauthorized) {
       // Arka plan isolate'i 1 saatlik access token ile 15 dakikada bir
       // uyaniyor; token bayatlamis olabilir. Bir kez yenile.
       final refreshed = await _refreshAccessToken?.call();
-      if (refreshed != null && refreshed.isNotEmpty) {
+      if (refreshed != null &&
+          refreshed.isNotEmpty &&
+          await _database.writeProtocol(
+            (tx) => tx.account?.pendingUpload == body,
+          )) {
         token = refreshed;
-        status = await _post(body, token);
+        response = await _post(body, token);
+        status = response.statusCode;
       }
     }
 
     if (status == HttpStatus.ok) {
-      await _database.cryptoState.delete(identityRecoveryRequiredKey);
-      identityRecoveryNeeded.value = false;
       return true;
     }
     if (status == HttpStatus.tooManyRequests) {
@@ -362,14 +317,19 @@ class OlmPreKeyPublisher implements OlmKeyPublisher, RecoveryIdentity {
       return false;
     }
     if (status == HttpStatus.conflict &&
-        _lastBody.contains('identity_recovery_required')) {
+        response.body.contains('identity_recovery_required')) {
       // Bu cihazin kimligi hesaptakinden farkli. Sessiz kalirsa hesap mesaj
       // alamaz hale gelir ve kullanici nedenini hic ogrenemez; isaret sohbet
       // listesinde kurtarma seridini acar (QA 2026-10-13 T5 madde 3).
-      await _database.cryptoState.put(
-        identityRecoveryRequiredKey,
-        '${DateTime.now().millisecondsSinceEpoch}',
-      );
+      final current = await _database.writeProtocol((tx) {
+        if (tx.account?.pendingUpload != body) return false;
+        tx.setState(
+          identityRecoveryRequiredKey,
+          '${DateTime.now().millisecondsSinceEpoch}',
+        );
+        return true;
+      });
+      if (!current) return false;
       identityRecoveryNeeded.value = true;
       throw OlmPreKeyPublishException(
         'Cihaz kimligi hesaptakinden farkli; kurtarma gerekli (409)',
@@ -392,7 +352,10 @@ class OlmPreKeyPublisher implements OlmKeyPublisher, RecoveryIdentity {
     );
   }
 
-  Future<int> _post(String body, String? token) async {
+  Future<({int statusCode, String body})> _post(
+    String body,
+    String? token,
+  ) async {
     final uri = _apiBaseUrl.resolve('/api/v1/prekeys/upload');
     final request = await _httpClient
         .postUrl(uri)
@@ -404,11 +367,14 @@ class OlmPreKeyPublisher implements OlmKeyPublisher, RecoveryIdentity {
     request.write(body);
     final response = await request.close().timeout(const Duration(seconds: 20));
     // Hata govdesi kucuk; yalniz hata kodunu ayirt etmek icin okunur.
-    _lastBody = response.statusCode == HttpStatus.conflict
-        ? await utf8.decodeStream(response).timeout(const Duration(seconds: 10))
-        : '';
-    if (_lastBody.isEmpty) await response.drain<void>();
-    return response.statusCode;
+    if (response.statusCode == HttpStatus.conflict) {
+      final detail = await utf8
+          .decodeStream(response)
+          .timeout(const Duration(seconds: 10));
+      return (statusCode: response.statusCode, body: detail);
+    }
+    await response.drain<void>().timeout(const Duration(seconds: 10));
+    return (statusCode: response.statusCode, body: '');
   }
 }
 

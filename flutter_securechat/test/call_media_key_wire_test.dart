@@ -225,7 +225,7 @@ class _Party {
   final Directory directoryRef;
   late final VodozemacCryptoService service;
 
-  Future<OlmPreKeyBundle> publishBundle() => store.withAccount((account) async {
+  Future<OlmPreKeyBundle> publishBundle() => store.withAccount((account) {
     final keys = account.identityKeys();
     final oneTime = account.generateOneTimeKeys(1);
     account.markKeysAsPublished();

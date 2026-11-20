@@ -49,7 +49,7 @@ Bu sınır key transparency veya bağımsız safety-number doğrulaması olmadan
   ciphertext, sender, recipient veya mesaj türü push payload'ına girmez.
 - Sunucu sohbet geçmişi oluşturmaz. Teslim edilmemiş Signal ciphertext'i
   yalnız persistence kapalı Redis RAM'de ACK veya kısa TTL sonuna kadar
-  bulunabilir; varsayılan 15 dakika, sert yapılandırma tavanı 1 saattir.
+  bulunabilir; varsayılan 60 dakika, sert yapılandırma tavanı 1 saattir.
 
 Bu sözleşmede "sunucuda mesaj tutulmaz" ifadesi, teslim edilmiş konuşma
 geçmişinin veya plaintext'in tutulmadığı anlamına gelir. Kısa ömürlü ve E2EE
@@ -84,7 +84,7 @@ yazması "cihaza teslim" sayılmaz.
 
 | Veri | Konum | Varsayılan sınır | Silme |
 |---|---|---:|---|
-| Signal ciphertext + opak token | Redis tmpfs/RAM, server AEAD | 15 dakika; config sert üst sınırı 1 saat | Alıcının transport ACK'i, hesap silme veya TTL |
+| Signal ciphertext + opak token | Redis tmpfs/RAM, server AEAD | 60 dakika; config sert üst sınırı 1 saat | Alıcının transport ACK'i, hesap silme veya TTL |
 | Giden Signal ciphertext outbox | Gönderenin encrypted local database'i | 30 gün | E2EE delivery/read receipt veya süre aşımı |
 | İşlenmiş teslim tokenı | Alıcının encrypted local database'i | 30 gün, en fazla 50.000 kayıt | Süre/boyut budaması veya yerel hesap temizliği |
 | Generic push wake-up | FCM/APNs | Provider politikası | Mesaj veya ciphertext taşımaz |
@@ -103,7 +103,7 @@ yerine geçmez.
 
 ## Kesinti davranışı ve bilinçli sınırlamalar
 
-- Alıcı 15 dakikalık server TTL içinde online olursa aynı ciphertext yeniden
+- Alıcı 60 dakikalık server TTL içinde online olursa aynı ciphertext yeniden
   gönderilir. Alıcı dedup kaydı sayesinde Signal ratchet ikinci kez açılmaz;
   gerekli receipt ve transport ACK yeniden gönderilir.
 - Server TTL dolarsa sunucuda kopya kalmaz. Gönderen uygulama 30 gün içindeki
@@ -154,3 +154,8 @@ yerine geçmez.
 - Decrypt/tamper hatası transport ACK üretmez.
 - Outbox cihazda şifreli saklanır, E2EE receipt'e kadar korunur ve süreyle
   sınırlandırılır.
+
+
+### iOS bildirim sesinin cihazda seçimi
+
+Görünür mesajın iOS yükündeki isteğe bağlı `es` alanı 124 baytlık rastgele nonce içeren mühürlü veridir. Alan gönderenin yerel eşleştirme özetini, o alıcıya özgü teslim değerini ve varsa grubu eşleştiren tek kullanımlık etiketi taşır. Apple'a açık kullanıcı, grup, seçilmiş ses veya mesaj metni eklenmez. Bildirim uzantısı ayrı Keychain grubundan yalnız ses tercihlerini ve bu amaç için türetilmiş anahtarı okur. Uygulama sunucuya sohbetin sessizde olup olmadığını bildirmez. Aramalar için kullanılan `r` alanı ayrı bir amaç anahtarıyla şifrelenir ve iki ardışık çağrının ayırt edilmesini sağlar.

@@ -191,6 +191,7 @@ class MediaMessageService {
           memberIds: members,
           recipients: members,
           action: 'CREATE',
+          suppressPush: true,
         );
       }
       final attachment = attachments[index];
@@ -455,8 +456,9 @@ class MediaMessageService {
   }
 
   Future<void> _persistIncoming(ReceivedFile received) async {
-    if (await BlockList(_database.cryptoState).isBlocked(received.senderId)) {
-      // Engellenen kisinin dosyasi sohbete eklenmez ve diskte birakilmaz.
+    final expiresAt = received.absoluteExpiresAt;
+    if ((expiresAt != null && !expiresAt.isAfter(DateTime.now())) ||
+        await BlockList(_database.cryptoState).isBlocked(received.senderId)) {
       try {
         await received.file.delete();
       } on FileSystemException {
@@ -487,7 +489,6 @@ class MediaMessageService {
         isGroup: received.groupId != null,
         groupMembers: received.groupId == null ? null : received.senderId,
       );
-      await _database.conversations.insert(conversation);
     }
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     final voiceNote = received.mimeType.startsWith('audio/')
@@ -513,7 +514,7 @@ class MediaMessageService {
             duration: voiceNote.duration,
             waveform: voiceNote.waveform,
           );
-    await _database.messages.insert(
+    final write = await _database.messages.receive(
       MessageEntity(
         id: messageId,
         conversationId: conversationId,
@@ -531,21 +532,22 @@ class MediaMessageService {
         isViewOnce: received.isViewOnce,
         isMediaPreviewDeferred: isMediaPreviewDeferred,
       ),
-    );
-    await _database.conversations.updateLastMessageById(
-      conversationId,
-      _preview(
+      conversation: conversation,
+      preview: _preview(
         received.mimeType,
         voiceNote == null ? received.caption : null,
         received.fileName,
         isVoiceNote: voiceNote != null,
         isViewOnce: received.isViewOnce,
       ),
-      timestamp,
-      type: _contentType(received.mimeType, isVoiceNote: voiceNote != null),
-      outgoing: false,
     );
-    await _database.conversations.incrementUnreadCount(conversationId);
+    if (write != IncomingMessageWrite.inserted) {
+      if (write == IncomingMessageWrite.expired &&
+          await received.file.exists()) {
+        await received.file.delete();
+      }
+      return;
+    }
     // Publish only after the file and chat state exist, so notifications and
     // background shutdown observe a fully persisted message.
     final strings = await _strings.load();
@@ -576,6 +578,7 @@ class MediaMessageService {
         isMuted: conversation.isMuted,
         isMention: false,
         customSound: conversation.customNotificationUri,
+        expiresAt: expiresAt?.millisecondsSinceEpoch,
       ),
     );
   }

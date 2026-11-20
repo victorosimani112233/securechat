@@ -71,6 +71,18 @@ void main() {
     await database.cryptoState.put('local_identity_marker', 'new-account');
   }
 
+  test(
+    'legacy block settings are account content even in an empty chat store',
+    () async {
+      await database.cryptoState.put('blocked_user:peer', '1');
+      await guard.claim('new-account');
+      expect(await database.cryptoState.get('blocked_user:peer'), isNull);
+      await database.cryptoState.put('blocked_user:peer', '1');
+      await guard.claim('new-account');
+      expect(await database.cryptoState.get('blocked_user:peer'), '1');
+    },
+  );
+
   test('different owner: content and media are wiped, crypto kept', () async {
     await seedPreviousAccount();
     await database.cryptoState.put(LocalDataOwnerGuard.ownerKey, 'old-user');

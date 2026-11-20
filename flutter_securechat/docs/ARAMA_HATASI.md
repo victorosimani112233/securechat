@@ -4,6 +4,196 @@ Guncelleme: 2026-11-06. Durum: **uygulama kapaliyken gelen arama sorunu
 suruyor; son istemci duzeltmesi cihaz dogrulamasi bekliyor.** TOFU kimlik
 pini sorununun duzelmesi butun arama senaryolarinin duzeldigini gostermiyor.
 
+## 2026-11-06 — 1fc3c35 incelemesi: bildirim zorunlulugu ve kalan iki kusur
+
+Arastirma surerken `1fc3c35` geldi. Apple DTS'nin
+[801446 aciklamasi](https://developer.apple.com/forums/thread/801446),
+eski PushKit delegate yolunda `reportNewIncomingCall` cagrisi ile
+kurulan bildirildi isaretini dogruluyor. Ucustaki eski rapora yalnizca
+katilmanin yeni push icin yeterli oldugu varsayimi guvenilir degildi.
+Yeni push'un ayni UUID ile tekrar raporlanmasi yonundeki duzeltme
+yerinde. Ayni UUID, yeni bir arama kimligi yaratmak demek degil.
+
+Ancak "cihaz kesin bu yuzden olduruldu, her push'ta PID degisti"
+sonucu mevcut izden cikmiyor: `a4ef0da` kaydinda 10:07:28, 10:07:50
+ve 10:08:10 push'lari ve 10:08:14 end action ayni `Runner[4097]`
+surecinde. Bu eski kayit, yeni surumdeki bir sonlandirmayi dislamaz;
+yeni olay icin crash raporu / `_terminateAppIfThereAreUnhandledVoIPPushes`
+kaniti gerekir. "3–5 denemede kesin yasak" sabit esik olarak
+dogrulanmis degil. iOS 26.4 `mustReport` istisnasi da asagida kayitli.
+
+Yeni yamanin somut inceleme bulgulari:
+
+- `reportPushRing` once dogrudan `reportNewIncomingCall` cagiriyor,
+  sonucu `{ _ in }` ile atiyor. Sonra `completeOrJoinIncomingReport`
+  cagiriyor. Onceki rapor tamamlanmissa bu metot `startIncomingReport`
+  uzerinden TEKRAR `reportNewIncomingCall` cagiriyor. Tek gec push
+  iki ek API cagrisi yapiyor; bunlar ayni UUID, uc ayri ekran
+  olustugu iddia edilmiyor.
+- Mevcut `testLatePushReportsSameUUIDAndPreservesKnownCaller`, yeni
+  kaynak sinifi ve yeni test dosyasiyla Linux Swift 6.0.3 test
+  ortaminda calistirildi: **beklenen 2 rapor, gercek 3**; ikinci
+  rapor tamamlandiginda **beklenen 1 completion, gercek 0**.
+  Apple API'leri test karsiliklari; bu sonuc gercek iOS'in PushKit
+  yaptirimini olcmez, uygulamanin fazladan cagrilarini olcer.
+- Asagidaki gercek WebSocket yeniden baglanma kusuru da aynen
+  duruyor; `1fc3c35` ilgili Dart dosyalarini degistirmiyor.
+
+[Apple'in 764376 aciklamasi](https://developer.apple.com/forums/thread/764376)
+ayni UUID raporunun iki sonucunu ayiriyor: `callUUIDAlreadyExists`
+ise baska islem gerekmiyor; eski arama bu arada bittiyse rapor yeni
+arama olarak kabul edilebilir, o zaman istenmeyen kayit kapatilmali.
+Her sonucu korlemesine basarili saymak bu ikinci durumu kapsamaz.
+
+Bu nedenle bir push icin gerekli API cagrisi yapilmali, fakat ayni
+push yolunda iki kere raporlanmamali; sonuc/islem omru arama kimligine
+baglanmali. "1619 Flutter testi gecti" bu Swift yolunu dogrulamiyor.
+
+## 2026-11-06 — Ikinci arama arizasi: kaynak arastirmasi ve yeni yeniden uretim
+
+Incelenen kaynak kodu: `e709631`. `ios-build-logs` dalindaki
+`logs/20261106-110642-install-e709631-ok.txt` bu surumun Xcode 26.2 ile
+derlenip yuklendigini gosteriyor. Arastirma aninda ulasilabilen son arama
+izi ise `calls/20261106-100954-a4ef0da.txt`; yeni surumun son basarisiz
+denemesinin izi degil. Asagidaki kod kusuru yeni surumde de yeniden
+uretildi; eski izi yeni surumun cihaz dogrulamasi saymiyoruz.
+
+### 1. Kesin: yeniden baglanma gercek soketi kapatip bagli gorunuyor
+
+`WebSocketSignalingService.retryConnection()` `_closeSocket()` cagiriyor.
+Bu metot kanali siliyor ve dinleyiciyi iptal ediyor; fakat durumu sadece
+`connecting` ise `disconnected` yapiyor. Onceki durum `connected` ise
+oyle kaliyor. Ardindan `_openOnce()` "already connected" deyip cikiyor.
+Sonuc: kanal yok, yeniden baglanti yok, durum hala bagli.
+
+Mevcut kodla yerel `HttpServer` + gercek `WebSocketTransformer.upgrade`
+kullanilarak, `connect -> retryConnection -> send` sirasi calistirildi:
+
+```text
+Expected: {connections: 2, connected: true, sent: true}
+Actual:   {connections: 1, connected: true, sent: false}
+```
+
+Arastirma ortamindaki yeniden uretim: `/tmp/elcim_connected_retry_test.dart`;
+komut: `flutter test --no-pub /tmp/elcim_connected_retry_test.dart`.
+Bu test sunucuya ikinci bir baglanti acilmadigini ve gonderimin false
+dondugunu gosteriyor; fiziksel iPhone veya CallKit testi degil.
+
+Eski cihaz izi ayni kod yolunu gosteriyor:
+
+```text
+10:07:50.482 frame SdpOfferSignal
+10:07:50.485 offer received
+10:07:50.510 wake already connected; probing
+10:07:52.014 wake refreshing a silent socket
+10:07:52.014 open skipped: already connected
+10:07:52.014 wake finished; connected=true
+```
+
+`voip_push_test.dart` icindeki sessiz soket testi
+`_RecordingSignaling extends InMemorySignalingService` kullaniyor ve
+`retryCalls == 1` kontrol ediyor. Gercek yeniden baglanti ve sonraki
+gonderimi sinamadigi icin bu kusurla da geciyor. Test sayisi, bu yolun
+dogrulandigi anlamina gelmiyor.
+
+### 2. Kesin tasarim kusuru: sessizlik, saglik testi degil
+
+`VoipPushService._awaitInboundFrame()` bir istek gondermeden, abonelikten
+SONRA gelen herhangi bir sinyali 1500 ms bekliyor. Yukaridaki izde teklif
+ve ICE bu abonelikten once gelmis. Calisan soket boylece "sessiz" sayiliyor.
+Tersi de mumkun: ilgisiz bir presence sinyali kontrolu basarili yapar ama
+beklenen arama teklifinin teslimini kanitlamaz.
+
+Yeniden baglanma kusuru duzeltilirken bu kontrol de ele alinmali. Belirli
+arama icin mevcut teklif/oturum kontrolu ve gerekirse kimligi belli bir
+istege sunucunun cevabi kullanilmali. Gec gelen push, kurulmakta olan
+ayni aramanin saglikli soketini yenilememeli.
+
+### 3. Kesin protokol eksigi: ardisik aramalarin ortak kimligi yok
+
+1:1 teklif, kontrol ve VoIP push ayni uctan uca `callId` tasimiyor.
+Native taraf `c` yoksa yeni UUID uretiyor. Dart tarafinda `_handleControl`
+1:1 kontrolu mevcut oturumun `peerId` degeriyle eslestiriyor; ayni
+kisiden gec gelen onceki aramanin HANGUP/REJECT'i yenisine uygulanabilir.
+`_earlyNativeDecision` da arama kimligi yerine karar ve zamani sakliyor.
+
+Bu, son cihaz denemesinin kanitlanmis tek nedeni degil; kodda acik bir
+ayirma eksigi. Caller tarafinda uretilen rastgele `callId` teklif,
+cevap, ICE, kontrol, push ve CallKit UUID eslemesinde korunmali. Kimlik
+sifreli icerikle dogrulanmali; biten aramalar icin kisa omurlu kimlik
+kaydi gec teklif/push'un yeniden calma yaratmasini onlemeli.
+
+[Twilio'nun resmi iOS ornegi](https://github.com/twilio/voice-quickstart-ios/blob/master/SwiftVoiceQuickstart/ViewController.swift)
+kabulde UUID ile daveti buluyor; iptalde `callSid` ile ilgili daveti
+bulup onun UUID'sini bitiriyor. Bu ornek ELÇIM'in ayni arizasina hazir
+yama degil, kimlik eslestirmesinin somut bir uygulamasi.
+
+### 4. Kod riski: onceki aramanin temizligi yenisine dokunabilir
+
+`CallManager._finish` asenkron islemlerden sonra paylasilan arama
+durumunu degistiriyor; ardindan `_terminalTimer` kimlik kontrolu
+yapmadan `_current = null` yaziyor. Bu arada yeni arama baslarsa eski
+islemin yeni duruma dokunmasi engellenmeli. Her devam ve zaman asimi
+ait oldugu oturum/nesil ile sinirlanmali. Son 5–6 saniyelik aralikta
+bunun gercekten oldugu yeni cihaz izi olmadan soylenemez.
+
+[Signal'in IndividualCallService kaynagi](https://github.com/signalapp/Signal-iOS/blob/main/Signal/Calls/IndividualCallService.swift)
+kabul/kapatma ve bazi gec geri cagri yollarinda mevcut aramanin ayni
+nesne oldugunu denetliyor; ICE ve kapatma islemlerine arama kimligi
+tasiyor. Gelen teklif icin arka plan gorevi de var; suresi dolunca
+yalniz hala ilgili arama mevcutsa hata uyguluyor.
+
+### 5. Apple'in onerisi: kurulumu sinirli arka plan goreviyle korumak
+
+`ios/Runner` icinde `beginBackgroundTask` / `endBackgroundTask` yok.
+[Apple DTS aciklamasi](https://developer.apple.com/forums/thread/773058),
+CallKit olusturmanin asenkron oldugunu ve uygulamanin call delegate
+icinde kendi sinirli arka plan gorevini baslatip arama basladiktan sonra
+bitirmesini oneriyor. Basari, iptal, hata ve sure dolumunda gorev
+kapatilmali; bu sonsuz soket calistirma mekanizmasi degil.
+
+Bu eksik tek basina "iOS 20/30 saniyede dondurdu" sonucunu kanitlamaz.
+[Kilitli ekranda Flutter/Jitsi sikayetine Apple DTS yaniti](https://developer.apple.com/forums/thread/819027)
+ozellikle CallKit raporu ve ses etkinlestirme calisirken uygulamanin
+o islemler sirasinda askiya alinmis sayilamayacagini belirtiyor.
+`1002` kodu ve gecikme suresinden tum olay zinciri cikartilmamali.
+
+### 6. Guncel PushKit API'si eski varsayimi degistiriyor
+
+[Apple'in iOS 26.4 duyurusu](https://developer.apple.com/forums/thread/816211):
+yeni delegate `PKVoIPPushMetadata.mustReport` veriyor. Uygulama on
+plandayken, aktif aramadayken veya cok gecikmis push'ta false olabilir.
+False ise completion cagrilmali ama yeni arama raporu zorunlu degil.
+Bu, her gec push icin yeni/guncellenmis CallKit raporuyla zorunlulugu
+karsilama varsayimini yeniden ele almayi gerektiriyor. False, gercek
+bir yeni aramayi korlemesine atmak anlamina gelmiyor; kimlik/durum
+hala kontrol edilmeli.
+
+Kurulum kaydindaki Xcode 26.2 bu API'den eski. Yeni SDK ile derleme,
+surum kontrolu ve eski sistemler icin yol birlikte gerekir. Tek basina
+Xcode guncellemesi soket veya arama kimligi kusurunu duzeltmez.
+
+### Uygulama ve kabul sirasi
+
+1. Gercek soketle yeniden baglanma/gonderim regresyonunu kapat; pasif
+   1500 ms kontrolunun teklifi zaten gelmis aramayi bozmasini engelle.
+2. Eski aramanin zaman asimi/temizligi ve bekleyen native kararlarini
+   arama kimligine bagla. A bitince B'nin durumu degismemeli.
+3. Sunucu ve iki istemcide ortak `callId` sozlesmesini tamamla; eski
+   istemci uyumlulugunu acikca ele al. Yalniz Swift degisikligi yetmez.
+4. Native kurulum omrunu sinirli arka plan goreviyle koru; yeni PushKit
+   metadata yolunu uygun SDK ile ekle.
+5. Teklifi istemci kabul onayina kadar sakla; tekrar teslim, sifreli
+   tekrar ayiklama ve bitmis arama kontrolunu birlikte uygula.
+   Kuyruga yazip gonderimden sonra silmek ACK'li teslim degildir.
+6. Kilitli cihazda arka arkaya 1/5/10 saniye aralikla aramalar: iki
+   taraftan kapatma, iOS kabul/ret, push-once/teklif-once, gec A push'u,
+   gec A HANGUP'u, baglanti kopmasi. Her aramada tek CallKit kaydi,
+   iki tarafta kabul/sonlanma ve sonraki aramanin basarisi aranir.
+
+Bu bolum arastirma ve kusur yeniden uretimini kaydeder. Bu turda urun
+koduna yama veya sunucu dagitimi yapilmadi; cihaz sorunu cozulmus degil.
+
 ## 2026-11-06 — CallKit bildirim yarisi ve kapatmanin yeniden caldirmasi
 
 Paylasilan cihaz kaydi:

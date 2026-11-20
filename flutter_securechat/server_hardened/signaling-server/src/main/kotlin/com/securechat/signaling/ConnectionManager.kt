@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,7 +35,8 @@ private val log = LoggerFactory.getLogger(ConnectionManager::class.java)
  * Presence sistemi subscription-based calisir — broadcast YAPILMAZ.
  */
 class ConnectionManager(
-    private val fcmPushSender: FcmPushSender? = null
+    private val fcmPushSender: FcmPushSender? = null,
+    private val deliveryWakeDelayMillis: Long = 3_000,
 ) {
 
     // userId -> aktif WebSocket session
@@ -136,9 +138,13 @@ class ConnectionManager(
         foregroundUsers.remove(userId)
         val now = System.currentTimeMillis()
         lastSeenMap[userId] = now
-        if (!hideLastSeenUsers.contains(userId)) {
-            notifyPresenceChange(userId, isOnline = false, lastSeen = now)
-        }
+        val hideLastSeen = hideLastSeenUsers.contains(userId)
+        notifyPresenceChange(
+            userId,
+            isOnline = false,
+            lastSeen = if (hideLastSeen) 0 else now,
+            hideLastSeen = hideLastSeen,
+        )
         cleanupSubscriptions(userId)
         // Bu kullaniciya ait active call session'lari temizle — orphan call'i engelle.
         // Network drop sirasinda HANGUP gonderememisse server burada zorla temizler.
@@ -265,21 +271,39 @@ class ConnectionManager(
         }
         val messageType = MessageTypes.extract(messageJson)
         if (messageType == RELIABLE_MESSAGE_TYPE) {
-            val deliverable = queueReliableMessage(recipientId, messageJson) ?: return
+            val original = parseEncryptedMessage(messageJson) ?: return
+            // A delivery ID takes precedence over the best-effort request.
+            // The request carries no plaintext control type or content.
+            if (original["liveOnly"] == JsonPrimitive(true) && "deliveryId" !in original) {
+                val recipientSession = connections[recipientId] ?: return
+                try {
+                    recipientSession.send(Frame.Text(messageJson))
+                    Metrics.messagesRouted.increment()
+                } catch (e: Exception) {
+                    log.debug("[>] Live encrypted frame not delivered: {}", e.javaClass.simpleName)
+                }
+                return
+            }
+            val deliverable = queueReliableMessage(recipientId, original) ?: return
+            val silent = original["silentPush"] == JsonPrimitive(true)
+            val pushAllowed = original["suppressPush"] != JsonPrimitive(true)
             Metrics.messagesQueued.increment()
             val recipientSession = connections[recipientId]
             if (recipientSession == null) {
                 log.info("[Q] Alici cevrimdisi, ACK kuyruguna eklendi")
-                notifyWakeUp(recipientId, messageType)
+                if (pushAllowed) notifyReliableWake(recipientId, deliverable, silent)
                 return
             }
             try {
-                recipientSession.send(Frame.Text(deliverable))
+                recipientSession.send(Frame.Text(deliverable.body))
+                if (pushAllowed && !silent) {
+                    notifyReliableWake(recipientId, deliverable, silent = false, waitForAck = true)
+                }
                 Metrics.messagesRouted.increment()
                 log.info("[>] ACK bekleyen mesaj iletildi")
             } catch (e: Exception) {
                 log.warn("[!] ACK bekleyen mesaj gonderilemedi: ${e.javaClass.simpleName}")
-                notifyWakeUp(recipientId, messageType)
+                if (pushAllowed) notifyReliableWake(recipientId, deliverable, silent)
             }
             return
         }
@@ -287,6 +311,19 @@ class ConnectionManager(
         val (recipientSession, recipientCallCapable) = mutex.withLock {
             val session = connections[recipientId]
             session to (session != null && session !in messageOnlySessions)
+        }
+        if (messageType == CALL_OPENING_TYPE && offerReference(messageJson) != null) {
+            // Install the copy before a fast callee can acknowledge the offer.
+            queueAndNotify(recipientId, messageJson)
+            if (recipientCallCapable && recipientSession != null) {
+                try {
+                    recipientSession.send(Frame.Text(messageJson))
+                    Metrics.messagesRouted.increment()
+                } catch (error: Exception) {
+                    log.debug("[call] Queued offer awaits reconnect: {}", error.javaClass.simpleName)
+                }
+            }
+            return
         }
         if (recipientSession != null && !recipientCallCapable && messageType in MessageTypes.REQUIRES_CALL_HANDLER) {
             queueAndNotify(recipientId, messageJson)
@@ -307,7 +344,7 @@ class ConnectionManager(
                 // Bu yuzden arama acan sinyal AYRICA kuyruga yazilir ve
                 // uyandirma push'u gonderilir. Saglikli alici teklifi iki kez
                 // gorur; istemci ayni arayandan gelen tekrari zaten yok
-                // sayiyor (`CallManager._handleOffer`) ve 30 saniyeden eski
+                // sayiyor (`CallManager._handleOffer`) ve 60 saniyeden eski
                 // `sdp_offer` kuyruktan dusuruluyor, yani gec bir kopya
                 // telefonu caldirmiyor.
                 if (messageType == CALL_OPENING_TYPE) {
@@ -430,13 +467,13 @@ class ConnectionManager(
      * Boylece ayni cift icin duplicate offer + reconnect-replay senaryolari
      * server seviyesinde de filtrelenir.
      */
-    fun setActiveCallSession(callerId: String, recipientId: String) {
+    fun setActiveCallSession(callerId: String, recipientId: String, ref: String? = null) {
         try {
             val key = ServerPrivacy.activeCallKey(callerId, recipientId)
             val callerIndex = ServerPrivacy.activeCallIndexKey(callerId)
             val recipientIndex = ServerPrivacy.activeCallIndexKey(recipientId)
             RedisManager.use { jedis ->
-                jedis.setex(key, ACTIVE_CALL_TTL_SECONDS, "1")
+                jedis.setex(key, ACTIVE_CALL_TTL_SECONDS, ref?.takeIf { OFFER_REF.matches(it) } ?: "1")
                 jedis.sadd(callerIndex, key)
                 jedis.sadd(recipientIndex, key)
                 jedis.expire(callerIndex, ACTIVE_CALL_TTL_SECONDS)
@@ -460,15 +497,20 @@ class ConnectionManager(
     }
 
     /** Session'i sil — HANGUP/REJECT/BUSY veya WS disconnect zamani. */
-    fun clearActiveCallSession(userA: String, userB: String) {
+    fun clearActiveCallSession(userA: String, userB: String, ref: String? = null) {
         try {
             val key = ServerPrivacy.activeCallKey(userA, userB)
             val firstIndex = ServerPrivacy.activeCallIndexKey(userA)
             val secondIndex = ServerPrivacy.activeCallIndexKey(userB)
             RedisManager.use { jedis ->
-                val deleted = jedis.del(key)
-                jedis.srem(firstIndex, key)
-                jedis.srem(secondIndex, key)
+                val deleted = jedis.eval(
+                    """local active = redis.call('GET', KEYS[1])
+                       if not active or (ARGV[1] ~= '' and active ~= '1' and active ~= ARGV[1]) then return 0 end
+                       redis.call('SREM', KEYS[2], KEYS[1])
+                       redis.call('SREM', KEYS[3], KEYS[1])
+                       return redis.call('DEL', KEYS[1])""",
+                    listOf(key, firstIndex, secondIndex), listOf(ref ?: ""),
+                ) as Long
                 if (deleted > 0) log.info("[call] active session cleared")
             }
         } catch (e: Exception) {
@@ -496,13 +538,19 @@ class ConnectionManager(
         }
     }
 
-    fun purgePendingCallSignals(recipientId: String, callerSenderId: String) {
+    private fun offerReference(message: String): String? =
+        (parseEncryptedMessage(message)?.get("offerRef") as? JsonPrimitive)?.contentOrNull
+            ?.takeIf { OFFER_REF.matches(it) }
+
+    fun purgePendingCallSignals(recipientId: String, callerSenderId: String, ref: String? = null, offerOnly: Boolean = false) {
         try {
             val key = ServerPrivacy.queueKey("message", recipientId)
             val callTypes = MessageTypes.PENDING_CALL
             val senderRegex = """"senderId"\s*:\s*"([^"]+)"""".toRegex()
             var purged = 0
             RedisManager.use { jedis ->
+                val active = jedis.get(ServerPrivacy.activeCallKey(callerSenderId, recipientId))
+                val mayRemoveUnscoped = !offerOnly && (ref == null || active == null || active == "1" || active == ref)
                 val all = jedis.zrangeByScore(key, "-inf", "+inf") ?: return@use
                 for (stored in all) {
                     val msg = try {
@@ -514,7 +562,9 @@ class ConnectionManager(
                     val msgType = MessageTypes.extract(msg) ?: continue
                     if (msgType !in callTypes) continue
                     val sid = senderRegex.find(msg)?.groupValues?.get(1)
-                    if (sid == callerSenderId) {
+                    val storedRef = offerReference(msg)
+                    if (sid == callerSenderId && (!offerOnly || msgType == CALL_OPENING_TYPE) &&
+                        (ref == null || storedRef == ref || (storedRef == null && mayRemoveUnscoped))) {
                         jedis.zrem(key, stored)
                         purged++
                     }
@@ -542,9 +592,13 @@ class ConnectionManager(
         if (messageType in MessageTypes.TRANSIENT) return
 
         if (messageType == RELIABLE_MESSAGE_TYPE) {
-            if (queueReliableMessage(recipientId, messageJson) != null) {
+            val original = parseEncryptedMessage(messageJson) ?: return
+            val queued = queueReliableMessage(recipientId, original)
+            if (queued != null) {
                 Metrics.messagesQueued.increment()
-                notifyWakeUp(recipientId, messageType)
+                if (original["suppressPush"] != JsonPrimitive(true)) {
+                    notifyReliableWake(recipientId, queued, original["silentPush"] == JsonPrimitive(true))
+                }
             }
             return
         }
@@ -558,26 +612,72 @@ class ConnectionManager(
         }
         Metrics.messagesQueued.increment()
 
-        notifyWakeUp(recipientId, messageType)
+        val soundHint = if (messageType == MessageTypes.FILE_TRANSFER) {
+            (parseEncryptedMessage(messageJson)?.get("senderId") as? JsonPrimitive)?.contentOrNull
+                ?.let { NotificationSoundHint(it, null, null) }
+        } else null
+        notifyWakeUp(recipientId, messageType, soundHint = soundHint, offerRef = if (messageType == CALL_OPENING_TYPE) offerReference(messageJson) else null)
     }
 
-    private fun notifyWakeUp(recipientId: String, messageType: String?) {
+    private fun notifyWakeUp(recipientId: String, messageType: String?, silent: Boolean = false, soundHint: NotificationSoundHint? = null, offerRef: String? = null) {
         if (fcmPushSender != null && messageType != null) {
             fcmScope.launch {
-                val ok = fcmPushSender.sendWakeUpPush(recipientId, messageType)
+                val ok = fcmPushSender.sendWakeUpPush(recipientId, messageType, silent, soundHint, offerRef)
                 if (ok) Metrics.fcmPushes.increment() else Metrics.fcmPushFailures.increment()
             }
         }
     }
+
+    private data class QueuedDelivery(val body: String, val token: String, val soundHint: NotificationSoundHint)
+
+    // One delayed task per pending envelope on this server. Redis arbitrates
+    // across reconnects, retries and concurrent server instances.
+    private val scheduledWakes = ConcurrentHashMap.newKeySet<String>()
+
+    private fun notifyReliableWake(recipient: String, queued: QueuedDelivery, silent: Boolean, waitForAck: Boolean = false) {
+        val sender = fcmPushSender ?: return
+        val token = queued.token
+        val soundHint = queued.soundHint
+        if (waitForAck && !scheduledWakes.add(token)) return
+        fcmScope.launch {
+            val item = ServerPrivacy.queueItemKey("delivery", recipient, token)
+            val meta = ServerPrivacy.queueMetaKey("delivery", recipient)
+            val field = "wake:$token"
+            try {
+                if (waitForAck) delay(deliveryWakeDelayMillis)
+                val claimed = RedisManager.use { jedis ->
+                    jedis.eval(
+                        "if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end " +
+                            "return redis.call('HSETNX', KEYS[2], ARGV[1], '1')",
+                        listOf(item, meta), listOf(field),
+                    ) == 1L
+                }
+                if (!claimed) return@launch
+                var sent = false
+                try {
+                    sent = sender.sendWakeUpPush(recipient, RELIABLE_MESSAGE_TYPE, silent, soundHint)
+                    if (sent) Metrics.fcmPushes.increment() else Metrics.fcmPushFailures.increment()
+                } finally {
+                    if (!sent) RedisManager.use { it.hdel(meta, field) }
+                }
+            } catch (error: Exception) {
+                log.warn("[FCM] Pending delivery wake failed: {}", error.javaClass.simpleName)
+            } finally {
+                if (waitForAck) scheduledWakes.remove(token)
+            }
+        }
+    }
+
+    private fun parseEncryptedMessage(messageJson: String): JsonObject? =
+        runCatching { Json.parseToJsonElement(messageJson) as? JsonObject }.getOrNull()
 
     /**
      * Signal ciphertext'i alici ACK verene kadar RAM-only Redis'te tutar.
      * Gondericinin rastgele deliveryId'si server HMAC'i ile sender+recipient'a
      * baglanir; wire'da yalniz turetilmis, anlamsiz deliveryToken gorunur.
      */
-    private fun queueReliableMessage(recipientId: String, messageJson: String): String? {
+    private fun queueReliableMessage(recipientId: String, original: JsonObject): QueuedDelivery? {
         return try {
-            val original = Json.parseToJsonElement(messageJson).jsonObject
             val senderId = original["senderId"]?.jsonPrimitive?.contentOrNull
                 ?.takeIf { it.isNotBlank() }
                 ?: LEGACY_SENDER_ID
@@ -586,9 +686,11 @@ class ConnectionManager(
                 ?.takeIf { DELIVERY_ID_REGEX.matches(it) }
                 ?: newDeliveryId()
             val deliveryToken = ServerPrivacy.deliveryToken(recipientId, senderId, deliveryId)
-            var deliverable = buildJsonObject {
+            val deliverable = buildJsonObject {
                 original.forEach { (key, value) ->
-                    if (key != "deliveryId" && key != "deliveryToken") put(key, value)
+                    if (key !in TRANSPORT_OPTIONS) {
+                        put(key, value)
+                    }
                 }
                 put("deliveryToken", deliveryToken)
             }.toString()
@@ -627,8 +729,10 @@ class ConnectionManager(
                     ServerPrivacy.openQueue(recipientId, stored)
                 }
             }
-            deliverable = accepted ?: return null
-            deliverable
+            accepted?.let {
+                val tag = (original["soundTag"] as? JsonPrimitive)?.contentOrNull
+                QueuedDelivery(it, deliveryToken, NotificationSoundHint(senderId, suppliedDeliveryId, tag))
+            }
         } catch (e: Exception) {
             // Kuyruga yazilamayan reliable frame sokete de yollanmaz. Aksi halde
             // socket send basarili gorunup process cokunce sessiz mesaj kaybi olur.
@@ -699,7 +803,7 @@ class ConnectionManager(
      * 2. Toplam byte: Max OFFLINE_QUEUE_MAX_BYTES per user (50 MB) — Redis OOM korumasi.
      *    Yeni mesaj eklendiginde toplam byte hesaplanir, asanlardan en eski silinir.
      *
-     * TTL production gizlilik politikasiyla sinirlidir (varsayilan 15 dakika,
+     * TTL production gizlilik politikasiyla sinirlidir (varsayilan 60 dakika,
      * sert ust sinir 1 saat).
      * Redis key'i user ID icermez; deger AES-256-GCM ile server-storage katmaninda
      * ayrica sarilir. Client Signal ciphertext'i bu katmanin icinde kalir.
@@ -773,11 +877,13 @@ class ConnectionManager(
     companion object {
         private const val ACTIVE_CALL_TTL_SECONDS = 300L
         private const val RELIABLE_MESSAGE_TYPE = "encrypted_message"
+        private val TRANSPORT_OPTIONS = setOf("deliveryId", "deliveryToken", "liveOnly", "silentPush", "suppressPush", "soundTag")
 
         /**
          * Aramayi acan sinyal. Kaybi en pahali olan tek cerceve: o gelmezse
          * telefon hic calmaz, kullanici aramanin varligini hic ogrenmez.
          */
+        private val OFFER_REF = Regex("^offer-[0-9a-f]{64}$")
         private const val CALL_OPENING_TYPE = "sdp_offer"
         private const val LEGACY_SENDER_ID = "legacy"
         private val DELIVERY_ID_REGEX = Regex("^[A-Za-z0-9_-]{43}$")
@@ -799,7 +905,7 @@ class ConnectionManager(
                 if separator then
                   redis.call('DEL', string.sub(meta, separator + 1))
                 end
-                redis.call('HDEL', KEYS[4], expired[i])
+                redis.call('HDEL', KEYS[4], expired[i], 'wake:' .. expired[i])
               end
               redis.call('ZREM', KEYS[1], expired[i])
             end
@@ -871,7 +977,7 @@ class ConnectionManager(
         private val ACK_RELIABLE_SCRIPT = """
             local removed = redis.call('DEL', KEYS[2])
             local unindexed = redis.call('ZREM', KEYS[1], ARGV[1])
-            redis.call('HDEL', KEYS[4], ARGV[1])
+            redis.call('HDEL', KEYS[4], ARGV[1], 'wake:' .. ARGV[1])
             if redis.call('ZCARD', KEYS[1]) == 0 then
               redis.call('DEL', KEYS[1], KEYS[3], KEYS[4])
             end
@@ -895,7 +1001,7 @@ class ConnectionManager(
                 if separator then
                   redis.call('DEL', string.sub(meta, separator + 1))
                 end
-                redis.call('HDEL', KEYS[3], expired[i])
+                redis.call('HDEL', KEYS[3], expired[i], 'wake:' .. expired[i])
               end
               redis.call('ZREM', KEYS[1], expired[i])
             end
@@ -966,7 +1072,7 @@ class ConnectionManager(
                 ServerPrivacy.queueKey("file", userId)
             )
             val now = System.currentTimeMillis()
-            val sdpOfferMaxAgeMs = 30_000L  // Caller'in ringback toleransi ~30sn
+            val sdpOfferMaxAgeMs = 60_000L
             var count = 0
             var droppedStale = 0
             var droppedInvalid = 0
@@ -996,9 +1102,10 @@ class ConnectionManager(
                     if (!callCapable && msgType in MessageTypes.REQUIRES_CALL_HANDLER) continue
                     try {
                         session.send(Frame.Text(message))
-                        // Remove only after send. A crash between send/remove may
-                        // duplicate once; client message-id dedup is safer than loss.
-                        RedisManager.use { jedis -> jedis.zrem(key, stored) }
+                        // A scoped offer survives a write to an unread socket.
+                        if (msgType != CALL_OPENING_TYPE || offerReference(message) == null) {
+                            RedisManager.use { jedis -> jedis.zrem(key, stored) }
+                        }
                         count++
                     } catch (_: Exception) {
                         return

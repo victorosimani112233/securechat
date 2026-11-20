@@ -65,13 +65,14 @@ PLIST
 temporary="$(mktemp)"
 sed \
   -e "s/PRODUCT_BUNDLE_IDENTIFIER = $base_id;/PRODUCT_BUNDLE_IDENTIFIER = $base_id.$suffix;/g" \
+  -e "s/PRODUCT_BUNDLE_IDENTIFIER = $base_id\.sounds;/PRODUCT_BUNDLE_IDENTIFIER = $base_id.$suffix.sounds;/g" \
   -e "s/PRODUCT_BUNDLE_IDENTIFIER = $base_id\.RunnerTests;/PRODUCT_BUNDLE_IDENTIFIER = $base_id.$suffix.RunnerTests;/g" \
   "$project_file" > "$temporary"
 mv "$temporary" "$project_file"
 
 applied="$(grep -c "PRODUCT_BUNDLE_IDENTIFIER = $base_id\.$suffix" "$project_file" || true)"
-if [[ "$applied" != "6" ]]; then
-  echo "Beklenen 6 bundle ID satiri yerine $applied bulundu." >&2
+if [[ "$applied" != "9" ]]; then
+  echo "Beklenen 9 bundle ID satiri yerine $applied bulundu." >&2
   echo "Baska bir ek zaten uygulanmis olabilir: --restore ile sifirlayin." >&2
   exit 1
 fi
@@ -79,7 +80,7 @@ fi
 cat <<INFO
 
 Hazir.
-  bundle ID : $base_id.$suffix   (RunnerTests dahil 6 satir)
+  bundle ID : $base_id.$suffix   (bildirim uzantısı ve RunnerTests dahil 9 satir)
   push      : entitlement kaldirildi
 
 Xcode aciksa KAPAT ve tekrar ac; yoksa eski degerleri hafizada tutar:

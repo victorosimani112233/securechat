@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart' as hashes;
+
 import '../chat/conversation_preview.dart';
 import '../contacts/phone_number_sharing_service.dart';
 import '../contacts/profile_name_sharing_service.dart';
@@ -10,6 +12,7 @@ import '../crypto/group_sender_key_distribution.dart';
 import '../groups/private_group_control.dart';
 import '../groups/private_group_route.dart';
 import '../network/network_resilience.dart';
+import '../notifications/remote_sound_tag.dart';
 import '../services/async_operation_tracker.dart';
 import '../services/crypto_service.dart';
 import '../services/session_store.dart';
@@ -24,6 +27,7 @@ class SendMessageRequest {
     required this.conversationId,
     required this.content,
     this.replyToId,
+    this.scheduledMessageId,
     this.contentType = StorageMessageContentType.text,
     this.isViewOnce = false,
     this.mentionedUserIds = const [],
@@ -32,6 +36,7 @@ class SendMessageRequest {
   final String conversationId;
   final String content;
   final String? replyToId;
+  final String? scheduledMessageId;
   final StorageMessageContentType contentType;
   final bool isViewOnce;
   final List<String> mentionedUserIds;
@@ -99,7 +104,37 @@ class SendMessageUseCase {
         conversation != null && conversation.disappearingDuration > 0
         ? now.millisecondsSinceEpoch + conversation.disappearingDuration
         : null;
-    final messageId = _newMessageId(now);
+    final scheduledId = request.scheduledMessageId;
+    final messageId = scheduledId ?? _newMessageId(now);
+    if (scheduledId != null) {
+      final previous = await _database.messages.getById(messageId);
+      if (previous != null &&
+          previous.isOutgoing &&
+          previous.senderId == senderId &&
+          previous.conversationId == request.conversationId &&
+          const {
+            StorageMessageStatus.sent,
+            StorageMessageStatus.delivered,
+            StorageMessageStatus.read,
+          }.contains(previous.status)) {
+        return SendMessageOutcome.sent;
+      }
+    }
+    String deliveryId(String recipient) => scheduledId == null
+        ? _newDeliveryId()
+        : base64UrlEncode(
+            hashes.sha256
+                .convert(
+                  utf8.encode(
+                    jsonEncode([
+                      'elcim/scheduled-delivery/v1',
+                      scheduledId,
+                      recipient,
+                    ]),
+                  ),
+                )
+                .bytes,
+          ).replaceAll('=', '');
     final message = MessageEntity(
       id: messageId,
       conversationId: request.conversationId,
@@ -178,6 +213,7 @@ class SendMessageUseCase {
           recipients: members,
           action: 'CREATE',
           timestamp: now,
+          suppressPush: true,
           sendSignal: (signal) =>
               _sendEncryptedDependency(signal, messageId: messageId),
         );
@@ -199,6 +235,7 @@ class SendMessageUseCase {
           recipients: members,
           action: 'CREATE',
           timestamp: now,
+          suppressPush: true,
           sendSignal: (signal) =>
               _sendEncryptedDependency(signal, messageId: messageId),
         );
@@ -229,6 +266,7 @@ class SendMessageUseCase {
         );
         final routed = <SignalMessage>[];
         for (final recipientId in recipients) {
+          final id = deliveryId(recipientId);
           routed.add(
             EncryptedSignalMessage(
               senderId: senderId,
@@ -238,19 +276,26 @@ class SendMessageUseCase {
                 recipientId: recipientId,
                 plaintext: routePlaintext,
               ),
-              deliveryId: _newDeliveryId(),
+              deliveryId: id,
+              soundTag: remoteSoundTag(
+                id,
+                group: request.conversationId,
+                mention: request.mentionedUserIds.contains(recipientId),
+              ),
             ),
           );
         }
         signals = routed;
       } else {
+        final id = deliveryId(request.conversationId);
         signals = [
           EncryptedSignalMessage(
             senderId: senderId,
             recipientId: request.conversationId,
             timestamp: now,
             envelope: wireEnvelope,
-            deliveryId: _newDeliveryId(),
+            deliveryId: id,
+            soundTag: remoteSoundTag(id),
           ),
         ];
       }
@@ -330,6 +375,7 @@ class SendMessageUseCase {
             timestamp: signal.timestamp,
             envelope: signal.envelope,
             deliveryId: _newDeliveryId(),
+            suppressPush: signal.suppressPush,
           )
         : signal;
     final reliableQueue = _reliableQueue;

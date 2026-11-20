@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:meta/meta.dart';
+import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import '../chat/message_reactions.dart';
 import '../chat/message_search.dart';
@@ -368,6 +369,18 @@ class SecureChatDatabase {
         replacement.senderKeys
           ..clear()
           ..addAll(current.senderKeys);
+        replacement.vodozemacAccount
+          ..clear()
+          ..addAll(current.vodozemacAccount);
+        replacement.vodozemacSessions
+          ..clear()
+          ..addAll(current.vodozemacSessions);
+        replacement.vodozemacGroupSessions
+          ..clear()
+          ..addAll(current.vodozemacGroupSessions);
+        replacement.vodozemacInboundGroupSessions
+          ..clear()
+          ..addAll(current.vodozemacInboundGroupSessions);
         replacement.pendingSignals
           ..clear()
           ..addAll(current.pendingSignals);
@@ -433,7 +446,8 @@ class SecureChatDatabase {
         snapshot.messages.isNotEmpty ||
         snapshot.contacts.isNotEmpty ||
         snapshot.callLogs.isNotEmpty ||
-        snapshot.scheduledMessages.isNotEmpty;
+        snapshot.scheduledMessages.isNotEmpty ||
+        snapshot.cryptoState.keys.any((key) => key.startsWith('blocked_user:'));
   }
 
   /// Kullanici icerigini siler, yerel kripto durumunu KORUR.
@@ -449,10 +463,26 @@ class SecureChatDatabase {
     snapshot.callLogs.clear();
     snapshot.scheduledMessages.clear();
     snapshot.scheduledMessageHistory.clear();
+    snapshot.cryptoState.removeWhere(
+      (key, _) =>
+          key.startsWith('scheduled-claim:') || key.startsWith('blocked_user:'),
+    );
     snapshot.exportLogs.clear();
     snapshot.pendingTimerUpdates.clear();
     snapshot.pendingSignals.clear();
   });
+
+  /// All protocol reads and writes in the callback share a single SQLCipher
+  /// writer transaction across the foreground and background engines.
+  Future<T> writeProtocol<T>(T Function(ProtocolWrite tx) action) async {
+    late T value;
+    await _write((snapshot) {
+      value = action(ProtocolWrite._(snapshot));
+      if (value is Future)
+        throw StateError('Protocol writes must be synchronous');
+    });
+    return value;
+  }
 
   /// Drops only peer cryptographic state. Conversation/message/user data is
   /// preserved. Used once when replacing the pre-libsignal Flutter preview's
@@ -472,6 +502,9 @@ class SecureChatDatabase {
           key == 'local_registration_id' ||
           key == 'local_identity_key_pair_v1' ||
           key == 'account_recovery_pending_v1' ||
+          key == 'olm_identity_recovery_required' ||
+          key.startsWith('incoming-stage:') ||
+          key.startsWith('processed-delivery:') ||
           key.startsWith('pending_sender_key_rotation:'),
     );
   });
@@ -513,14 +546,32 @@ class SecureChatDatabase {
     snapshot.cryptoState['local_registration_id'] = registrationId.toString();
   });
 
-  Future<void> _enqueue(void Function() action) {
+  Future<void> _enqueue(FutureOr<void> Function() action) {
     if (_closed) throw StateError('Secure chat database is closed');
     final operation = _writeTail.then<void>((_) => action());
     _writeTail = operation.then<void>((_) {}, onError: (_, _) {});
     return operation;
   }
 
-  Future<void> _write(void Function(_StorageSnapshot s) mutate) => _enqueue(() {
+  Future<void> _write(void Function(_StorageSnapshot s) mutate) =>
+      _enqueue(() async {
+        var mutationStarted = false;
+        try {
+          _writeOnce((snapshot) {
+            mutationStarted = true;
+            mutate(snapshot);
+          });
+        } on SqliteException catch (error) {
+          if (mutationStarted || error.resultCode != SqlError.SQLITE_BUSY) {
+            rethrow;
+          }
+          // Let the other runtime finish before one more lock attempt.
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          _writeOnce(mutate);
+        }
+      });
+
+  void _writeOnce(void Function(_StorageSnapshot s) mutate) {
     _StorageSnapshot? previous;
     final previousFullReset = _fullReset;
     try {
@@ -553,7 +604,7 @@ class SecureChatDatabase {
     } finally {
       _inWrite = false;
     }
-  });
+  }
 
   Future<bool> approvePeerIdentity({
     required String peerId,
@@ -629,6 +680,15 @@ class SecureChatDatabase {
 
 class ConversationDao {
   ConversationDao._(this._db);
+  Future<void> Function()? onSoundPolicyChanged;
+  List<ConversationEntity> notificationPreferences() => _db
+      ._snapshot
+      .conversations
+      .values
+      .where((c) => c.isGroup || c.isMuted || c.customNotificationUri != null)
+      .toList();
+  Stream<void> get changes => _db._watch((_) {});
+
   final SecureChatDatabase _db;
 
   Stream<List<ConversationEntity>> getAll() => _db._watch(_sorted);
@@ -765,8 +825,11 @@ class ConversationDao {
   );
   Future<void> updateContactNote(String id, String? note) =>
       _patch(id, (c) => c.copyWith(contactNote: note));
-  Future<void> updateCustomNotification(String id, String? uri) =>
-      _patch(id, (c) => c.copyWith(customNotificationUri: uri));
+  Future<void> updateCustomNotification(String id, String? uri) async {
+    await _patch(id, (c) => c.copyWith(customNotificationUri: uri));
+    await onSoundPolicyChanged?.call();
+  }
+
   Future<void> updatePeerName(String id, String name) =>
       _patch(id, (c) => c.copyWith(peerName: name));
   Future<void> updatePeerIdentity(String id, String name, String phone) =>
@@ -783,8 +846,11 @@ class ConversationDao {
       _patch(id, (c) => c.copyWith(groupAdmins: admins));
   Future<void> updateFavorite(String id, bool isFavorite) =>
       _patch(id, (c) => c.copyWith(isFavorite: isFavorite));
-  Future<void> updateMuted(String id, bool isMuted) =>
-      _patch(id, (c) => c.copyWith(isMuted: isMuted));
+  Future<void> updateMuted(String id, bool isMuted) async {
+    await _patch(id, (c) => c.copyWith(isMuted: isMuted));
+    await onSoundPolicyChanged?.call();
+  }
+
   Future<void> updateLocked(String id, bool isLocked) =>
       _patch(id, (c) => c.copyWith(isLocked: isLocked));
   Future<void> updateExportEnabled(String id, bool isEnabled) =>
@@ -858,6 +924,8 @@ class ConversationDao {
       });
 }
 
+enum IncomingMessageWrite { inserted, duplicate, expired, conflict }
+
 class MessageDao {
   MessageDao._(this._db);
   final SecureChatDatabase _db;
@@ -891,6 +959,48 @@ class MessageDao {
       );
   Future<void> insert(MessageEntity message) =>
       _db._write((s) => s.messages[message.id] = message);
+
+  /// The chat row, unread count and transport marker survive a crash together.
+  Future<IncomingMessageWrite> receive(
+    MessageEntity message, {
+    required ConversationEntity conversation,
+    required String preview,
+    void Function(ProtocolWrite)? onDurable,
+  }) async {
+    var result = IncomingMessageWrite.inserted;
+    await _db._write((s) {
+      final existing = s.messages[message.id];
+      if (existing != null) {
+        if (existing.isOutgoing ||
+            existing.senderId != message.senderId ||
+            existing.conversationId != message.conversationId) {
+          result = IncomingMessageWrite.conflict;
+          return;
+        }
+        result = IncomingMessageWrite.duplicate;
+      } else if (message.expiresAt != null &&
+          message.expiresAt! <= DateTime.now().millisecondsSinceEpoch) {
+        // Commit the delivery marker without retaining expired content.
+        result = IncomingMessageWrite.expired;
+      } else {
+        final current = s.conversations[conversation.id] ?? conversation;
+        s.messages[message.id] = message;
+        final updated = current.copyWith(unreadCount: current.unreadCount + 1);
+        s.conversations[current.id] =
+            message.timestamp >= (current.lastMessageTimestamp ?? 0)
+            ? updated.copyWith(
+                lastMessage: preview,
+                lastMessageTimestamp: message.timestamp,
+                lastMessageType: message.contentType.name,
+                lastMessageOutgoing: false,
+              )
+            : updated;
+      }
+      onDurable?.call(ProtocolWrite._(s));
+    });
+    return result;
+  }
+
   Future<void> update(MessageEntity message) => insert(message);
   Future<bool> recordDeliveryReceipt(
     String messageId, {
@@ -1029,17 +1139,20 @@ class MessageDao {
   Future<void> delete(String id) => _db._write((s) => s.messages.remove(id));
   Future<void> deleteByConversation(String conversationId) =>
       _db._write((s) => s.messages.removeWhere(conversationId: conversationId));
-  Stream<int> getUnreadCount(String conversationId) => _db._watch(
-    (s) => s.messages
-        .select(
-          conversationId: conversationId,
-          sqlWhere:
-              "json_extract(data, '\$.isOutgoing') = 0 AND "
-              "json_extract(data, '\$.status') != 'read'",
-          test: (m) => !m.isOutgoing && m.status != StorageMessageStatus.read,
-        )
-        .length,
-  );
+  Stream<int> getUnreadCount(String conversationId) =>
+      _db._watch((s) => _unreadCount(s, conversationId));
+
+  static int _unreadCount(_StorageSnapshot s, String conversationId) => s
+      .messages
+      .select(
+        conversationId: conversationId,
+        sqlWhere:
+            "json_extract(data, '\$.isOutgoing') = 0 AND "
+            "json_extract(data, '\$.status') != 'read'",
+        test: (m) => !m.isOutgoing && m.status != StorageMessageStatus.read,
+      )
+      .length;
+
   Future<void> deleteOlderThan(int cutoff) => _db._write(
     (s) => s.messages.removeWhere(
       sqlWhere: "json_extract(data, '\$.timestamp') < ?",
@@ -1265,9 +1378,12 @@ class MessageDao {
         final remaining = s.messages
             .select(conversationId: conversationId, newestFirst: true, limit: 1)
             .firstOrNull;
+        final updated = conversation.copyWith(
+          unreadCount: _unreadCount(s, conversationId),
+        );
         s.conversations[conversationId] = remaining == null
-            ? _withoutLastMessage(conversation)
-            : conversation.copyWith(
+            ? _withoutLastMessage(updated)
+            : updated.copyWith(
                 lastMessage: conversationPreview(
                   content: remaining.content,
                   isViewOnce: remaining.isViewOnce,
@@ -1572,6 +1688,54 @@ class ContactDao {
   Future<void> update(ContactEntity contact) => insert(contact);
   Future<void> delete(String id) => _db._write((s) => s.contacts.remove(id));
 
+  /// Publish replacements and removals together. Listeners must never see
+  /// two accounts for a number while a directory refresh is being applied.
+  Future<void> reconcilePhonebook(
+    List<ContactEntity> matches,
+    Set<String> deviceHashes, {
+    required void Function() checkAccount,
+  }) => _db._write((s) {
+    checkAccount();
+    final byId = {for (final contact in matches) contact.id: contact};
+    final matchedHashes = {for (final contact in matches) contact.phoneHash};
+    final directPeers = <String>{};
+    for (final chat in s.conversations.values.toList()) {
+      if (chat.isGroup) continue;
+      directPeers.add(chat.peerId);
+      final match = byId[chat.peerId];
+      if (match != null &&
+          (chat.peerName != match.displayName ||
+              chat.peerPhone != match.phoneNumber)) {
+        s.conversations[chat.id] = chat.copyWith(
+          peerName: match.displayName,
+          peerPhone: match.phoneNumber,
+        );
+      }
+    }
+    for (final old in s.contacts.values.toList()) {
+      if (byId.containsKey(old.id)) continue;
+      if (old.addedManually && !matchedHashes.contains(old.phoneHash)) continue;
+      if (!deviceHashes.contains(old.phoneHash) &&
+          directPeers.contains(old.id)) {
+        s.contacts[old.id] = old.asManual();
+      } else {
+        s.contacts.remove(old.id);
+      }
+    }
+    for (final match in byId.values) {
+      final previous = s.contacts[match.id];
+      if (previous != null &&
+          previous.isRegistered &&
+          !previous.addedManually &&
+          previous.phoneHash == match.phoneHash &&
+          previous.phoneNumber == match.phoneNumber &&
+          previous.displayName == match.displayName &&
+          previous.avatarUri == match.avatarUri)
+        continue;
+      s.contacts[match.id] = match;
+    }
+  });
+
   /// Gruba eklenebilecek kisiler: kayitli kisiler + rehberde olmasa da
   /// birebir sohbeti olan karsi taraflar (kimlige gore tekil).
   Stream<List<ContactEntity>> watchGroupCandidates() => _db._watch((s) {
@@ -1620,6 +1784,9 @@ class CallLogDao {
   );
   Future<void> insert(CallLogEntity callLog) =>
       _db._write((s) => s.callLogs[callLog.id] = callLog);
+  Future<void> insertIfAbsent(CallLogEntity callLog) =>
+      _db._write((s) => s.callLogs.putIfAbsent(callLog.id, () => callLog));
+  Future<CallLogEntity?> getById(String id) async => _db._snapshot.callLogs[id];
   Future<void> deleteById(String id) =>
       _db._write((s) => s.callLogs.remove(id));
   Future<void> deleteAll() => _db._write((s) => s.callLogs.clear());
@@ -1639,15 +1806,62 @@ class ScheduledMessageDao {
   Future<ConversationEntity?> getRecipient(String id) =>
       _db.conversations.getById(id);
 
+  String _claimKey(String id) => 'scheduled-claim:$id';
+
+  /// A process that dies releases its claim by expiry. Resumption uses the same
+  /// per-recipient message ID, including after an upload but before completion.
+  Future<bool> claimRun(
+    ScheduledMessageEntity plan,
+    String owner,
+    int now, {
+    bool renew = false,
+  }) async {
+    var claimed = false;
+    await _db._write((s) {
+      final current = s.scheduledMessages[plan.id];
+      if (current == null ||
+          !current.isEnabled ||
+          jsonEncode(current.toJson()) != jsonEncode(plan.toJson()))
+        return;
+      final key = _claimKey(plan.id);
+      final saved = s.cryptoState[key];
+      final claim = saved == null ? null : jsonDecode(saved) as Map;
+      if (renew && claim?['owner'] != owner) return;
+      if (claim != null &&
+          claim['owner'] != owner &&
+          (claim['expires'] as int) > now)
+        return;
+      s.cryptoState[key] = jsonEncode({
+        'owner': owner,
+        'expires': now + const Duration(minutes: 2).inMilliseconds,
+      });
+      claimed = true;
+    });
+    return claimed;
+  }
+
   /// The history and plan transition share one encrypted storage transaction.
-  Future<void> completeRun(
+  Future<bool> completeRun(
     ScheduledMessageHistoryEntity history, {
     ScheduledMessageEntity? nextPlan,
-  }) {
+    String? owner,
+  }) async {
     if (nextPlan != null && nextPlan.id != history.planId) {
       throw ArgumentError('History and next plan must refer to the same plan');
     }
-    return _db._write((s) {
+    var committed = false;
+    await _db._write((s) {
+      if (owner != null) {
+        final key = _claimKey(history.planId);
+        final claim = s.cryptoState[key];
+        if (claim == null || (jsonDecode(claim) as Map)['owner'] != owner)
+          return;
+        s.cryptoState.remove(key);
+        if (s.scheduledMessages[history.planId]?.nextTriggerTime !=
+            history.scheduledAt)
+          return;
+      }
+      committed = true;
       s.scheduledMessageHistory[history.id] = history;
       for (final expired in _sortedHistory(s).skip(historyLimit)) {
         s.scheduledMessageHistory.remove(expired.id);
@@ -1658,6 +1872,7 @@ class ScheduledMessageDao {
         s.scheduledMessages[nextPlan.id] = nextPlan;
       }
     });
+    return committed;
   }
 
   static List<ScheduledMessageHistoryEntity> _sortedHistory(
@@ -1681,11 +1896,15 @@ class ScheduledMessageDao {
       .values
       .where((m) => m.isEnabled && m.nextTriggerTime <= now)
       .sortedBy((m) => m.nextTriggerTime);
-  Future<void> insert(ScheduledMessageEntity entity) =>
-      _db._write((s) => s.scheduledMessages[entity.id] = entity);
+  Future<void> insert(ScheduledMessageEntity entity) => _db._write((s) {
+    s.cryptoState.remove(_claimKey(entity.id));
+    s.scheduledMessages[entity.id] = entity;
+  });
   Future<void> update(ScheduledMessageEntity entity) => insert(entity);
-  Future<void> deleteById(String id) =>
-      _db._write((s) => s.scheduledMessages.remove(id));
+  Future<void> deleteById(String id) => _db._write((s) {
+    s.cryptoState.remove(_claimKey(id));
+    s.scheduledMessages.remove(id);
+  });
   Future<void> deleteAll() => _db._write((s) => s.scheduledMessages.clear());
 }
 
@@ -1885,6 +2104,50 @@ class PendingSignalDao {
   Future<int> count() async => _db._snapshot.pendingSignals.length;
 }
 
+class ProtocolWrite {
+  ProtocolWrite._(this._s);
+  final _StorageSnapshot _s;
+
+  VodozemacAccountEntity? get account =>
+      _s.vodozemacAccount[VodozemacAccountEntity.singletonId];
+  void saveAccount(VodozemacAccountEntity row) =>
+      _s.vodozemacAccount[VodozemacAccountEntity.singletonId] = row;
+
+  Iterable<String> sessionIds(String peer) => _s.vodozemacSessions.values
+      .where((row) => row.peerId == peer)
+      .map((row) => row.sessionId);
+  VodozemacSessionEntity? session(String peer, String id) =>
+      _s.vodozemacSessions[VodozemacSessionEntity.keyFor(peer, id)];
+  void saveSession(String peer, String id, String pickle) {
+    final row = VodozemacSessionEntity(
+      peerId: peer,
+      sessionId: id,
+      pickle: pickle,
+      lastUsedAt: VodozemacSessionDao._nextUseStamp(
+        _s.vodozemacSessions.values,
+        peer,
+      ),
+    );
+    _s.vodozemacSessions[row.key] = row;
+  }
+
+  VodozemacInboundGroupSessionEntity? inboundGroup(
+    String group,
+    String peer,
+    String id,
+  ) =>
+      _s.vodozemacInboundGroupSessions[VodozemacInboundGroupSessionEntity.keyFor(
+        group,
+        peer,
+        id,
+      )];
+  void saveInboundGroup(VodozemacInboundGroupSessionEntity row) =>
+      _s.vodozemacInboundGroupSessions[row.key] = row;
+  String? getState(String key) => _s.cryptoState[key];
+  void setState(String key, String value) => _s.cryptoState[key] = value;
+  void removeState(String key) => _s.cryptoState.remove(key);
+}
+
 /// vodozemac hesabinin tek satirlik deposu.
 class VodozemacAccountDao {
   VodozemacAccountDao._(this._db);
@@ -1906,6 +2169,8 @@ class VodozemacAccountDao {
         VodozemacAccountEntity(
           pickle: pickle,
           fallbackPublishedAt: existing?.fallbackPublishedAt,
+          publication: existing?.publication ?? 0,
+          pendingUpload: existing?.pendingUpload,
         );
   });
 
@@ -1923,6 +2188,8 @@ class VodozemacAccountDao {
         VodozemacAccountEntity(
           pickle: existing.pickle,
           fallbackPublishedAt: whenMillis,
+          publication: existing.publication,
+          pendingUpload: existing.pendingUpload,
         );
   });
 
@@ -1936,7 +2203,11 @@ class VodozemacAccountDao {
     final existing = s.vodozemacAccount[VodozemacAccountEntity.singletonId];
     if (existing == null) return;
     s.vodozemacAccount[VodozemacAccountEntity.singletonId] =
-        VodozemacAccountEntity(pickle: existing.pickle);
+        VodozemacAccountEntity(
+          pickle: existing.pickle,
+          publication: existing.publication,
+          pendingUpload: existing.pendingUpload,
+        );
   });
 
   Future<void> delete() => _db._write(
@@ -1971,6 +2242,48 @@ class VodozemacSessionDao {
     return sessions;
   }
 
+  Future<void> updatePickle(
+    String peerId,
+    String sessionId,
+    String Function(String pickle) transform,
+  ) => _db._write((snapshot) {
+    final sessions = snapshot.vodozemacSessions;
+    final key = VodozemacSessionEntity.keyFor(peerId, sessionId);
+    final stored = sessions[key];
+    if (stored == null) throw StateError('Olm session not found');
+    final nextPickle = transform(stored.pickle);
+    sessions[key] = stored.copyWith(
+      pickle: nextPickle,
+      lastUsedAt: _nextUseStamp(sessions.values, peerId),
+    );
+  });
+
+  Future<void> saveNew(String peerId, String sessionId, String pickle) =>
+      _db._write((snapshot) {
+        final sessions = snapshot.vodozemacSessions;
+        final session = VodozemacSessionEntity(
+          peerId: peerId,
+          sessionId: sessionId,
+          pickle: pickle,
+          lastUsedAt: _nextUseStamp(sessions.values, peerId),
+        );
+        sessions[session.key] = session;
+      });
+
+  // Two runtimes can use a peer's sessions within the same millisecond.
+  static int _nextUseStamp(
+    Iterable<VodozemacSessionEntity> sessions,
+    String peerId,
+  ) {
+    var stamp = DateTime.now().millisecondsSinceEpoch;
+    for (final entry in sessions) {
+      if (entry.peerId == peerId && entry.lastUsedAt >= stamp) {
+        stamp = entry.lastUsedAt + 1;
+      }
+    }
+    return stamp;
+  }
+
   Future<void> upsert(VodozemacSessionEntity session) =>
       _db._write((s) => s.vodozemacSessions[session.key] = session);
 
@@ -1990,6 +2303,14 @@ class VodozemacGroupSessionDao {
 
   Future<VodozemacGroupSessionEntity?> get(String groupId) async =>
       _db._snapshot.vodozemacGroupSessions[groupId];
+
+  Future<void> update(
+    String groupId,
+    VodozemacGroupSessionEntity Function(String? pickle) transform,
+  ) => _db._write((snapshot) {
+    final sessions = snapshot.vodozemacGroupSessions;
+    sessions[groupId] = transform(sessions[groupId]?.pickle);
+  });
 
   Future<void> upsert(VodozemacGroupSessionEntity session) =>
       _db._write((s) => s.vodozemacGroupSessions[session.groupId] = session);
@@ -2324,7 +2645,7 @@ class _StorageSnapshot {
           (json['cryptoState'] as Map?)?.map(
             (key, value) => MapEntry(key.toString(), value.toString()),
           ) ??
-          const {},
+          <String, String>{},
       pendingSignals: _mapByString(
         json['pendingSignals'],
         PendingSignalEntity.fromJson,

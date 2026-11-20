@@ -239,7 +239,7 @@ internal class RecoveryAuthService(
                 connection.prepareStatement(
                     "UPDATE users SET identity_public_key = NULL, registration_id = ?, " +
                         "recovery_identity_pin = ?, recovery_identity_protocol = ?, " +
-                        "olm_identity_key = NULL, signing_public_key = NULL " +
+                        "olm_identity_key = NULL, signing_public_key = NULL, olm_publication = 0, olm_publication_hash = NULL " +
                         "WHERE user_id = ?::uuid",
                 ).use {
                     it.setInt(1, request.registrationId); it.setBytes(2, key)

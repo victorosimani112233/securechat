@@ -497,7 +497,9 @@ class CallManager {
   Timer? _ringTimer;
   Timer? _reconnectTimer;
   Timer? _terminalTimer;
-  bool _terminating = false;
+  Future<void>? _finishingCall;
+  bool get _terminating => _finishingCall != null;
+  Future<String>? _directMediaSetup;
   String? _speakerDefaultedCallId;
 
   /// Oturumdan once (ya da baska bir callId icin) gelen son native rota
@@ -511,7 +513,8 @@ class CallManager {
   /// (sahada 4 saniye olculdu). Kullanici o aralikta kabul ya da reddet
   /// derse eylem eski kodda SESSIZCE dusuyordu — CallKit aramayi kurulmus
   /// sayiyor, Dart hicbir sey yapmiyor, arayan taraf RINGING'de kaliyordu.
-  (NativeCallActionType, DateTime)? _earlyNativeDecision;
+  (NativeCallActionType, DateTime, String)? _earlyNativeDecision;
+  final _cancelledOffers = <(String, String), DateTime>{};
   static const earlyNativeDecisionWindow = Duration(seconds: 45);
   bool _isGroupCoordinator = false;
   String? _currentGroupRoutingToken;
@@ -581,9 +584,11 @@ class CallManager {
     required String peerName,
     required CallType callType,
   }) async {
+    final finishing = _finishingCall;
+    if (finishing != null) await finishing;
+    if (_disposed) return false;
     final userId = _requireUserId();
     if (_hasLiveCall) return false;
-    _terminating = false;
     final session = CallSession(
       callId: _newId(),
       peerId: peerId,
@@ -597,16 +602,19 @@ class CallManager {
     var stage = 'native-registration';
     try {
       await _nativeCalls?.reportOutgoing(session);
+      if (!_isLiveSession(session.callId)) return false;
       stage = 'signaling-readiness';
       if (!await _signaling.ensureConnected(
         timeout: const Duration(seconds: 8),
       )) {
         throw StateError('Signaling connection is unavailable');
       }
+      if (!_isLiveSession(session.callId)) return false;
       stage = 'ice-configuration';
       final servers = await _iceServers.fetch();
+      if (!_isLiveSession(session.callId)) return false;
       stage = 'media-offer';
-      final offer = await _media.createOffer(
+      final setup = _directMediaSetup = _media.createOffer(
         video: callType == CallType.video,
         iceServers: servers,
         onIceCandidate: (candidate, mid, line) => _sendIce(
@@ -617,6 +625,9 @@ class CallManager {
           sdpMLineIndex: line,
         ),
       );
+      final offer = await setup;
+      if (!_isLiveSession(session.callId)) return false;
+      _directMediaSetup = null;
       stage = 'offer-send';
       final sent = await _signaling.send(
         SdpOfferSignal(
@@ -625,13 +636,17 @@ class CallManager {
           timestamp: DateTime.now(),
           sdp: offer,
           callType: callType.name.toUpperCase(),
+          callId: session.callId,
+          offerRef: incomingDirectCallLogId(userId, session.callId),
         ),
       );
+      if (!_isLiveSession(session.callId)) return false;
       if (!sent) throw StateError('SDP offer could not be delivered');
       _setSession(session.copyWith(state: CallState.ringing));
       _startRingTimeout();
       return true;
     } catch (error, stackTrace) {
+      if (!_isLiveSession(session.callId)) return false;
       _reportCallFailure('initiate-call.$stage', error, stackTrace);
       await _finish(CallState.failed, notifyPeer: false);
       return false;
@@ -644,6 +659,9 @@ class CallManager {
     required List<String> peerIds,
     required CallType callType,
   }) async {
+    final finishing = _finishingCall;
+    if (finishing != null) await finishing;
+    if (_disposed) return false;
     final groupMedia = _groupMedia;
     final userId = _requireUserId();
     if (_hasLiveCall || groupMedia == null) return false;
@@ -652,7 +670,6 @@ class CallManager {
         recipients.length + 1 > maxGroupCallParticipants) {
       return false;
     }
-    _terminating = false;
     _isGroupCoordinator = true;
     _resetGroupSetup();
     _mediaKey = null;
@@ -739,6 +756,7 @@ class CallManager {
       }
       return true;
     } catch (error, stackTrace) {
+      if (!_isLiveSession(session.callId)) return false;
       _reportCallFailure('initiate-group-call', error, stackTrace);
       await _finish(CallState.failed, notifyPeer: true);
       return false;
@@ -747,6 +765,15 @@ class CallManager {
 
   Future<bool>? _acceptingCall;
   Future<void>? _incomingNativeReport;
+
+  Future<void> _reportIncomingSession(CallSession session) async {
+    try {
+      await _nativeCalls?.reportIncoming(session).timeout(ringTimeout);
+    } catch (error, stack) {
+      _reportCallFailure('report-incoming-call', error, stack);
+      if (_isLiveSession(session.callId)) await _finish(CallState.failed);
+    }
+  }
 
   Future<bool> acceptCall() => _acceptCallOnce(fromNative: false);
 
@@ -767,6 +794,7 @@ class CallManager {
     }
     try {
       await _incomingNativeReport;
+      if (!_isLiveSession(session.callId)) return false;
       if (!fromNative) await _nativeCalls?.answer(session.callId);
     } catch (error, stackTrace) {
       _reportCallFailure('answer-native-call', error, stackTrace);
@@ -782,12 +810,15 @@ class CallManager {
     _ringTimer?.cancel();
     _missedCalls?.cancel(session.callId);
     _setSession(session.copyWith(state: CallState.connecting));
+    _startRingTimeout();
     try {
       await _sendControl(session.peerId, 'ACCEPT', reliable: false);
-      final answer = await _media.acceptOffer(
+      final servers = await _iceServers.fetch();
+      if (!_isLiveSession(session.callId)) return false;
+      final setup = _directMediaSetup = _media.acceptOffer(
         offerSdp: offer,
         video: session.callType == CallType.video,
-        iceServers: await _iceServers.fetch(),
+        iceServers: servers,
         onIceCandidate: (candidate, mid, line) => _sendIce(
           userId: userId,
           peerId: session.peerId,
@@ -796,6 +827,9 @@ class CallManager {
           sdpMLineIndex: line,
         ),
       );
+      final answer = await setup;
+      if (!_isLiveSession(session.callId)) return false;
+      _directMediaSetup = null;
       final sent = await _signaling.send(
         SdpAnswerSignal(
           senderId: userId,
@@ -804,11 +838,13 @@ class CallManager {
           sdp: answer,
         ),
       );
+      if (!_isLiveSession(session.callId)) return false;
       if (!sent) throw StateError('SDP answer could not be delivered');
       _pendingOffer = null;
       await _replayPendingIce();
       return true;
     } catch (error, stackTrace) {
+      if (!_isLiveSession(session.callId)) return false;
       _reportCallFailure('accept-call', error, stackTrace);
       await _finish(CallState.failed, notifyPeer: true);
       return false;
@@ -933,7 +969,12 @@ class CallManager {
   Future<void> rejectSecondaryCall() async {
     final secondary = _secondary;
     if (secondary == null) return;
-    await _sendControl(secondary.peerId, 'REJECT', reliable: true);
+    await _sendControl(
+      secondary.peerId,
+      'REJECT',
+      reliable: true,
+      offerRef: _directRef(secondary),
+    );
     await _saveLog(secondary, CallState.rejected);
     _secondary = null;
     _secondaryOffer = null;
@@ -949,7 +990,8 @@ class CallManager {
     } else {
       await _media.setMuted(muted);
     }
-    _setSession(session.copyWith(isMuted: muted));
+    if (!_isLiveSession(session.callId)) return;
+    _setSession(_current!.copyWith(isMuted: muted));
   }
 
   Future<void> toggleSpeaker() async {
@@ -972,6 +1014,7 @@ class CallManager {
     }
     final handledNatively =
         await _nativeCalls?.setSpeaker(callId, enabled) ?? false;
+    if (!_isLiveSession(callId)) return;
     if (!handledNatively) {
       if (session.isGroupCall) {
         await _groupMedia?.setSpeakerOn(enabled);
@@ -1005,14 +1048,18 @@ class CallManager {
 
   Future<void> toggleCamera() async {
     final session = _current;
-    if (session == null || session.callType != CallType.video) return;
+    if (session == null ||
+        session.isTerminal ||
+        session.callType != CallType.video)
+      return;
     final enabled = !session.isCameraEnabled;
     if (session.isGroupCall) {
       await _groupMedia?.setCameraEnabled(enabled);
     } else {
       await _media.setCameraEnabled(enabled);
     }
-    _setSession(session.copyWith(isCameraEnabled: enabled));
+    if (!_isLiveSession(session.callId)) return;
+    _setSession(_current!.copyWith(isCameraEnabled: enabled));
     await _sendControl(
       session.peerId,
       enabled ? 'CAMERA_ON' : 'CAMERA_OFF',
@@ -1023,23 +1070,32 @@ class CallManager {
 
   Future<void> switchCamera() async {
     final session = _current;
-    if (session == null || session.callType != CallType.video) return;
+    if (session == null ||
+        session.isTerminal ||
+        session.callType != CallType.video)
+      return;
     if (session.isGroupCall) {
       await _groupMedia?.switchCamera();
     } else {
       await _media.switchCamera();
     }
+    if (!_isLiveSession(session.callId)) return;
     _setSession(
-      session.copyWith(isUsingFrontCamera: !session.isUsingFrontCamera),
+      _current!.copyWith(isUsingFrontCamera: !session.isUsingFrontCamera),
     );
   }
 
   Duration? get currentDuration {
-    final start = _current?.startTime;
+    final session = _current;
+    if (session == null || session.isTerminal) return session?.duration;
+    final start = session.startTime;
     return start == null ? null : DateTime.now().difference(start);
   }
 
   bool get _hasLiveCall => _current != null && !_current!.isTerminal;
+
+  bool _isLiveSession(String callId) =>
+      !_disposed && _current?.callId == callId && _current?.isTerminal == false;
 
   bool _isCurrentGroupCall(String callId) =>
       !_disposed &&
@@ -1080,8 +1136,17 @@ class CallManager {
   void _handleSignal(SignalMessage signal) {
     if (_disposed) return;
     final userId = _session.userId;
-    if (userId == null ||
-        (signal.recipientId != userId && signal.recipientId != 'broadcast')) {
+    if (userId == null) return;
+    // Older servers send the ACK directly on the sender's authenticated
+    // socket, without an explicit recipient.
+    if (signal is CallControlAckSignal) {
+      if (signal.senderId == 'server' &&
+          (signal.recipientId.isEmpty || signal.recipientId == userId)) {
+        _controlAcks.remove(signal.messageId)?.complete();
+      }
+      return;
+    }
+    if (signal.recipientId != userId && signal.recipientId != 'broadcast') {
       return;
     }
     switch (signal) {
@@ -1109,8 +1174,6 @@ class CallManager {
         } else {
           _track(_handleControl(signal));
         }
-      case CallControlAckSignal():
-        _controlAcks.remove(signal.messageId)?.complete();
       case GroupCallInviteSignal():
         _queueGroupSignal(() => _handleGroupInvite(signal));
       case GroupCallJoinRequestSignal():
@@ -1140,12 +1203,39 @@ class CallManager {
   }
 
   Future<void> _handleOffer(SdpOfferSignal signal) async {
+    final finishing = _finishingCall;
+    if (finishing != null) await finishing;
+    if (_disposed) return;
     _trace('offer received');
+    final ref = signal.offerRef;
+    final now = DateTime.now();
+    _cancelledOffers.removeWhere(
+      (_, endedAt) => now.difference(endedAt) > const Duration(seconds: 60),
+    );
+    if (ref != null && _cancelledOffers.containsKey((signal.senderId, ref)))
+      return;
+    if (ref != null &&
+        (incomingDirectCallLogId(signal.senderId, signal.callId) != ref ||
+            DateTime.now().difference(signal.timestamp) >
+                const Duration(seconds: 60)))
+      return;
     final current = _current;
     // An offer from the current direct peer is not a second incoming call.
     if (_hasLiveCall &&
         current?.isGroupCall == false &&
         current?.peerId == signal.senderId) {
+      if (ref != null &&
+          current?.callId == ref &&
+          current?.state == CallState.ringing) {
+        await _incomingNativeReport;
+        if (!_isLiveSession(ref)) return;
+        await _sendControl(
+          signal.senderId,
+          'RINGING',
+          reliable: false,
+          offerRef: ref,
+        );
+      }
       return;
     }
     final isGroupPeer =
@@ -1169,9 +1259,11 @@ class CallManager {
       return;
     }
     if (_isBlocked?.call(signal.senderId) == true) {
-      await _dismissBlockedRing();
+      await _dismissBlockedRing(ref);
       return;
     }
+    final logId = incomingDirectCallLogId(signal.senderId, signal.callId);
+    if (logId != null && await _callLogs.getById(logId) != null) return;
     final type = signal.callType.toUpperCase() == 'VIDEO'
         ? CallType.video
         : CallType.voice;
@@ -1183,17 +1275,37 @@ class CallManager {
         )
         .toString();
     final incoming = CallSession(
-      callId: _hasLiveCall ? 'busy-$busyKey' : _newId(),
+      callId: logId ?? (_hasLiveCall ? 'busy-$busyKey' : _newId()),
       peerId: signal.senderId,
       peerName: await _peerNameResolver(signal.senderId),
       callType: type,
       direction: CallDirection.incoming,
       state: CallState.ringing,
-      createdAt: DateTime.now(),
+      createdAt: signal.timestamp,
     );
+    final closing = _finishingCall;
+    if (closing != null) {
+      await closing;
+      if (_disposed ||
+          (logId != null && await _callLogs.getById(logId) != null))
+        return;
+    }
+    if (ref != null && _cancelledOffers.containsKey((signal.senderId, ref)))
+      return;
+    // A second copy can pass the first check while name resolution is in flight.
+    if (_hasLiveCall &&
+        _current?.isGroupCall == false &&
+        _current?.peerId == signal.senderId) {
+      return;
+    }
     if (_hasLiveCall) {
       try {
-        await _sendControl(signal.senderId, 'BUSY', reliable: false);
+        await _sendControl(
+          signal.senderId,
+          'BUSY',
+          reliable: false,
+          offerRef: ref,
+        );
       } catch (error, stack) {
         _reportCallFailure('busy-control', error, stack);
       } finally {
@@ -1201,23 +1313,29 @@ class CallManager {
       }
       return;
     }
-    _terminating = false;
     _pendingOffer = signal.sdp;
     _pendingIce.clear();
     _setSession(incoming);
     _trace('reporting ring to the system');
-    _incomingNativeReport = _nativeCalls?.reportIncoming(incoming);
+    _incomingNativeReport = _reportIncomingSession(incoming);
     await _incomingNativeReport;
+    if (!_isLiveSession(incoming.callId)) return;
     _missedCalls?.start(incoming);
-    await _sendControl(signal.senderId, 'RINGING', reliable: false);
+    await _sendControl(
+      signal.senderId,
+      'RINGING',
+      reliable: false,
+      offerRef: ref,
+    );
+    if (!_isLiveSession(incoming.callId)) return;
     _trace('ring reported; RINGING sent');
     _applyEarlyNativeDecision(incoming);
     _startRingTimeout();
   }
 
-  Future<void> _dismissBlockedRing() async {
+  Future<void> _dismissBlockedRing([String? ref]) async {
     try {
-      await _nativeCalls?.dismissPendingIncoming();
+      await _nativeCalls?.dismissPendingIncoming(callId: ref);
     } catch (error, stack) {
       _reportCallFailure('blocked-dismiss', error, stack);
     }
@@ -1244,6 +1362,7 @@ class CallManager {
 
   Future<void> _handleAnswer(SdpAnswerSignal signal) async {
     final session = _current;
+    if (session?.isTerminal == true) return;
     if (session?.isGroupCall == true) {
       if (!_isCurrentGroupCall(session!.callId) ||
           !session.peerIds.contains(signal.senderId))
@@ -1266,11 +1385,14 @@ class CallManager {
       return;
     }
     try {
-      _ringTimer?.cancel();
-      _setSession(session.copyWith(state: CallState.connecting));
+      if (session.state == CallState.ringing) {
+        _setSession(session.copyWith(state: CallState.connecting));
+        _startRingTimeout();
+      }
       await _media.applyAnswer(signal.sdp);
       await _replayPendingIce();
     } catch (error, stackTrace) {
+      if (!_isLiveSession(session.callId)) return;
       _reportCallFailure('handle-answer', error, stackTrace);
       await _finish(CallState.failed, notifyPeer: true);
     }
@@ -1278,7 +1400,7 @@ class CallManager {
 
   Future<void> _handleIce(IceCandidateSignal signal) async {
     final session = _current;
-    if (session == null) return;
+    if (session == null || session.isTerminal) return;
     if (session.isGroupCall) {
       if (!_isCurrentGroupCall(session.callId)) return;
       try {
@@ -1335,15 +1457,35 @@ class CallManager {
 
   Future<void> _handleControl(CallControlSignal signal) async {
     final session = _current;
-    if (session == null) {
+    final ref = signal.offerRef;
+    if (signal.groupId == null &&
+        ref != null &&
+        RegExp(r'^offer-[0-9a-f]{64}$').hasMatch(ref) &&
+        const {
+          'HANGUP',
+          'REJECT',
+          'BUSY',
+        }.contains(signal.action.toUpperCase())) {
+      if (_cancelledOffers.length >= 128)
+        _cancelledOffers.remove(_cancelledOffers.keys.first);
+      _cancelledOffers[(signal.senderId, ref)] = DateTime.now();
+      if (session != null &&
+          !session.isTerminal &&
+          _directRef(session) != ref) {
+        await _dismissBlockedRing(ref);
+      }
+    }
+    if (session == null || session.isTerminal) {
       // VoIP push telefonu caldirmis ama `sdp_offer` henuz kuyruktan
       // cekilmedigi icin oturum yok. Arayan bu arada kapatirsa eski kodda
       // mesaj dusuyordu ve CallKit arama kimse bitirmedigi icin calmaya
       // devam ediyordu. Oturum olmadan calan tek sey push aramasi olabilir.
       switch (signal.action.toUpperCase()) {
         case 'HANGUP' || 'REJECT' || 'BUSY':
-          _earlyNativeDecision = null;
-          await _dismissBlockedRing();
+          if (signal.offerRef == null ||
+              _earlyNativeDecision?.$3 == signal.offerRef)
+            _earlyNativeDecision = null;
+          await _dismissBlockedRing(signal.offerRef);
         default:
           break;
       }
@@ -1375,12 +1517,15 @@ class CallManager {
       }
       return;
     }
-    if (signal.groupId != null || session.peerId != signal.senderId) return;
+    if (signal.groupId != null ||
+        session.peerId != signal.senderId ||
+        (signal.offerRef != null && signal.offerRef != _directRef(session)))
+      return;
     switch (signal.action.toUpperCase()) {
       case 'ACCEPT':
-        _ringTimer?.cancel();
         if (session.state == CallState.ringing) {
           _setSession(session.copyWith(state: CallState.connecting));
+          _startRingTimeout();
         }
       case 'REJECT':
         await _finish(CallState.rejected, notifyPeer: false);
@@ -1398,6 +1543,9 @@ class CallManager {
   }
 
   Future<void> _handleGroupInvite(GroupCallInviteSignal signal) async {
+    final finishing = _finishingCall;
+    if (finishing != null) await finishing;
+    if (_disposed) return;
     // Group cleanup is token-scoped on the server. A stale invite for our
     // active room must never remove us from that room.
     if (_currentGroupRoutingToken == signal.groupId && _hasLiveCall) return;
@@ -1458,7 +1606,6 @@ class CallManager {
       return;
     }
     final userId = _requireUserId();
-    _terminating = false;
     _isGroupCoordinator = false;
     _resetGroupSetup();
     _mediaKey = null;
@@ -1497,8 +1644,9 @@ class CallManager {
     } else if (!_mediaEncryptionRequired) {
       _dropPendingMediaKeysForCall(signal.callId);
     }
-    _incomingNativeReport = _nativeCalls?.reportIncoming(session);
+    _incomingNativeReport = _reportIncomingSession(session);
     await _incomingNativeReport;
+    if (!_isLiveSession(session.callId)) return;
     _missedCalls?.start(session);
     _startRingTimeout();
     _applyEarlyNativeDecision(session);
@@ -1879,35 +2027,103 @@ class CallManager {
     String? action,
     bool notifyPeer = true,
   }) async {
+    final finishing = _finishingCall;
+    if (finishing != null) return finishing;
     final session = _current;
-    if (session == null || _terminating) return;
-    _terminating = true;
+    if (session == null || session.isTerminal) return;
+
+    final done = Completer<void>();
+    _finishingCall = done.future;
     _groupMediaReady = false;
     if (!_mediaKeyReady.isCompleted) _mediaKeyReady.complete();
-    // Medya anahtari cagriyla birlikte biter; bellekte kalici tutulmaz.
     _dropPendingMediaKeysForCall(session.callId);
     _mediaKey = null;
     _mediaEncryptionActive = false;
     _mediaEncryptionRequired = false;
     _ringTimer?.cancel();
-    // Stop frames immediately, especially on failed membership-key rotation.
-    // Reliable control delivery can wait several seconds for ACKs.
-    if (session.isGroupCall) await _groupMedia?.close();
-    if (session.direction == CallDirection.incoming &&
+    _reconnectTimer?.cancel();
+    _pendingOffer = null;
+    _pendingIce.clear();
+
+    final now = DateTime.now();
+    final duration = session.startTime == null
+        ? Duration.zero
+        : now.difference(session.startTime!);
+    _setSession(session.copyWith(state: finalState, duration: duration));
+    if (session.isGroupCall) {
+      _recentlyLeftGroupCalls
+        ..removeWhere(
+          (_, leftAt) => now.difference(leftAt) >= recentlyLeftWindow,
+        )
+        ..[session.callId] = now;
+    }
+    final missed =
+        session.direction == CallDirection.incoming &&
         session.state == CallState.ringing &&
         finalState != CallState.rejected &&
-        finalState != CallState.busy) {
-      await _missedCalls?.triggerNow(session);
-    } else {
-      _missedCalls?.cancel(session.callId);
+        finalState != CallState.busy;
+    if (!missed) _missedCalls?.cancel(session.callId);
+
+    // Start local teardown and reliable delivery in the same turn. Redial
+    // waits for both so an old retry or media cleanup cannot hit the next call.
+    try {
+      await Future.wait<void>([
+        if (session.isGroupCall)
+          Future.sync(() => _groupMedia?.close())
+        else
+          _closeDirectMedia(),
+        Future.sync(() => _nativeCalls?.end(session.callId)),
+        if (notifyPeer)
+          _notifyCallEnded(
+            session,
+            finalState,
+            action,
+            _currentGroupRoutingToken,
+          ),
+        if (missed) Future.sync(() => _missedCalls?.triggerNow(session)),
+        Future.sync(() => _saveLog(session, finalState, duration: duration)),
+      ]);
+    } catch (error, stack) {
+      _reportCallFailure('end-call', error, stack);
+    } finally {
+      _finishingCall = null;
+      done.complete();
+      if (!_disposed && _current?.callId == session.callId) {
+        _terminalTimer?.cancel();
+        _terminalTimer = Timer(terminalVisibility, () {
+          _current = null;
+          _currentGroupRoutingToken = null;
+          _sessions.add(null);
+        });
+      }
     }
-    _reconnectTimer?.cancel();
-    if (notifyPeer && session.isGroupCall) {
+  }
+
+  Future<void> _closeDirectMedia() async {
+    final setup = _directMediaSetup;
+    _directMediaSetup = null;
+    if (setup != null) {
+      // A setup in flight can still acquire the microphone after a tap.
+      try {
+        await setup;
+      } catch (_) {
+        // Release any resources acquired before setup failed.
+      }
+    }
+    await _media.close();
+  }
+
+  Future<void> _notifyCallEnded(
+    CallSession session,
+    CallState finalState,
+    String? action,
+    String? routingToken,
+  ) async {
+    if (session.isGroupCall) {
       // Sunucu bildirimi ONCE ve beklemeden: kalan uyelere "arama bitti"
       // yayinini sunucu yapar. Onceden uye basina guvenilir gonderimlerin
       // ACK'leri bekleniyordu; sunucu bu sure boyunca aramayi aktif
       // bildiriyor ve "Katil" bandi gorunuyordu (QA 2026-10-12 Bulgu 8/9).
-      final routingToken = _currentGroupRoutingToken;
       await _sendControl(
         'server',
         'HANGUP',
@@ -1923,34 +2139,19 @@ class CallManager {
             groupId: routingToken,
           ),
       ]);
-    } else if (notifyPeer) {
-      await _sendControl(session.peerId, action ?? 'HANGUP', reliable: true);
-    }
-    final duration = session.startTime == null
-        ? Duration.zero
-        : DateTime.now().difference(session.startTime!);
-    if (session.isGroupCall) {
-      final now = DateTime.now();
-      _recentlyLeftGroupCalls
-        ..removeWhere(
-          (_, leftAt) => now.difference(leftAt) >= recentlyLeftWindow,
-        )
-        ..[session.callId] = now;
     } else {
-      await _media.close();
+      await _sendControl(
+        session.peerId,
+        action ?? 'HANGUP',
+        reliable: true,
+        offerRef: _directRef(session),
+      );
+      if (session.direction == CallDirection.outgoing &&
+          session.state == CallState.ringing &&
+          (finalState == CallState.noAnswer || finalState == CallState.ended)) {
+        await _sendMissedCall(session);
+      }
     }
-    await _nativeCalls?.end(session.callId);
-    await _saveLog(session, finalState, duration: duration);
-    _setSession(session.copyWith(state: finalState, duration: duration));
-    _pendingOffer = null;
-    _pendingIce.clear();
-    _terminalTimer?.cancel();
-    _terminalTimer = Timer(terminalVisibility, () {
-      _current = null;
-      _currentGroupRoutingToken = null;
-      _sessions.add(null);
-      _terminating = false;
-    });
   }
 
   Future<void> _saveLog(
@@ -1985,6 +2186,25 @@ class CallManager {
     );
   }
 
+  Future<void> _sendMissedCall(CallSession session) async {
+    try {
+      final sent = await _signaling
+          .send(
+            MissedCallSignal(
+              senderId: _requireUserId(),
+              recipientId: session.peerId,
+              timestamp: session.createdAt ?? DateTime.now(),
+              callId: session.callId,
+              callType: session.callType.name.toUpperCase(),
+            ),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (!sent) throw StateError('Missed call could not be sent');
+    } catch (error, stack) {
+      _reportCallFailure('send-missed-call', error, stack);
+    }
+  }
+
   /// Cagri calma asamasini gecmis mi (cevaplanmis ya da baglaniyor).
   static bool _wasAnswered(CallSession session) => switch (session.state) {
     CallState.connecting || CallState.active || CallState.reconnecting => true,
@@ -2010,11 +2230,20 @@ class CallManager {
     );
   }
 
+  String? _directRef(CallSession? session) {
+    if (session == null || session.isGroupCall) return null;
+    if (session.direction == CallDirection.outgoing) {
+      return incomingDirectCallLogId(_session.userId ?? '', session.callId);
+    }
+    return session.callId.startsWith('offer-') ? session.callId : null;
+  }
+
   Future<bool> _sendControl(
     String peerId,
     String action, {
     required bool reliable,
     String? groupId,
+    String? offerRef,
   }) async {
     final userId = _session.userId;
     if (userId == null) return false;
@@ -2026,6 +2255,10 @@ class CallManager {
       action: action,
       messageId: messageId,
       groupId: groupId,
+      offerRef: groupId == null
+          ? offerRef ??
+                (_current?.peerId == peerId ? _directRef(_current) : null)
+          : null,
     );
     if (!reliable) return _signaling.send(signal);
     final ack = Completer<void>();
@@ -2040,7 +2273,13 @@ class CallManager {
             // Retry using the same message id so the server can de-duplicate it.
           }
         }
-        await _signaling.ensureConnected(timeout: const Duration(seconds: 2));
+        if (attempt < 2) {
+          await _signaling.ensureConnected(timeout: const Duration(seconds: 2));
+          if (ack.isCompleted) {
+            await ack.future;
+            return true;
+          }
+        }
       }
       return false;
     } finally {
@@ -2083,6 +2322,9 @@ class CallManager {
   }
 
   void _setSession(CallSession session) {
+    if (_current?.callId != session.callId) {
+      _terminalTimer?.cancel();
+    }
     final early = _earlyNativeSpeaker;
     if (early != null && early.$1 == session.callId) {
       _earlyNativeSpeaker = null;
@@ -2099,7 +2341,9 @@ class CallManager {
   /// sonra gelen baska bir aramayi dusururdu.
   void _applyEarlyNativeDecision(CallSession session) {
     final decision = _earlyNativeDecision;
-    if (decision == null) return;
+    if (decision == null ||
+        (decision.$3.startsWith('offer-') && decision.$3 != session.callId))
+      return;
     _earlyNativeDecision = null;
     if (DateTime.now().difference(decision.$2) > earlyNativeDecisionWindow) {
       return;
@@ -2151,13 +2395,16 @@ class CallManager {
       // Kabul/reddet kimlige gore eslenemez: push tarafindaki arama kimligi
       // yerel uretiliyor ve Dart'in kimligiyle ayni degil. Karar bu yuzden
       // kisa bir pencerede saklanir ve ilk gelen arama oturumuna uygulanir.
-      if (session == null &&
+      if ((session == null ||
+              session.isTerminal ||
+              action.callId.startsWith('offer-')) &&
           (action.type == NativeCallActionType.answer ||
               action.type == NativeCallActionType.end)) {
-        _earlyNativeDecision = (action.type, DateTime.now());
+        _earlyNativeDecision = (action.type, DateTime.now(), action.callId);
       }
       return;
     }
+    if (session.isTerminal) return;
     switch (action.type) {
       case NativeCallActionType.answer:
         _requestCallOpen();
@@ -2235,6 +2482,7 @@ class CallManager {
     _mediaEncryptionActive = false;
     _mediaEncryptionRequired = false;
     _currentGroupRoutingToken = null;
+    await _finishingCall;
     await _operations.close();
     await _media.dispose();
     await _groupMedia?.dispose();

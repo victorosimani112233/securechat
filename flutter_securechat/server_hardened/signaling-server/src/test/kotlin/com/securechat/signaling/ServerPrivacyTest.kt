@@ -30,7 +30,7 @@ class ServerPrivacyTest {
     @Test
     fun `safe retention defaults and hard upper bounds`() {
         val defaults = PrivacyConfig.fromEnvironment(environment)
-        assertEquals(900, defaults.offlineQueueTtlSeconds)
+        assertEquals(3600, defaults.offlineQueueTtlSeconds)
         assertEquals(300, defaults.offlineFileTtlSeconds)
         assertEquals(30, defaults.pushTokenRetentionDays)
         assertEquals(600, defaults.turnCredentialTtlSeconds)

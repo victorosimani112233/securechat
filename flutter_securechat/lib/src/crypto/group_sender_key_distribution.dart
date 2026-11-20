@@ -30,6 +30,7 @@ Future<void> distributeGroupSenderKey({
         recipientId: member,
         timestamp: timestamp,
         envelope: encrypted,
+        suppressPush: true,
       ),
     ))
       throw StateError('Group key distribution failed');

@@ -199,6 +199,7 @@ class PollService {
                 recipientId: member,
                 plaintext: route,
               ),
+              suppressPush: true,
             ),
           );
         }
@@ -212,6 +213,7 @@ class PollService {
               recipientId: conversation.peerId,
               plaintext: plaintext,
             ),
+            suppressPush: true,
           ),
         ];
       }

@@ -143,7 +143,10 @@ class _Contacts implements ContactService {
   }
 
   @override
-  Future<List<ContactEntity>> importAndDiscover({bool force = false}) async {
+  Future<List<ContactEntity>> importAndDiscover({
+    bool force = false,
+    void Function(Map<String, DeviceContact>)? onPhonebookRead,
+  }) async {
     imports++;
     known = true;
     return const [];

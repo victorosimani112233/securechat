@@ -51,6 +51,7 @@ sealed class SignalMessage {
       'shared_profile_name' => SharedProfileNameSignal.fromJson(data),
       'view_once_opened' => ViewOnceOpenedSignal.fromJson(data),
       'call_control' => CallControlSignal.fromJson(data),
+      'missed_call' => MissedCallSignal.fromJson(data),
       'call_control_ack' => CallControlAckSignal.fromJson(data),
       'session_reset_request' => SessionResetRequestSignal.fromJson(data),
       'server_shutdown' => ServerShutdownSignal.fromJson(data),
@@ -190,11 +191,15 @@ class SdpOfferSignal extends SignalMessage {
     required super.timestamp,
     required this.sdp,
     required this.callType,
+    this.callId,
+    this.offerRef,
     this.e2ee,
   });
 
   final String sdp;
   final String callType;
+  final String? callId;
+  final String? offerRef;
 
   /// Uctan uca sifreli cagri sinyali; varsa [sdp] bostur.
   final String? e2ee;
@@ -206,8 +211,10 @@ class SdpOfferSignal extends SignalMessage {
     senderId: json['senderId'] as String? ?? '',
     recipientId: json['recipientId'] as String? ?? '',
     timestamp: _dt(json['timestamp']),
+    offerRef: json['offerRef'] as String?,
     sdp: json['sdp'] as String? ?? '',
     callType: json['callType'] as String? ?? 'VOICE',
+    callId: json['callId'] as String?,
     e2ee: json['e2ee'] as String?,
   );
 
@@ -216,6 +223,8 @@ class SdpOfferSignal extends SignalMessage {
     ..._base(this),
     'sdp': sdp,
     'callType': callType,
+    if (offerRef != null) 'offerRef': offerRef,
+    if (callId != null) 'callId': callId,
     if (e2ee != null) 'e2ee': e2ee,
   };
 }
@@ -304,11 +313,23 @@ class EncryptedSignalMessage extends SignalMessage {
     required this.envelope,
     this.deliveryId,
     this.deliveryToken,
+    this.liveOnly = false,
+    this.soundTag,
+    this.silentPush = false,
+    this.suppressPush = false,
   });
 
   final String envelope;
   final String? deliveryId;
   final String? deliveryToken;
+
+  /// Best effort over an existing socket. No offline delivery or push.
+  final bool liveOnly;
+
+  /// Request background delivery without presenting a new-message alert.
+  final String? soundTag;
+  final bool silentPush;
+  final bool suppressPush;
 
   @override
   String get type => 'encrypted_message';
@@ -321,6 +342,10 @@ class EncryptedSignalMessage extends SignalMessage {
       envelope: json['envelope'] as String? ?? '',
       deliveryId: json['deliveryId'] as String?,
       deliveryToken: json['deliveryToken'] as String?,
+      liveOnly: json['liveOnly'] == true,
+      soundTag: json['soundTag'] as String?,
+      silentPush: json['silentPush'] == true,
+      suppressPush: json['suppressPush'] == true,
     );
   }
 
@@ -330,6 +355,43 @@ class EncryptedSignalMessage extends SignalMessage {
     'envelope': envelope,
     if (deliveryId != null) 'deliveryId': deliveryId,
     if (deliveryToken != null) 'deliveryToken': deliveryToken,
+    if (liveOnly) 'liveOnly': true,
+    if (soundTag != null) 'soundTag': soundTag,
+    if (silentPush) 'silentPush': true,
+    if (suppressPush) 'suppressPush': true,
+  };
+}
+
+/// An ended, unanswered direct call. Accepted only inside a private control.
+class MissedCallSignal extends SignalMessage {
+  const MissedCallSignal({
+    required super.senderId,
+    required super.recipientId,
+    required super.timestamp,
+    required this.callId,
+    required this.callType,
+  });
+
+  final String callId;
+  final String callType;
+
+  @override
+  String get type => 'missed_call';
+
+  factory MissedCallSignal.fromJson(Map<String, Object?> json) =>
+      MissedCallSignal(
+        senderId: json['senderId'] as String? ?? '',
+        recipientId: json['recipientId'] as String? ?? '',
+        timestamp: _dt(json['timestamp']),
+        callId: json['callId'] as String? ?? '',
+        callType: json['callType'] as String? ?? '',
+      );
+
+  @override
+  Map<String, Object?> toJson() => {
+    ..._base(this),
+    'callId': callId,
+    'callType': callType,
   };
 }
 
@@ -887,9 +949,11 @@ class CallControlSignal extends SignalMessage {
     required this.action,
     this.messageId,
     this.groupId,
+    this.offerRef,
   });
 
   final String action;
+  final String? offerRef;
   final String? messageId;
   final String? groupId;
 
@@ -901,6 +965,7 @@ class CallControlSignal extends SignalMessage {
       senderId: json['senderId'] as String? ?? '',
       recipientId: json['recipientId'] as String? ?? '',
       timestamp: _dt(json['timestamp']),
+      offerRef: json['offerRef'] as String?,
       action: json['action'] as String? ?? '',
       messageId: json['messageId'] as String?,
       groupId: json['groupId'] as String?,
@@ -911,6 +976,7 @@ class CallControlSignal extends SignalMessage {
   Map<String, Object?> toJson() => {
     ..._base(this),
     'action': action,
+    if (offerRef != null) 'offerRef': offerRef,
     if (messageId != null) 'messageId': messageId,
     if (groupId != null) 'groupId': groupId,
   };

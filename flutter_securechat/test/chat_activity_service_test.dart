@@ -46,6 +46,8 @@ void main() {
         expect(message, isA<EncryptedSignalMessage>());
         expect(message.encode(), isNot(contains('typing_indicator')));
         final wire = message as EncryptedSignalMessage;
+        expect(wire.toJson()['liveOnly'], isTrue);
+        expect(wire.deliveryId, isNull);
         final plaintext = await crypto.decryptDirect(
           senderId: 'bob',
           envelope: wire.envelope,
@@ -99,6 +101,7 @@ void main() {
         expect(encoded, isNot(contains('secret-group-id')));
         expect(encoded, isNot(contains('Secret Group Name')));
         expect(message, isA<EncryptedSignalMessage>());
+        expect(message.toJson()['liveOnly'], isTrue);
       }
     },
   );

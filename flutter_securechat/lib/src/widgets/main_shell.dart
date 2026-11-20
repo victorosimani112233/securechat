@@ -24,11 +24,11 @@ class _MainShellState extends State<MainShell> {
   Offset? _swipeOrigin;
   int _swipeOriginPage = 0;
 
-  static const _screens = [
-    ConversationsScreen(embedded: true),
-    CallHistoryScreen(embedded: true),
-    ContactsScreen(embedded: true),
-    SettingsScreen(embedded: true),
+  List<Widget> get _screens => [
+    const ConversationsScreen(embedded: true),
+    const CallHistoryScreen(embedded: true),
+    ContactsScreen(embedded: true, active: _index == 2),
+    const SettingsScreen(embedded: true),
   ];
 
   @override
@@ -117,6 +117,7 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    final screens = _screens;
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -131,7 +132,7 @@ class _MainShellState extends State<MainShell> {
           child: PageView.builder(
             key: const ValueKey('main-horizontal-pager'),
             controller: _pages,
-            itemCount: _screens.length,
+            itemCount: screens.length,
             allowImplicitScrolling: true,
             physics: const PageScrollPhysics(),
             onPageChanged: (value) {
@@ -143,7 +144,7 @@ class _MainShellState extends State<MainShell> {
               child: ExcludeFocus(
                 // Dialog dismissal must not restore focus to an offscreen input.
                 excluding: index != _index,
-                child: _screens[index],
+                child: screens[index],
               ),
             ),
           ),

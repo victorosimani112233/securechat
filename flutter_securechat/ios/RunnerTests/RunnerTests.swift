@@ -217,6 +217,50 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(endRequests, 2)
   }
 
+  func testSoundChoicesForAuthenticatedSenderGroupAndMention() {
+    let policy = SoundPolicy(global: "bell", peers: ["K9gGyX8OAK8aH8Myj6djqSaXI8jbj6xPk69x2xhtbpA=": "tap"],
+                             groups: ["gnGh2w9vJ1yyabdCR0M2FT3A1tTeOzgTy3za1mfJS3Q=": "mute/flow"],
+                             key: Data(base64Encoded: "JmQZfKslXnzvCGPnkk7/JBv2K43WUjXS1XONH66BVY4=")!)
+    XCTAssertEqual(policy.sound(for: "AAECAwQFBgcICQoLwXZmQFG7KKxKIVdz3yOp8t2I/3unOeSE1KRQ0t0Q172kFDLVmNn6YinNEnjy+5P5XJN8NHrZxfKfbQA/nKZbigzcCVQgo30eH++xmaQzo2C905TOIzE2oMrW0FFl+Jvqr4gjirnSsnwdI9yn7PLtCg=="), "silent")
+    XCTAssertEqual(policy.sound(for: "AQECAwQFBgcICQoLhEPg2Kz37bUGShxDWi7BdUrVvUi5p0Ah6mSx4/4kMYOkkzVdsIQPa/92a4gxznCbK35Na4/i8EVXBi5BT+QmgXLxs22ISLAVTwVO4pqxflqddlEbGen6h860hT0mVkOHWrEWQ6TZhVF77oGAbmpddQ=="), "flow")
+    XCTAssertEqual(policy.sound(for: "AgECAwQFBgcICQoLTU34k8Ea0cc1MlOR54PkQiCOBajA6uzcTk+ILIeW1Vfo8J8B9guPiAdM9zgYYNjucN+xs6k2b2vM7zfIpztTU8/g8M6Ia90oTRyqBpzhQUsturRVw7Tvv6Ojjiv7Gw4Rhi1ya5j853it2yxtA7CRIg=="), "tap")
+    XCTAssertEqual(policy.sound(for: "AwECAwQFBgcICQoLR7Mrq0GR88L/A08zkVkS29K3qR7FyuhV3UKE2PjxNpDFsc0OslGdVRZ48jwmar5Jm7COhqdM9Pvx4PaQ5b5wDhjhMTZQvrYqqwdKeQ6isJfN+A/BKlKtp4ZVsSk/g2gY0TuhW7OJJfBMxC/LZ/g/Pg=="), "silent")
+    XCTAssertEqual(policy.sound(for: "invalid"), "silent")
+    XCTAssertEqual(SoundPolicy(global: "bell", peers: [:], groups: [:], key: policy.key).sound(for: nil), "bell")
+  }
+
+  @MainActor
+  func testEndingFirstScopedCallCannotDismissOrRejectSecond() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    let first = "offer-" + String(repeating: "a", count: 64)
+    let second = "offer-" + String(repeating: "b", count: 64)
+    var actions: [String] = []
+    calls.onAction = { action, callId in actions.append("\(action):\(callId)") }
+    calls.reportIncoming(callId: first, peerName: "Generic", hasVideo: false, fromPush: true) { XCTAssertNil($0) }
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    calls.dismissPendingPushCall(first)
+    calls.reportIncoming(callId: second, peerName: "Generic", hasVideo: false, fromPush: true) { XCTAssertNil($0) }
+    calls.dismissPendingPushCall(first)
+    calls.reportIncoming(callId: second, peerName: "Osman", hasVideo: false) { XCTAssertNil($0) }
+    XCTAssertEqual(recorder.requests.count, 2)
+    let uuid = recorder.requests[1].uuid
+    XCTAssertNotEqual(uuid, recorder.requests[0].uuid)
+    recorder.requests[1].complete(nil)
+    await drainCallKitCallbacks()
+    XCTAssertEqual(recorder.updates.last?.1.localizedCallerName, "Osman")
+    calls.reportIncoming(callId: first, peerName: "Generic", hasVideo: false, fromPush: true) { XCTAssertNil($0) }
+    XCTAssertEqual(recorder.requests.count, 3)
+    XCTAssertEqual(recorder.requests[2].uuid, recorder.requests[0].uuid)
+    recorder.requests[2].complete(nil)
+    await drainCallKitCallbacks()
+    XCTAssertFalse(recorder.ends.contains { $0.0 == uuid })
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Test"))
+    calls.provider(provider, perform: CXAnswerCallAction(call: uuid))
+    XCTAssertEqual(actions, ["answer:\(second)"])
+  }
+
   @MainActor
   func testPushReportInFlightIsTakenOverBeforeCallKitCompletes() async {
     let recorder = IncomingCallRecorder()

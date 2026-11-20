@@ -40,6 +40,28 @@ void main() {
     expect(await fixture.database.contacts.getRegisteredCount(), 1);
   });
 
+  test('directory retries an unauthorized lookup with a fresh token', () async {
+    final fixture = await _openFixture();
+    addTearDown(fixture.close);
+    final hash = await hashPhoneNumber('05551234567');
+    final api = _FakeDiscoveryApi([
+      RegisteredUserMatch(userId: 'alice-id', phoneHash: hash),
+    ], expiredToken: 'expired');
+    final session = SessionStore(userId: 'me', accessToken: 'expired');
+    final service = ContactService(
+      deviceContacts: _FakeGateway(const [
+        DeviceContact(displayName: 'Alice', phoneNumber: '0555 123 45 67'),
+      ]),
+      api: api,
+      database: fixture.database,
+      session: session,
+      refreshAccessToken: () async => session.accessToken = 'fresh',
+    );
+
+    expect((await service.importAndDiscover()).single.id, 'alice-id');
+    expect(api.receivedTokens, ['expired', 'fresh']);
+  });
+
   // QA 2026-10-13 O5: kurtarmadan sonra girilen numara yalniz okunur;
   // checkUsers ownPhoneHash almadigi icin dizin kaydi degismez.
   test(
@@ -174,7 +196,20 @@ void main() {
         session: SessionStore(userId: 'me', accessToken: 'access'),
       );
 
+      final published = <Set<String>>[];
+      final subscription = service.watchRegistered().listen(
+        (rows) => published.add(rows.map((c) => c.id).toSet()),
+      );
+      addTearDown(subscription.cancel);
       await service.importAndDiscover();
+      await Future<void>.delayed(Duration.zero);
+      expect(published.last, {'moved-new'});
+      expect(
+        published.any(
+          (ids) => ids.contains('moved-old') && ids.contains('moved-new'),
+        ),
+        isFalse,
+      );
 
       expect(await fixture.database.contacts.getById('left-old'), isNull);
       expect(await fixture.database.contacts.getById('moved-old'), isNull);
@@ -214,11 +249,28 @@ void main() {
         now: () => now,
       );
 
-      expect((await service.importAndDiscover()).single.id, 'alice-id');
+      final simultaneous = await Future.wait([
+        service.importAndDiscover(),
+        service.importAndDiscover(),
+      ]);
+      expect(simultaneous.map((rows) => rows.single.id), [
+        'alice-id',
+        'alice-id',
+      ]);
       expect(api.calls, 1);
       // Rehber ekranini yeniden acmak sunucuya gitmez; sonuc ayni kalir.
       now = now.add(const Duration(minutes: 5));
       expect((await service.importAndDiscover()).single.id, 'alice-id');
+      expect(api.calls, 1);
+      phonebook[0] = const DeviceContact(
+        displayName: 'Yeni ad',
+        phoneNumber: '+905551234567',
+      );
+      expect((await service.importAndDiscover()).single.displayName, 'Yeni ad');
+      expect(
+        (await fixture.database.contacts.getById('alice-id'))?.displayName,
+        'Yeni ad',
+      );
       expect(api.calls, 1);
       // Elle yenileme her zaman gider.
       await service.importAndDiscover(force: true);
@@ -732,9 +784,11 @@ class _FakeGateway implements DeviceContactsGateway {
 }
 
 class _FakeDiscoveryApi implements ContactDiscoveryApi {
-  _FakeDiscoveryApi(this.matches);
+  _FakeDiscoveryApi(this.matches, {this.expiredToken});
 
   final List<RegisteredUserMatch> matches;
+  final String? expiredToken;
+  final receivedTokens = <String>[];
   List<String> receivedHashes = const [];
   String? receivedOwnHash;
 
@@ -745,6 +799,10 @@ class _FakeDiscoveryApi implements ContactDiscoveryApi {
     String? ownPhoneHash,
     String? ownUserId,
   }) async {
+    receivedTokens.add(accessToken);
+    if (accessToken == expiredToken) {
+      throw const PrivateDirectoryException('Unauthorized.', statusCode: 401);
+    }
     receivedHashes = List.of(hashes);
     receivedOwnHash = ownPhoneHash;
     return matches.where((m) => hashes.contains(m.phoneHash)).toList();

@@ -1,4 +1,17 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 enum CallType { voice, video }
+
+/// Bind a sender's direct call ID to that peer's history entry on this device.
+String? incomingDirectCallLogId(String senderId, String? callId) {
+  if (callId == null ||
+      !RegExp(r'^[a-f0-9]{1,16}-[a-f0-9]{32}$').hasMatch(callId)) {
+    return null;
+  }
+  return 'offer-${sha256.convert(utf8.encode(jsonEncode([senderId, callId])))}';
+}
 
 /// Arayan dahil bir grup aramasinda bulunabilecek en fazla kisi sayisi.
 const int maxGroupCallParticipants = 8;

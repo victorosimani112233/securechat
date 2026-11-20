@@ -74,6 +74,7 @@ class ApnsVoipTokenStoreIntegrationTest {
                            id            BIGSERIAL PRIMARY KEY,
                            user_index    VARCHAR(64) NOT NULL,
                            token         TEXT NOT NULL,
+                           sealed_hint_key TEXT,
                            registered_on DATE NOT NULL DEFAULT CURRENT_DATE
                        )""",
                 )
@@ -121,6 +122,19 @@ class ApnsVoipTokenStoreIntegrationTest {
                 }
             }
         }
+
+    @Test
+    fun `voip token registration keeps its device key through restart and discards it on rotation`() {
+        truncate()
+        val user = UUID.randomUUID().toString()
+        val key = ByteArray(32) { it.toByte() }
+        val encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key)
+        store().registerToken(user, token, encoded)
+        val reopened = store()
+        org.junit.jupiter.api.Assertions.assertArrayEquals(key, reopened.getRegistration(user)?.pushHintKey)
+        reopened.registerToken(user, other)
+        assertNull(store().getRegistration(user)?.pushHintKey)
+    }
 
     @Test
     fun `a registered token survives a restart and stays readable`() {

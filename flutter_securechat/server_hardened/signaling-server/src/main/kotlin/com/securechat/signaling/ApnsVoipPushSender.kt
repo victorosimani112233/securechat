@@ -91,9 +91,9 @@ internal class ApnsVoipPushSender internal constructor(
      * muhurlenmis tur bilgisi. Null ise push ipucusuz gider — istemci yine
      * calar, yalniz turu Dart baglanana kadar bilemez.
      */
-    fun send(deviceToken: String, hint: String?, ttlSeconds: Long): Outcome {
+    fun send(deviceToken: String, hint: String?, ttlSeconds: Long, ring: String? = null): Outcome {
         require(ttlSeconds in 1..3600) { "VoIP push TTL out of range" }
-        val first = attempt(deviceToken, hint, ttlSeconds, renewToken = false)
+        val first = attempt(deviceToken, hint, ttlSeconds, ring, renewToken = false)
         // Tasima hatasinda BIR kez yeniden denenir.
         //
         // Apple bosta kalan HTTP/2 baglantisini kapatiyor ve JDK istemcisi
@@ -106,13 +106,13 @@ internal class ApnsVoipPushSender internal constructor(
         // Istek idempotent: ayni cagri icin ikinci bir push, istemcinin
         // zaten devraldigi ayni calmayi bildirir.
         if (first == Outcome.FAILED && lastAttemptWasTransportError) {
-            return attempt(deviceToken, hint, ttlSeconds, renewToken = false)
+            return attempt(deviceToken, hint, ttlSeconds, ring, renewToken = false)
         }
         // `ExpiredProviderToken` yalniz saat kaymasi ya da 1 saatlik pencerenin
         // sinirinda olusur. Tek bir yenileme ile tekrar denemek, aksi halde
         // kaybedilecek bir cagri uyandirmasini kurtarir.
         if (first == Outcome.FAILED && lastReasonWasExpiredToken) {
-            return attempt(deviceToken, hint, ttlSeconds, renewToken = true)
+            return attempt(deviceToken, hint, ttlSeconds, ring, renewToken = true)
         }
         return first
     }
@@ -128,6 +128,7 @@ internal class ApnsVoipPushSender internal constructor(
         deviceToken: String,
         hint: String?,
         ttlSeconds: Long,
+        ring: String?,
         renewToken: Boolean,
     ): Outcome {
         lastReasonWasExpiredToken = false
@@ -149,7 +150,10 @@ internal class ApnsVoipPushSender internal constructor(
                 "apns-expiration" to expiration.toString(),
                 "content-type" to "application/json",
             ),
-            body = if (hint != null) """{"k":"$hint"}""" else "{}",
+            body = kotlinx.serialization.json.buildJsonObject {
+                if (hint != null) put("k", kotlinx.serialization.json.JsonPrimitive(hint))
+                if (ring != null) put("r", kotlinx.serialization.json.JsonPrimitive(ring))
+            }.toString(),
         )
         val response = try {
             transport.send(request)

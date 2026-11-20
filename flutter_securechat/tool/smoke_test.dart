@@ -60,6 +60,10 @@ void _unknownSignalSurvives() {
   final decoded = SignalMessage.decode(
     '{"type":"server_shutdown","senderId":"server","recipientId":"me","timestamp":7}',
   );
-  assert(decoded is UnknownSignalMessage);
+  assert(decoded is ServerShutdownSignal);
+  final unknown = SignalMessage.decode(
+    '{"type":"future_example","timestamp":7}',
+  );
+  assert(unknown is UnknownSignalMessage && unknown.type == 'future_example');
   assert(decoded.type == 'server_shutdown');
 }

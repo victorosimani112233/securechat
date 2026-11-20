@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
 import 'package:flutter_securechat/src/media/encrypted_call_signaling.dart';
+import 'package:flutter_securechat/src/media/call_models.dart';
 import 'package:flutter_securechat/src/media/peer_capabilities.dart';
 import 'package:flutter_securechat/src/services/crypto_service.dart';
 import 'package:flutter_securechat/src/services/signaling_service.dart';
@@ -158,6 +159,48 @@ void main() {
       reason: 'yeni oturum istegi gonderilmeli',
     );
   });
+
+  test(
+    'encrypted offer reference stays bound to its original call on redelivery',
+    () async {
+      final (alice, aliceInner, caps) = await side('alice');
+      final (bob, bobInner, _) = await side('bob');
+      await caps.recordOne('bob', callSignalEncryptionCapability);
+      const id = 'abcdef-11111111111111111111111111111111';
+      final ref = incomingDirectCallLogId('alice', id)!;
+      await alice.send(
+        SdpOfferSignal(
+          senderId: 'alice',
+          recipientId: 'bob',
+          timestamp: DateTime.now(),
+          callType: 'VOICE',
+          sdp: _offerSdp,
+          callId: id,
+          offerRef: ref,
+        ),
+      );
+      final wire = aliceInner.sentMessages.single as SdpOfferSignal;
+      expect(wire.callId, isNull);
+      expect(wire.offerRef, ref);
+      final wrong = SdpOfferSignal(
+        senderId: 'alice',
+        recipientId: 'bob',
+        timestamp: wire.timestamp,
+        callType: 'VOICE',
+        sdp: '',
+        e2ee: wire.e2ee,
+        offerRef: incomingDirectCallLogId(
+          'alice',
+          'abcdef-22222222222222222222222222222222',
+        ),
+      );
+      final received = await deliver(bob, bobInner, [wrong, wire, wire]);
+      expect(received.whereType<SdpOfferSignal>().map((s) => s.callId), [
+        id,
+        id,
+      ]);
+    },
+  );
 
   test('offer, answer and ICE travel encrypted to a capable peer', () async {
     final (alice, aliceInner, aliceCaps) = await side('alice');

@@ -30,12 +30,13 @@ class ApnsVoipTokenStore internal constructor(
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
 
-    private data class CachedToken(val token: String, val registeredAtMillis: Long)
+    private data class CachedToken(val registration: FcmTokenStore.DeviceRegistration, val registeredAtMillis: Long)
 
     private data class StoredRow(
         val id: Long,
         val userIndex: String,
         val token: String,
+        val sealedHintKey: String?,
         val registeredAtMillis: Long,
     )
 
@@ -48,11 +49,19 @@ class ApnsVoipTokenStore internal constructor(
     }
 
     /** Kaydi olusturur ya da gunceller. */
-    fun registerToken(userId: String, token: String) {
+    fun registerToken(userId: String, token: String, hintKey: String? = null) {
         val normalized = normalizeToken(token)
         val userIndex = indexFor(normalizeUserId(userId))
-        upsertToDb(userIndex, normalized)
-        tokens[userIndex] = CachedToken(normalized, nowMillis())
+        val decoded = hintKey?.let { java.util.Base64.getUrlDecoder().decode(it) }
+        require(decoded == null || decoded.size == 32) { "Invalid push hint key" }
+        tokens.compute(userIndex) { _, previous ->
+            val key = decoded ?: previous?.registration?.takeIf { it.token == normalized }?.pushHintKey
+            val sealedKey = key?.let {
+                cipher.seal("$userIndex:voip:$normalized", java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it))
+            }
+            upsertToDb(userIndex, normalized, sealedKey)
+            CachedToken(FcmTokenStore.DeviceRegistration(normalized, key), nowMillis())
+        }
         log.info("[APNs] VoIP token kaydedildi")
     }
 
@@ -71,14 +80,16 @@ class ApnsVoipTokenStore internal constructor(
     }
 
     /** Retention penceresi disindaysa null doner ve kaydi dusurur. */
-    fun getToken(userId: String): String? {
+    fun getToken(userId: String): String? = getRegistration(userId)?.token
+
+    internal fun getRegistration(userId: String): FcmTokenStore.DeviceRegistration? {
         val userIndex = indexFor(normalizeUserId(userId))
         val cached = tokens[userIndex] ?: return null
         if (cached.registeredAtMillis < retentionCutoff()) {
             tokens.remove(userIndex, cached)
             return null
         }
-        return cached.token
+        return FcmTokenStore.DeviceRegistration(cached.registration.token, cached.registration.pushHintKey?.clone())
     }
 
     fun getTokenCount(): Int {
@@ -90,19 +101,20 @@ class ApnsVoipTokenStore internal constructor(
         tokens.entries.removeIf { (_, token) -> token.registeredAtMillis < cutoffMillis }
     }
 
-    private fun upsertToDb(userIndex: String, token: String) {
+    private fun upsertToDb(userIndex: String, token: String, sealedKey: String?) {
         try {
             val encrypted = cipher.seal(userIndex, token)
             Database.getConnection().use { connection ->
                 connection.prepareStatement(
-                    """INSERT INTO apns_voip_tokens (user_index, token, registered_on)
-                       VALUES (?, ?, CURRENT_DATE)
+                    """INSERT INTO apns_voip_tokens (user_index, token, sealed_hint_key, registered_on)
+                       VALUES (?, ?, ?, CURRENT_DATE)
                        ON CONFLICT (user_index)
-                       DO UPDATE SET token = EXCLUDED.token,
+                       DO UPDATE SET token = EXCLUDED.token, sealed_hint_key = EXCLUDED.sealed_hint_key,
                                      registered_on = CURRENT_DATE""",
                 ).use { statement ->
                     statement.setString(1, userIndex)
                     statement.setString(2, encrypted)
+                    statement.setString(3, sealedKey)
                     statement.executeUpdate()
                 }
             }
@@ -157,7 +169,10 @@ class ApnsVoipTokenStore internal constructor(
                         erased++
                         continue
                     }
-                    loaded[row.userIndex] = CachedToken(usable, row.registeredAtMillis)
+                    val key = row.sealedHintKey?.takeIf { it.length <= MAX_STORED_TOKEN_CHARS }?.let {
+                        cipher.open("${row.userIndex}:voip:$usable", it)
+                    }?.let { runCatching { java.util.Base64.getUrlDecoder().decode(it) }.getOrNull() }?.takeIf { it.size == 32 }
+                    loaded[row.userIndex] = CachedToken(FcmTokenStore.DeviceRegistration(usable, key), row.registeredAtMillis)
                 }
                 connection.commit()
                 tokens.putAll(loaded)
@@ -178,7 +193,7 @@ class ApnsVoipTokenStore internal constructor(
     private fun readLockedRows(connection: Connection): List<StoredRow> =
         connection.createStatement().use { statement ->
             statement.executeQuery(
-                "SELECT id, user_index, token, registered_on FROM apns_voip_tokens FOR UPDATE",
+                "SELECT id, user_index, token, sealed_hint_key, registered_on FROM apns_voip_tokens FOR UPDATE",
             ).use { rows ->
                 buildList {
                     while (rows.next()) {
@@ -187,6 +202,7 @@ class ApnsVoipTokenStore internal constructor(
                                 id = rows.getLong("id"),
                                 userIndex = rows.getString("user_index") ?: "",
                                 token = rows.getString("token") ?: "",
+                                sealedHintKey = rows.getString("sealed_hint_key"),
                                 // Gun hassasiyeti retention icin yeterli.
                                 registeredAtMillis = rows.getDate("registered_on").time,
                             ),

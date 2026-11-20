@@ -6,6 +6,7 @@ import 'package:cryptography/cryptography.dart';
 import '../../storage/secure_chat_database.dart';
 import '../../storage/storage_entities.dart';
 import 'group_replay_window.dart';
+import '../incoming_delivery.dart';
 import 'securechat_crypto_ffi.dart';
 
 /// vodozemac durumunu sifreli yerel veritabaninda tutar.
@@ -63,21 +64,30 @@ class VodozemacProtocolStore {
   ///
   /// Hesap yoksa olusturulur. [action] firlatirsa durum YAZILMAZ: yarim
   /// kalmis bir anahtar uretimi diske gecmez.
-  Future<T> withAccount<T>(
-    Future<T> Function(OlmAccount account) action,
-  ) async {
-    final pickle = await _database.vodozemacAccount.readPickle();
-    final account = pickle == null
+  Future<T> withAccount<T>(T Function(OlmAccount account) action) =>
+      _database.writeProtocol((tx) => updateAccount(tx, action));
+
+  T updateAccount<T>(ProtocolWrite tx, T Function(OlmAccount account) action) {
+    final row = tx.account;
+    final account = row == null
         ? _crypto.createAccount()
-        : _crypto.accountFromPickle(pickle, _pickleKey);
+        : _crypto.accountFromPickle(row.pickle, _pickleKey);
     try {
-      final result = await action(account);
-      await _database.vodozemacAccount.writePickle(account.pickle(_pickleKey));
+      final result = action(account);
+      if (result is Future)
+        throw StateError('Olm mutations must be synchronous');
+      final pickle = account.pickle(_pickleKey);
+      tx.saveAccount(
+        row?.withPickle(pickle) ?? VodozemacAccountEntity(pickle: pickle),
+      );
       return result;
     } finally {
       account.dispose();
     }
   }
+
+  void saveSession(ProtocolWrite tx, String peer, OlmSession session) =>
+      tx.saveSession(peer, session.sessionId, session.pickle(_pickleKey));
 
   /// Hesabi yalniz OKUR; durum degismediginden yeniden pickle'lanmaz.
   ///
@@ -163,51 +173,68 @@ class VodozemacProtocolStore {
   Future<T> withSession<T>(
     String peerId,
     String sessionId,
-    Future<T> Function(OlmSession session) action,
+    T Function(OlmSession session) action,
   ) async {
-    final stored = await _database.vodozemacSessions.get(peerId, sessionId);
-    if (stored == null) {
-      throw StateError('oturum bulunamadi: $peerId / $sessionId');
-    }
-    final session = _crypto.sessionFromPickle(stored.pickle, _pickleKey);
+    late T result;
+    // The foreground and background runtimes have separate in-memory locks.
+    // Both must advance the ratchet under the same database transaction.
+    await _database.vodozemacSessions.updatePickle(peerId, sessionId, (pickle) {
+      final session = _crypto.sessionFromPickle(pickle, _pickleKey);
+      try {
+        result = action(session);
+        if (result is Future)
+          throw StateError('Olm session actions must be synchronous');
+        return session.pickle(_pickleKey);
+      } finally {
+        session.dispose();
+      }
+    });
+    return result;
+  }
+
+  Future<Uint8List> decryptWithSession(
+    String peer,
+    String id,
+    OlmEnvelope message,
+    IncomingDelivery? delivery,
+  ) => decryptIncoming(delivery, group: false, (tx) {
+    return decryptStored(tx, peer, id, message);
+  });
+
+  Uint8List decryptStored(
+    ProtocolWrite tx,
+    String peer,
+    String id,
+    OlmEnvelope message,
+  ) {
+    final saved = tx.session(peer, id);
+    if (saved == null) throw StateError('Olm session not found');
+    final session = _crypto.sessionFromPickle(saved.pickle, _pickleKey);
     try {
-      final result = await action(session);
-      await _database.vodozemacSessions.upsert(
-        stored.copyWith(
-          pickle: session.pickle(_pickleKey),
-          lastUsedAt: await _nextUseStamp(peerId),
-        ),
-      );
-      return result;
+      final bytes = session.decrypt(message);
+      saveSession(tx, peer, session);
+      return bytes;
     } finally {
       session.dispose();
     }
   }
 
-  /// Yeni kurulmus bir oturumu saklar. Oturum cagirana ait kalir.
-  Future<void> persistNewSession(String peerId, OlmSession session) async =>
-      _database.vodozemacSessions.upsert(
-        VodozemacSessionEntity(
-          peerId: peerId,
-          sessionId: session.sessionId,
-          pickle: session.pickle(_pickleKey),
-          lastUsedAt: await _nextUseStamp(peerId),
-        ),
-      );
+  Future<Uint8List> decryptIncoming(
+    IncomingDelivery? delivery,
+    List<int> Function(ProtocolWrite) decrypt, {
+    required bool group,
+  }) => _database.writeProtocol(
+    (tx) => Uint8List.fromList(
+      delivery == null
+          ? decrypt(tx)
+          : delivery.resume(tx, _pickleKey, group, () => decrypt(tx)),
+    ),
+  );
 
-  /// Peer'in oturumlari arasinda kesin en yeni damga.
-  ///
-  /// Duz milisaniye ayni milisaniyede kurulan/kullanilan iki oturumu
-  /// esitler ve [sessionIdsForPeer] sirasi rastgele olur: onarim icin acilan
-  /// taze oturum yerine bozuk olani secilebilir (macOS'ta testte goruldu,
-  /// 2026-10-15). Damga her zaman oncekilerden buyuk tutulur.
-  Future<int> _nextUseStamp(String peerId) async {
-    var stamp = DateTime.now().millisecondsSinceEpoch;
-    for (final session in await _database.vodozemacSessions.forPeer(peerId)) {
-      if (session.lastUsedAt >= stamp) stamp = session.lastUsedAt + 1;
-    }
-    return stamp;
-  }
+  /// Yeni kurulmus bir oturumu saklar. Oturum cagirana ait kalir.
+  Future<void> persistNewSession(String peerId, OlmSession session) => _database
+      .vodozemacSessions
+      .saveNew(peerId, session.sessionId, session.pickle(_pickleKey));
 
   /// Bir peer ile butun oturumlari siler. Kimlik degisiminde kullanilir.
   Future<void> deleteSessionsForPeer(String peerId) =>
@@ -224,25 +251,27 @@ class VodozemacProtocolStore {
   /// kullanilir; o yuzden kaydetme burada, cagirana birakilmadan yapilir.
   Future<T> withGroupSession<T>(
     String groupId,
-    Future<T> Function(MegolmGroupSession session) action,
+    T Function(MegolmGroupSession session) action,
   ) async {
-    final stored = await _database.vodozemacGroupSessions.get(groupId);
-    final session = stored == null
-        ? _crypto.createGroupSession()
-        : _crypto.groupSessionFromPickle(stored.pickle, _pickleKey);
-    try {
-      final result = await action(session);
-      await _database.vodozemacGroupSessions.upsert(
-        VodozemacGroupSessionEntity(
+    late T result;
+    await _database.vodozemacGroupSessions.update(groupId, (pickle) {
+      final session = pickle == null
+          ? _crypto.createGroupSession()
+          : _crypto.groupSessionFromPickle(pickle, _pickleKey);
+      try {
+        result = action(session);
+        if (result is Future)
+          throw StateError('Megolm session actions must be synchronous');
+        return VodozemacGroupSessionEntity(
           groupId: groupId,
           sessionId: session.sessionId,
           pickle: session.pickle(_pickleKey),
-        ),
-      );
-      return result;
-    } finally {
-      session.dispose();
-    }
+        );
+      } finally {
+        session.dispose();
+      }
+    });
+    return result;
   }
 
   /// Grubun giden oturumunu siler; sonraki [withGroupSession] yenisini kurar.
@@ -260,24 +289,19 @@ class VodozemacProtocolStore {
   }) async {
     final session = _crypto.inboundGroupSession(sessionKey);
     try {
-      final existing = await _database.vodozemacInboundGroupSessions.get(
-        groupId,
-        senderId,
-        session.sessionId,
-      );
-      // Ayni oturum tekrar dagitilirsa gorulen indeksi SIFIRLAMA: aksi halde
-      // dagitimi tekrar gondermek replay korumasini devre disi birakmanin
-      // yolu olurdu.
-      if (existing != null) return;
-      await _database.vodozemacInboundGroupSessions.upsert(
-        VodozemacInboundGroupSessionEntity(
-          groupId: groupId,
-          senderId: senderId,
-          sessionId: session.sessionId,
-          pickle: session.pickle(_pickleKey),
-          highestMessageIndex: -1,
-        ),
-      );
+      await _database.writeProtocol((tx) {
+        if (tx.inboundGroup(groupId, senderId, session.sessionId) != null)
+          return;
+        tx.saveInboundGroup(
+          VodozemacInboundGroupSessionEntity(
+            groupId: groupId,
+            senderId: senderId,
+            sessionId: session.sessionId,
+            pickle: session.pickle(_pickleKey),
+            highestMessageIndex: -1,
+          ),
+        );
+      });
     } finally {
       session.dispose();
     }
@@ -297,45 +321,42 @@ class VodozemacProtocolStore {
     required String senderId,
     required String sessionId,
     required String message,
+    IncomingDelivery? delivery,
   }) async {
-    final stored = await _database.vodozemacInboundGroupSessions.get(
-      groupId,
-      senderId,
-      sessionId,
-    );
-    if (stored == null) {
-      throw StateError(
-        'grup oturumu bilinmiyor: $groupId / $senderId / $sessionId',
-      );
-    }
-    final session = _crypto.inboundGroupSessionFromPickle(
-      stored.pickle,
-      _pickleKey,
-    );
-    try {
-      final decrypted = session.decrypt(message);
-      final window = GroupReplayWindow(
-        watermark: stored.highestMessageIndex,
-        seen: stored.seenMessageIndexes,
-      );
-      if (window.isReplay(decrypted.messageIndex)) {
-        throw StateError(
-          'replay reddedildi: indeks ${decrypted.messageIndex}, '
-          'filigran ${stored.highestMessageIndex}',
-        );
+    return decryptIncoming(delivery, group: true, (tx) {
+      final stored = tx.inboundGroup(groupId, senderId, sessionId);
+      if (stored == null) {
+        throw MissingInboundGroupSession();
       }
-      final next = window.accept(decrypted.messageIndex);
-      await _database.vodozemacInboundGroupSessions.upsert(
-        stored.copyWith(
-          pickle: session.pickle(_pickleKey),
-          highestMessageIndex: next.watermark,
-          seenMessageIndexes: next.seen,
-        ),
+      final session = _crypto.inboundGroupSessionFromPickle(
+        stored.pickle,
+        _pickleKey,
       );
-      return decrypted.plaintext;
-    } finally {
-      session.dispose();
-    }
+      try {
+        final decrypted = session.decrypt(message);
+        final window = GroupReplayWindow(
+          watermark: stored.highestMessageIndex,
+          seen: stored.seenMessageIndexes,
+        );
+        if (window.isReplay(decrypted.messageIndex)) {
+          throw StateError(
+            'replay reddedildi: indeks ${decrypted.messageIndex}, '
+            'filigran ${stored.highestMessageIndex}',
+          );
+        }
+        final next = window.accept(decrypted.messageIndex);
+        tx.saveInboundGroup(
+          stored.copyWith(
+            pickle: session.pickle(_pickleKey),
+            highestMessageIndex: next.watermark,
+            seenMessageIndexes: next.seen,
+          ),
+        );
+        return decrypted.plaintext;
+      } finally {
+        session.dispose();
+      }
+    });
   }
 
   /// Bir grubun butun gelen oturumlarini siler.

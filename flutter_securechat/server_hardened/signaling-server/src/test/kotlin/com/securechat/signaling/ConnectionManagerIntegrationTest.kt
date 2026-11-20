@@ -1,11 +1,16 @@
 package com.securechat.signaling
 
+import com.google.firebase.messaging.Message
 import com.securechat.signaling.db.RedisManager
 import java.util.UUID
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeAll
@@ -72,6 +77,31 @@ class ConnectionManagerIntegrationTest {
         manager.routeMessage(user, envelope("m-1"))
 
         assertEquals(1L, queueSize("delivery", user))
+    }
+
+    @Test
+    fun `activity only queues when persistent and never wakes an offline recipient`() = runBlocking {
+        val user = UUID.randomUUID().toString()
+        val pushes = Channel<Message>(Channel.UNLIMITED)
+        val pushSender = FcmPushSender.forDeliveryTest(
+            { FcmTokenStore.DeviceRegistration("synthetic-typing-reg", null) },
+            { pushes.trySend(it) },
+        )
+        val manager = ConnectionManager(pushSender)
+
+        manager.routeMessage(user, """{"type":"encrypted_message","envelope":"AAAA","liveOnly":true}""")
+
+        assertEquals(0L, queueSize("delivery", user))
+        assertEquals(0L, queueSize("message", user))
+
+        val receipt = envelope("receipt").dropLast(1) + ""","suppressPush":true}"""
+        manager.routeMessage(user, receipt)
+        assertEquals(1L, queueSize("delivery", user))
+        assertNull(withTimeoutOrNull(200) { pushes.receive() })
+
+        manager.routeMessage(user, envelope("real-message"))
+        withTimeout(5_000) { pushes.receive() }
+        assertEquals(2L, queueSize("delivery", user))
     }
 
     @Test

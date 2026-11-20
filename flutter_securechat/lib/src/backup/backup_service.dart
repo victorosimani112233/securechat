@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
+import '../chat/conversation_preview.dart';
+import '../storage/storage_entities.dart';
 import '../services/session_store.dart';
 import '../settings/local_data_owner_guard.dart';
 import '../storage/secure_chat_database.dart';
@@ -83,13 +85,32 @@ class BackupService {
     final compressed = gzip.encode(utf8.encode(jsonEncode(root)));
     final encrypted = await _crypto.encrypt(compressed, password);
     await _backupDirectory.create(recursive: true);
+    final staging = await _backupDirectory.createTemp('.writing-');
+    final suffix = staging.uri.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .last;
     final now = DateTime.now();
     final name =
         'elcim_backup_${_four(now.year)}${_two(now.month)}${_two(now.day)}_'
-        '${_two(now.hour)}${_two(now.minute)}${_two(now.second)}.$extension';
-    final file = File('${_backupDirectory.path}/$name');
-    await file.writeAsBytes(encrypted, flush: true);
-    return file;
+        '${_two(now.hour)}${_two(now.minute)}${_two(now.second)}_${suffix.substring('.writing-'.length)}.$extension';
+    try {
+      final temp = File('${staging.path}/payload');
+      await temp.writeAsBytes(encrypted, flush: true);
+      if (_session.userId != profile.userId) {
+        throw const FormatException('Account changed during backup');
+      }
+      var target = File('${_backupDirectory.path}/$name');
+      var collision = 0;
+      while (await target.exists()) {
+        final stem = name.substring(0, name.length - extension.length - 1);
+        target = File(
+          '${_backupDirectory.path}/$stem-${++collision}.$extension',
+        );
+      }
+      return await temp.rename(target.path);
+    } finally {
+      if (await staging.exists()) await staging.delete(recursive: true);
+    }
   }
 
   Future<List<File>> localBackups() async {
@@ -266,6 +287,41 @@ class BackupService {
       if (rows is! List || rows.any((row) => row is! Map)) {
         throw FormatException('Invalid history collection: ${entry.key}');
       }
+    }
+    // A portable history can outlive both the timer and the one-time view.
+    // Rebuild previews from eligible messages, including on legacy import.
+    final latest = <String, MessageEntity>{};
+    final unread = <String, int>{};
+    result['messages'] = [
+      for (final row in result['messages'] as List)
+        if (row['isViewOnce'] != true && row['expiresAt'] == null) row,
+    ];
+    for (final row in result['messages'] as List) {
+      final message = MessageEntity.fromJson(
+        (row as Map).cast<String, Object?>(),
+      );
+      final id = message.conversationId;
+      if (latest[id] == null || latest[id]!.timestamp <= message.timestamp) {
+        latest[id] = message;
+      }
+      if (!message.isOutgoing && message.status != StorageMessageStatus.read) {
+        unread[id] = (unread[id] ?? 0) + 1;
+      }
+    }
+    for (final row in result['conversations'] as List) {
+      final message = latest[row['id']];
+      row['lastMessage'] = message == null
+          ? null
+          : conversationPreview(
+              content: message.content,
+              isViewOnce: false,
+              contentType: message.contentType,
+            );
+      row['lastMessageTimestamp'] = message?.timestamp;
+      row['lastMessageType'] = message?.contentType.name;
+      row['lastMessageOutgoing'] = message?.isOutgoing ?? false;
+      row['lastMessageStatus'] = message?.status.name;
+      row['unreadCount'] = unread[row['id']] ?? 0;
     }
     for (final key in const [
       'identities',

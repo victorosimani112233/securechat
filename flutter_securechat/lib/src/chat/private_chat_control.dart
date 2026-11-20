@@ -21,6 +21,7 @@ const _privateControlTypes = <String>{
   'shared_profile_name',
   'view_once_opened',
   'session_reset_request',
+  'missed_call',
 };
 
 bool isPrivateChatControl(String plaintext) =>
@@ -119,6 +120,8 @@ Future<bool> sendPrivateChatControl({
   required CryptoService crypto,
   required SignalingService signaling,
   required SignalMessage control,
+  bool liveOnly = false,
+  bool silentPush = false,
 }) async {
   final plaintext = encodePrivateChatControl(control);
   final envelope = await crypto.encryptDirect(
@@ -131,6 +134,9 @@ Future<bool> sendPrivateChatControl({
       recipientId: control.recipientId,
       timestamp: control.timestamp,
       envelope: envelope,
+      liveOnly: liveOnly,
+      silentPush: silentPush,
+      suppressPush: !silentPush,
     ),
   );
 }

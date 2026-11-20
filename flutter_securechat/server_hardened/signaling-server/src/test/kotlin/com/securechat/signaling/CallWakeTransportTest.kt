@@ -66,6 +66,7 @@ class CallWakeTransportTest {
         hintKey: ByteArray?,
         responses: MutableList<ApnsVoipPushSender.Response>? =
             mutableListOf(ApnsVoipPushSender.Response(200, "")),
+        voipKey: ByteArray? = null,
     ): Harness {
         val fcmMessages = mutableListOf<Message>()
         val removed = mutableListOf<String>()
@@ -74,6 +75,7 @@ class CallWakeTransportTest {
             FcmPushSender.forCallWakeTest(
                 registrationLookup = { FcmTokenStore.DeviceRegistration("fcm-token", hintKey) },
                 voipTokenLookup = { voipToken },
+                voipHintKey = voipKey,
                 voipTokenRemover = { removed.add(it) },
                 voipSender = recorder?.let { voipSender(it) },
                 messageSender = { fcmMessages.add(it) },
@@ -119,6 +121,26 @@ class CallWakeTransportTest {
 
         assertTrue(harness.recorder!!.requests.isEmpty())
         assertEquals(1, harness.fcmMessages.size)
+    }
+
+    @Test
+    fun `a PushKit key binds the offer reference even without an FCM hint key`() = runBlocking {
+        val harness = harness(voipToken, null, voipKey = hintKey)
+        val ref = "offer-" + "a".repeat(64)
+        assertTrue(harness.sender.sendWakeUpPush(user, "sdp_offer", false, null, ref))
+        val body = kotlinx.serialization.json.Json.parseToJsonElement(harness.recorder!!.requests.single().body)
+            as kotlinx.serialization.json.JsonObject
+        val encoded = (body.getValue("r") as kotlinx.serialization.json.JsonPrimitive).content
+        assertFalse(encoded.contains(ref))
+        val raw = java.util.Base64.getDecoder().decode(encoded)
+        val key = javax.crypto.Mac.getInstance("HmacSHA256").run {
+            init(javax.crypto.spec.SecretKeySpec(hintKey, "HmacSHA256"))
+            doFinal("elcim.call-reference.v1".toByteArray())
+        }
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+        assertEquals(ref, cipher.doFinal(raw.copyOfRange(12, raw.size)).toString(Charsets.UTF_8))
     }
 
     @Test

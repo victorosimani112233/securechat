@@ -121,6 +121,7 @@ class SecureChatBackgroundRuntime {
 
   static Future<SecureChatBackgroundRuntime> open({
     String? executingPlanId,
+    bool systemShowsNotification = false,
   }) async {
     final resources = AppResourceScope();
     var bootstrapComplete = false;
@@ -315,7 +316,7 @@ class SecureChatBackgroundRuntime {
           _logBackgroundFailure('BG-NOTIF', operation, error, stackTrace);
         },
       );
-      await notifications.start();
+      if (!systemShowsNotification) await notifications.start();
       // A background isolate never has a visible conversation. Leaving the
       // coordinator in its foreground default would make notifications silent.
       notifications.setAppForeground(false);
@@ -611,7 +612,7 @@ Future<bool> processScheduledBackgroundPlan({
 }) async {
   final plan = await dao.getById(planId);
   if (plan == null || !plan.isEnabled) return true;
-  return service.processPlan(planId);
+  return service.processPlan(planId, onlyWhenDue: true);
 }
 
 /// Observes persisted receipts, including commits from another runtime. A
@@ -865,6 +866,7 @@ class SenderKeyRotationService {
             recipientId: member,
             timestamp: DateTime.now(),
             envelope: envelope,
+            suppressPush: true,
           ),
         );
         if (!sent) return false;

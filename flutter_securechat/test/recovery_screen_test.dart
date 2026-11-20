@@ -382,6 +382,26 @@ void main() {
     expect(recovery.verifications, 1);
   });
 
+  testWidgets(
+    'a rejected code can be retried without requesting another email',
+    (tester) async {
+      final recovery = _Recovery()
+        ..verificationError = const AuthApiException(
+          'recovery_rejected',
+          statusCode: 400,
+        );
+      await pumpScreen(tester, RecoveryEnrollmentScreen(coordinator: recovery));
+      await request(tester);
+      await verify(tester);
+      expect(find.byKey(const ValueKey('recovery-code')), findsOneWidget);
+      recovery.verificationError = null;
+      await verify(tester);
+      expect(recovery.bound, isTrue);
+      expect(recovery.requests, 1);
+      expect(recovery.verifications, 2);
+    },
+  );
+
   testWidgets('enrollment status error never enables first binding', (
     tester,
   ) async {

@@ -120,6 +120,7 @@ class ProfileNameSharingService {
         recipientId: recipientId,
         timestamp: now,
         envelope: envelope,
+        suppressPush: true,
       );
       final sent = await (send == null
           ? _signaling.send(signal)

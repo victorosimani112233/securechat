@@ -121,6 +121,9 @@ jobs:
       - name: Test
         run: flutter test --no-pub --reporter expanded
 
+      - name: Delivery and expiry regressions
+        run: flutter test --no-pub qa/delivery_consistency_test.dart qa/message_expiry_audit_test.dart
+
       # Atlanan test sayisi, FFI testlerinin sessizce kosmamasini yakalar.
       - name: FFI testleri atlanmadi mi
         run: |

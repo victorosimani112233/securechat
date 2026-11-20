@@ -731,8 +731,15 @@ mod tests {
             let bob_keys: serde_json::Value =
                 serde_json::from_str(&take_string(sc_account_generate_one_time_keys(bob, 1)))
                     .expect("json");
-            let bob_otk = bob_keys.as_object().expect("obje").values().next()
-                .expect("anahtar").as_str().expect("b64").to_owned();
+            let bob_otk = bob_keys
+                .as_object()
+                .expect("obje")
+                .values()
+                .next()
+                .expect("anahtar")
+                .as_str()
+                .expect("b64")
+                .to_owned();
             let identity = |account: *const Account| -> String {
                 let keys: serde_json::Value =
                     serde_json::from_str(&take_string(sc_account_identity_keys(account)))
@@ -750,12 +757,11 @@ mod tests {
             ))
             .expect("json");
             let body = envelope["body"].as_str().expect("body").to_owned();
-            let prekey_b64 = match OlmMessage::from_parts(0, &B64.decode(&body).expect("b64"))
-                .expect("mesaj")
-            {
-                OlmMessage::PreKey(message) => message.to_base64(),
-                _ => panic!("PreKey bekleniyordu"),
-            };
+            let prekey_b64 =
+                match OlmMessage::from_parts(0, &B64.decode(&body).expect("b64")).expect("mesaj") {
+                    OlmMessage::PreKey(message) => message.to_base64(),
+                    _ => panic!("PreKey bekleniyordu"),
+                };
 
             // Bob baska bir kimligi (mallory) pinlemis.
             let mut out: *mut Session = ptr::null_mut();
@@ -768,7 +774,11 @@ mod tests {
             assert!(result.is_null());
             assert!(out.is_null());
             assert_eq!(sc_last_error_code(), ERROR_IDENTITY_MISMATCH);
-            assert_eq!(sc_account_stored_one_time_key_count(bob), 1, "OTK tuketilmemeli");
+            assert_eq!(
+                sc_account_stored_one_time_key_count(bob),
+                1,
+                "OTK tuketilmemeli"
+            );
 
             // Kimlik onaylandiktan sonra AYNI mesaj cozulur.
             let decrypted = take_string(sc_account_create_inbound_session(

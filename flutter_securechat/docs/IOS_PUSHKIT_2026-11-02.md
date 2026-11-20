@@ -120,19 +120,40 @@ APNS_VOIP_KEY_P8_FILE   /run/secrets/apns_voip_key.p8     # gizli
 APNS_VOIP_KEY_ID        ABCDE12345
 APNS_VOIP_TEAM_ID       TEAM123456
 APNS_VOIP_TOPIC         com.elcim.app.voip
-APNS_VOIP_HOST          api.sandbox.push.apple.com        # TestFlight/dev icin
-                        api.push.apple.com                # production (varsayilan)
+APNS_VOIP_HOST          api.push.apple.com                # TestFlight / App Store (varsayilan)
+# Gelistirme profiliyle imzalanmis cihaz derlemesi icin:
+# APNS_VOIP_HOST        api.sandbox.push.apple.com
 ```
 
 Bunlarin **hepsi** ya da **hicbiri** verilir. Yarim yapilandirma startup'ta
 `IllegalArgumentException` ile reddedilir — bilerek, cunku "VoIP acik
 saniliyor ama push hic gitmiyor" durumu kapali olmaktan daha kotudur.
 
-> Sandbox ve production ayri APNs ortamlaridir. Xcode'dan dogrudan kurulan bir
-> build sandbox token'i uretir, TestFlight ve App Store build'leri production
-> token'i uretir. Ortamlar karistirilirsa Apple `BadDeviceToken` doner.
-> `entitlements` icindeki `aps-environment` bunu belirler ve build
-> yapilandirmasina gore `$(APS_ENVIRONMENT)` ile geliyor.
+> Sandbox ve production ayri APNs ortamlaridir. Gelistirme profiliyle
+> imzalanmis bir build sandbox token'i uretir; TestFlight ve App Store
+> build'leri production token'i uretir. Esas olan son imzali uygulamanin
+> `aps-environment` yetkisidir. Ortamlar karistirilirsa Apple
+> `BadDeviceToken` donebilir. Sunucu host'u baslangicta okur; ayar
+> degisikliginden sonra signaling sureci yeniden baslatilmalidir.
+> Gecersiz sayilan token sunucudan silinmisse, uygulamayi tamamen kapatip
+> yeniden acmak token kaydini yeniler; uygulamayi silmek gerekmez.
+>
+> Kaynak: [Apple — APS Environment Entitlement](https://developer.apple.com/documentation/BundleResources/Entitlements/aps-environment).
+
+2026-11-19 TestFlight incelemesinde bu uyusmazlik canli sunucuda dogrulandi:
+hem `dev.env` hem calisan Java surecinin ortami sandbox host'unu kullaniyordu.
+Sayaclarda bir `TOKEN_INVALID` sonucu vardi; HTTP gerekcesi production log
+seviyesinde kayitli olmadigindan bunun `BadDeviceToken` oldugu ayrica
+kanitlanmadi. Token reddinde `FcmPushSender` ilgili VoIP kaydini siliyor;
+istemcinin ayni surecte 24 saatlik kayit onbellegi oldugundan yeniden acilis
+bu durumda onemli.
+
+Host `api.push.apple.com` olarak degistirildi, ayar dosyasi yedeklendi ve
+**ayni JAR** yeniden baslatildi. Calisan surecin production host'u kullandigi,
+`/health` HTTP 200 ve JAR ozetinin degismedigi dogrulandi. Team ID de
+`ios_testflight.sh` varsayilaniyla eslesiyor. Bu degisiklik iOS build'i veya
+TestFlight incelemesi gerektirmiyor. Kilitli cihazda gercek arama ve kabul/ret
+dogrulamasi henuz bekliyor; APNs HTTP 200 tek basina cihaz teslim kaniti degil.
 
 ---
 

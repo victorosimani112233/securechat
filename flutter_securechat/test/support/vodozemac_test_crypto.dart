@@ -45,7 +45,7 @@ class OlmBundleDirectory implements OlmPreKeyBundleProvider {
 
 /// Bir tarafin yayinlayacagi bundle: kimlik + taze tek kullanimlik anahtar.
 Future<OlmPreKeyBundle> publishTestBundle(VodozemacProtocolStore store) =>
-    store.withAccount((account) async {
+    store.withAccount((account) {
       final keys = account.identityKeys();
       final oneTime = account.generateOneTimeKeys(1);
       account.markKeysAsPublished();

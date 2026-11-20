@@ -178,7 +178,7 @@ void main() {
     test('local account identity change invalidates the review', () async {
       final review = await f.crypto.reviewPeerIdentity('peer');
       await f.database.vodozemacAccount.delete();
-      await f.store.withAccount((_) async {});
+      await f.store.withAccount((_) {});
       await expectLater(
         f.crypto.approvePeerIdentity(review),
         throwsA(isA<PeerIdentityReviewStaleException>()),
@@ -416,7 +416,7 @@ class _Fixture {
         masterKey,
         libraryPath,
       );
-      await store.withAccount((_) async {});
+      await store.withAccount((_) {});
       return (database, store);
     }
 

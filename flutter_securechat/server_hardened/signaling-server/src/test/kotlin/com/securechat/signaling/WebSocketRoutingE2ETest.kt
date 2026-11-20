@@ -141,6 +141,23 @@ class WebSocketRoutingE2ETest {
         found
     }
 
+    @Test
+    fun `hangup acknowledgment is addressed to the caller`() = e2e {
+        val (caller, token) = newAccount()
+        val (peer, _) = newAccount()
+        val session = connect(caller, token)
+        try {
+            session.send(Frame.Text("""{"type":"call_control","action":"HANGUP","recipientId":"$peer","messageId":"end-1"}"""))
+            val ack = json.parseToJsonElement(requireNotNull(session.awaitFrame("call_control_ack"))).jsonObject
+            assertEquals("server", ack["senderId"]?.jsonPrimitive?.content)
+            assertEquals(caller, ack["recipientId"]?.jsonPrimitive?.content)
+            assertEquals("end-1", ack["messageId"]?.jsonPrimitive?.content)
+            assertEquals("HANGUP", ack["action"]?.jsonPrimitive?.content)
+        } finally {
+            session.close()
+        }
+    }
+
     // ---------------- Presence ----------------
 
     @Test

@@ -55,7 +55,7 @@ void main() {
     // acilir; acilis hatasi da ayni try icinde loglanir.
     final guarded = source.indexOf('BackgroundRunGuard.run(', tryBlock);
     final runtimeOpen = source.indexOf(
-      'await SecureChatBackgroundRuntime.open()',
+      'await SecureChatBackgroundRuntime.open(',
       guarded,
     );
     final failureLog = source.indexOf("debugPrint('BG-RUNTIME FAIL:");

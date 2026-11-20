@@ -54,6 +54,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
   bool _pendingCallOpen = false;
   String? _pendingIncomingCallId;
   bool _isForeground = true;
+  String? _notificationPermissionAccount;
 
   @override
   void initState() {
@@ -90,7 +91,6 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
     _credentialsExpiredSubscription = widget.container.auth?.credentialsExpired
         .listen((_) => _showSessionExpired());
     WidgetsBinding.instance.addObserver(this);
-    _requestNotificationPermissionOnce();
     final lifecycle = widget.container.lifecycleRuntime;
     if (lifecycle != null) {
       _runLifecycle(lifecycle.enterForeground());
@@ -102,23 +102,15 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
     }
   }
 
-  /// Bildirim iznini bir kez ister.
-  ///
-  /// `AppPermission.notifications` tanimliydi ama hicbir yerden
-  /// cagrilmiyordu; sonucta iOS'ta izin HIC istenmiyordu. Izin olmayinca
-  /// APNs jetonu olusmuyor, `FirebaseMessaging.getToken()`
-  /// `FirebaseException` atiyor ve sunucuda FCM kaydi ile push ipucu
-  /// anahtari hic yaratilmiyordu: iOS'ta mesaj bildirimi gelmiyor, arama
-  /// push'unun ipucu bos (`hint=false`) geliyor ve arayan kimligi
-  /// cozulemiyor. VoIP aramasinin calmasi bunu gizliyordu -- PushKit
-  /// bildirim izni gerektirmiyor.
-  ///
-  /// Sistem istemi yalniz bir kez cikar; reddedilirse tekrar sorulmaz ve
-  /// bu cagri sessizce false doner.
+  /// Request permission when a signed-in user reaches the foreground home.
+  /// At widget startup a newly installed app may still be awaiting sign-in.
   void _requestNotificationPermissionOnce() {
     final coordinator = widget.container.pushRuntime?.coordinator;
-    if (coordinator == null) return;
-    if (widget.container.session.userId == null) return;
+    final session = widget.container.session;
+    if (!_isForeground || coordinator == null || !session.isLoggedIn) return;
+    final userId = session.userId;
+    if (userId == null || _notificationPermissionAccount == userId) return;
+    _notificationPermissionAccount = userId;
     unawaited(
       coordinator.requestPermissionAndRegister().catchError(
         (Object _, StackTrace __) => false,
@@ -143,6 +135,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _isForeground = true;
+      if (_activeRoute == '/') _requestNotificationPermissionOnce();
       _onCallSessionChanged(
         widget.container.mediaRuntime?.calls.currentSession,
       );
@@ -313,6 +306,12 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
 
   void _onRouteChanged(String? routeName) {
     _activeRoute = routeName;
+    if (routeName == '/') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _activeRoute == '/')
+          _requestNotificationPermissionOnce();
+      });
+    }
     _scheduleIncomingCallOpen();
     if (routeName == null || routeName == '/launch') return;
     final pending = _pendingNotificationConversationId;

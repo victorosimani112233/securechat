@@ -72,7 +72,7 @@ workflows:
       xcode: 26.0
       cocoapods: default
       vars:
-        BUNDLE_ID: "com.securechat.app"
+        BUNDLE_ID: "com.elcim.app"
         IOS_SIMULATOR_NAME: "iPhone 16 Pro"
         SECURECHAT_FIREBASE_IOS_APP_ID: "1:791820453236:ios:989a9c79e4e79ec3685821"
         SECURECHAT_API_BASE_URL: "https://94.73.180.226"
@@ -107,7 +107,7 @@ workflows:
               exit 2
             }
           done
-          test "$BUNDLE_ID" = com.securechat.app
+          test "$BUNDLE_ID" = com.elcim.app
       - name: Resolve locked Flutter dependencies
         script: |
           flutter config --enable-swift-package-manager
@@ -126,6 +126,7 @@ workflows:
           app-store-connect fetch-signing-files "$BUNDLE_ID" \
             --type IOS_APP_STORE \
             --create
+          app-store-connect fetch-signing-files "$BUNDLE_ID.sounds" --type IOS_APP_STORE --create
           keychain add-certificates
           xcode-project use-profiles
       - name: Build signed candidate after simulator gate

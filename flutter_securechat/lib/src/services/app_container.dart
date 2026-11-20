@@ -41,6 +41,7 @@ import '../crypto/vodozemac/vodozemac_protocol_store.dart';
 import '../debug/notification_debug_harness.dart';
 import '../diagnostics/crash_reporter.dart';
 import '../domain/send_message_use_case.dart';
+import '../notifications/ios_sound_policy.dart';
 import '../export/export_audit_service.dart';
 import '../groups/group_management_service.dart';
 import '../groups/private_group_call_routes.dart';
@@ -48,6 +49,7 @@ import '../groups/private_group_control.dart';
 import '../incoming/incoming_message_handler.dart';
 import '../l10n/service_strings.dart';
 import '../media/call_manager.dart';
+import '../media/call_models.dart';
 import '../media/call_tone_service.dart';
 import '../media/encrypted_call_signaling.dart';
 import '../media/file_transfer_manager.dart';
@@ -436,12 +438,14 @@ class AppContainer {
         crypto: SecureChatCrypto.open(),
         pickleKey: await VodozemacProtocolStore.derivePickleKey(keyBytes),
       );
+      Future<String?> Function()? refreshAuthenticatedSession;
       final preKeyPublisher = OlmPreKeyPublisher(
         database: database,
         store: vodozemacStore,
         apiBaseUrl: Uri.parse(config.apiBaseUrl),
         httpClient: httpClients.create(),
         accessTokenProvider: () async => session.accessToken,
+        refreshAccessToken: () async => refreshAuthenticatedSession?.call(),
         // Olm hesabini YALNIZ bu yol yaratir. Arka plan gorevi de yayin
         // yapiyor ama kendi veritabani anlik goruntusuyle calisiyor;
         // ikisi de yaratabilseydi birbirinin hesabini ezer ve her yayin
@@ -479,6 +483,7 @@ class AppContainer {
           apiBaseUrl: Uri.parse(config.apiBaseUrl),
           httpClient: httpClients.create(),
           accessTokenProvider: () async => session.accessToken,
+          refreshAccessToken: () async => refreshAuthenticatedSession?.call(),
         ),
         // Karsi tarafin kimlik anahtari degistiginde yeni kimlik otomatik
         // kabul edilmez. Olay teshise ve kullaniciya bildirilir; oturum
@@ -611,6 +616,8 @@ class AppContainer {
       final pushCoordinator = pushTransport == null
           ? null
           : PushCoordinator(
+              refreshAccessToken: () async =>
+                  refreshAuthenticatedSession?.call(),
               transport: pushTransport,
               api: PushTokenApi(
                 baseUrl: config.apiBaseUrl,
@@ -635,10 +642,6 @@ class AppContainer {
       // push'u kapatilmis uygulamaya teslim etmiyor, bu yuzden cagrilar
       // ayri bir PushKit tokeni uzerinden gelir. Android'de boyle bir
       // tasima yok; kanal da yok.
-      // Oturum yenileme asagida kurulan AuthCoordinator'dan gelir. Bildirimi
-      // VoIP blogundan ONCE: ilk baglantiyi uyandirma kurabiliyor ve onun da
-      // yenileme geri cagrisina ihtiyaci var.
-      Future<String?> Function()? refreshForAttachments;
       // Uyandirmanin soketi acmasina, arama dinleyicisi KURULDUKTAN sonra
       // izin verilir. `initialize()` burada baslatilmaz: bkz. asagidaki
       // `startVoipPush`.
@@ -660,7 +663,13 @@ class AppContainer {
           ),
           session: session,
           signaling: signaling,
-          refreshToken: () async => refreshForAttachments?.call(),
+          refreshToken: () async => refreshAuthenticatedSession?.call(),
+          hasIncomingCall: () {
+            final call = callManager.currentSession;
+            return call != null &&
+                !call.isTerminal &&
+                call.direction == CallDirection.incoming;
+          },
           onAsyncFailure: reportAsyncFailure,
         );
         voipCoordinator.onConnectFailed(() async {
@@ -785,6 +794,7 @@ class AppContainer {
               recipientId: recipientId,
               timestamp: DateTime.now(),
               envelope: envelope,
+              suppressPush: true,
             ),
           );
         } catch (_) {
@@ -808,6 +818,14 @@ class AppContainer {
         iceServers: HttpIceServerProvider(
           apiBaseUrl: config.apiBaseUrl,
           accessTokenProvider: () async => session.accessToken,
+          refreshAccessToken: () async => refreshAuthenticatedSession?.call(),
+          onFallback: (reason) => unawaited(
+            reportAsyncFailure(
+              'call-manager.ice-configuration-fallback',
+              StateError(reason),
+              StackTrace.current,
+            ).catchError((Object _) {}),
+          ),
           client: httpClients.create(),
         ),
         callLogs: database.callLogs,
@@ -882,7 +900,7 @@ class AppContainer {
           baseUri: Uri.parse(config.apiBaseUrl),
           client: httpClients.create(),
           accessToken: () async => session.accessToken,
-          refreshAccessToken: () async => refreshForAttachments?.call(),
+          refreshAccessToken: () async => refreshAuthenticatedSession?.call(),
         ),
         canReceiveBlobs: (recipients) =>
             peerCapabilities.allSupport(recipients, blobAttachmentCapability),
@@ -940,7 +958,7 @@ class AppContainer {
           diagnostics.setUserId(userId);
         },
       );
-      refreshForAttachments = authCoordinator.refreshAccessToken;
+      refreshAuthenticatedSession = authCoordinator.refreshAccessToken;
       // Arama dinleyicisi (CallManager) ve jeton yenileme artik hazir:
       // uyandirma buradan baslatilir.
       if (startVoipPush != null) unawaited(startVoipPush());
@@ -951,11 +969,15 @@ class AppContainer {
         session: session,
         groupControls: privateGroupControls,
         offlineQueue: offlineQueue,
+        refreshAccessToken: authCoordinator.refreshAccessToken,
       );
       final permissions = AppPermissionService(
         MobileAppPermissionPlatform(
           contacts: contacts,
-          requestNotifications: pushCoordinator?.requestPermissionAndRegister,
+          requestNotifications: pushCoordinator == null
+              ? null
+              : () async => (await pushCoordinator.requestRegistration())
+                    .permissionGranted,
         ),
       );
       final stuckMessageRecovery = StuckMessageRecovery(database);
@@ -997,12 +1019,35 @@ class AppContainer {
           await messageNotifications.waitForIdle();
         }
       });
+      final iosSoundPolicy = Platform.isIOS ? IosSoundPolicy(session) : null;
+      if (iosSoundPolicy != null) {
+        Future<void> refreshPolicy() async =>
+            iosSoundPolicy.updateConversations(
+              database.conversations.notificationPreferences(),
+            );
+        database.conversations.onSoundPolicyChanged = refreshPolicy;
+        final subscription = database.conversations.changes
+            .asyncMap((_) => refreshPolicy())
+            .listen(
+              (_) {},
+              onError: (Object error, StackTrace stack) {
+                unawaited(
+                  reportAsyncFailure('notification.sound-policy', error, stack),
+                );
+              },
+            );
+        resources.register('notification-sound-policy', () async {
+          database.conversations.onSoundPolicyChanged = null;
+          await subscription.cancel();
+        });
+      }
       final settingsService = SettingsService(
         session: session,
         signaling: signaling,
         scheduledMessages: scheduledMessages,
         profileDirectory: Directory('${support.path}/profile'),
         clearNotifications: messageNotifications.clear,
+        publishSound: iosSoundPolicy?.publish,
       );
       onStage?.call('platform-preferences');
       await settingsService.applyPlatformPreferences();
@@ -1022,9 +1067,9 @@ class AppContainer {
         session: session,
         signaling: signaling,
         signalingUrl: config.signalingUrl,
-        callActivity: callManager.sessions.map(
-          (call) => call != null && !call.isTerminal,
-        ),
+        // A terminal session still owns the socket until HANGUP delivery
+        // and cleanup finish. This also covers closing from the lock screen.
+        callActivity: callManager.sessions.map((call) => call != null),
         transferActivity: fileTransfers.activity,
         // Uyandirma ile arka planda acilan uygulama kendi soketini
         // kapatmasin: teklif o sokete bosaltiliyor ve sunucu onu kuyruktan

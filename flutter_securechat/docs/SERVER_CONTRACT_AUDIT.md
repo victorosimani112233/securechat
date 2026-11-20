@@ -55,7 +55,7 @@ Otorite sunucudur. Her route icin **kodda calisan guard** ayristirilir ve tablod
 ## Signal codec
 
 - Sunucunun siniflandirdigi tur: 11 (`MessageTypes.kt`: TRANSIENT, PENDING_CALL, FILE_TRANSFER)
-- Flutter istemcisinin urettigi tur: 34
+- Flutter istemcisinin urettigi tur: 35
 - Sunucu siniflandiriyor ama istemci uretmiyor: audio_data, video_data
 
 ### Acikca reddedilen turler

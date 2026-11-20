@@ -6,6 +6,7 @@ import '../../services/peer_identity_review_service.dart';
 import '../../storage/secure_chat_database.dart';
 import '../../storage/storage_entities.dart';
 import '../plaintext_padding.dart';
+import '../incoming_delivery.dart';
 import 'securechat_crypto_ffi.dart';
 import 'vodozemac_protocol_store.dart';
 
@@ -78,7 +79,7 @@ class _AsyncKeyedMutex {
 /// islem basarisiz olur ve mesaj gonderilmez.
 class VodozemacCryptoService
     implements
-        CryptoService,
+        ResumableMessageCrypto,
         GroupCryptoService,
         PeerSessionRecovery,
         PeerIdentityReviewService {
@@ -183,14 +184,13 @@ class VodozemacCryptoService
         }
       });
 
-  Future<Uint8List> _localIdentityBytes() =>
-      _store.withAccount((account) async {
-        final keys = account.identityKeys();
-        return Uint8List.fromList([
-          ...base64Decode(base64.normalize(keys['ed25519']!)),
-          ...base64Decode(base64.normalize(keys['curve25519']!)),
-        ]);
-      });
+  Future<Uint8List> _localIdentityBytes() => _store.withAccount((account) {
+    final keys = account.identityKeys();
+    return Uint8List.fromList([
+      ...base64Decode(base64.normalize(keys['ed25519']!)),
+      ...base64Decode(base64.normalize(keys['curve25519']!)),
+    ]);
+  });
 
   Future<OlmPreKeyBundle> _requireBundle(String peerId) async {
     final bundle = await _preKeyBundles.fetch(peerId);
@@ -265,17 +265,19 @@ class VodozemacCryptoService
       );
     }
 
-    await _store.withAccount((account) async {
-      final session = account.createOutboundSession(
-        theirIdentityKey: bundle.identityKey,
-        theirOneTimeKey: bundle.oneTimeKey,
-      );
-      try {
-        await _store.persistNewSession(recipientId, session);
-      } finally {
-        session.dispose();
-      }
-    });
+    await _database.writeProtocol(
+      (tx) => _store.updateAccount(tx, (account) {
+        final session = account.createOutboundSession(
+          theirIdentityKey: bundle.identityKey,
+          theirOneTimeKey: bundle.oneTimeKey,
+        );
+        try {
+          _store.saveSession(tx, recipientId, session);
+        } finally {
+          session.dispose();
+        }
+      }),
+    );
     return true;
   }
 
@@ -337,8 +339,7 @@ class VodozemacCryptoService
     final envelope = await _store.withSession(
       recipientId,
       sessionIds.first,
-      (session) async =>
-          session.encrypt(Uint8List.fromList(utf8.encode(plaintext))),
+      (session) => session.encrypt(Uint8List.fromList(utf8.encode(plaintext))),
     );
     return '$directPrefix${envelope.type}:${envelope.body}';
   });
@@ -347,13 +348,19 @@ class VodozemacCryptoService
   Future<String> decryptDirect({
     required String senderId,
     required String envelope,
+    IncomingDelivery? delivery,
   }) async => unpadPlaintext(
-    await _decryptDirect(senderId: senderId, envelope: envelope),
+    await _decryptDirect(
+      senderId: senderId,
+      envelope: envelope,
+      delivery: delivery,
+    ),
   );
 
   Future<String> _decryptDirect({
     required String senderId,
     required String envelope,
+    IncomingDelivery? delivery,
   }) => _operations.protect('direct:$senderId', () async {
     if (!envelope.startsWith(directPrefix)) {
       throw FormatException('Unsupported Olm envelope', envelope);
@@ -375,12 +382,14 @@ class VodozemacCryptoService
     // soylemiyor; denemek gerekiyor. Basarisiz deneme durumu YAZMAZ.
     Object? lastError;
     SecureChatCryptoException? duplicate;
-    for (final sessionId in await _store.sessionIdsForPeer(senderId)) {
+    final tried = await _store.sessionIdsForPeer(senderId);
+    for (final sessionId in tried) {
       try {
-        final plaintext = await _store.withSession(
+        final plaintext = await _store.decryptWithSession(
           senderId,
           sessionId,
-          (session) async => session.decrypt(message),
+          message,
+          delivery,
         );
         return utf8.decode(plaintext);
       } on SecureChatCryptoException catch (error) {
@@ -403,7 +412,7 @@ class VodozemacCryptoService
     // basarisiz olur ve bu bir oturum hatasi DEGILDIR.
     if (message.isPreKey && duplicate == null) {
       try {
-        return await _acceptInboundSession(senderId, message.body);
+        return await _acceptInboundSession(senderId, message, delivery, tried);
       } on SecureChatCryptoException catch (error) {
         if (error.kind == CryptoErrorKind.identityMismatch) {
           // Gonderen pinlenen kimlikten FARKLI bir kimlikle oturum kurmaya
@@ -415,7 +424,12 @@ class VodozemacCryptoService
           final accepted = await _acceptRotatedInboundIdentity(senderId);
           await _onPeerIdentityRotated?.call(senderId, blocked: !accepted);
           if (accepted) {
-            return await _acceptInboundSession(senderId, message.body);
+            return await _acceptInboundSession(
+              senderId,
+              message,
+              delivery,
+              tried,
+            );
           }
           throw PeerIdentityChangedException(senderId);
         }
@@ -429,7 +443,6 @@ class VodozemacCryptoService
     if (error == null) {
       // Hic oturum yok ve PreKey de degil: gonderenin yeni bir oturum
       // kurmasi gerekiyor.
-      await _store.deleteSessionsForPeer(senderId);
       throw SignalSessionUnusableException(
         peerId: senderId,
         cause: StateError('no Olm session for $senderId'),
@@ -497,7 +510,9 @@ class VodozemacCryptoService
 
   Future<String> _acceptInboundSession(
     String senderId,
-    String preKeyBody,
+    OlmEnvelope message,
+    IncomingDelivery? delivery,
+    List<String> tried,
   ) async {
     final pinned = await _database.identities.get(senderId);
     if (pinned == null) {
@@ -519,18 +534,32 @@ class VodozemacCryptoService
     // Pinlenen kimlik ed25519 || curve25519; oturum kurulumu ikinci yariyi
     // kullanir.
     final curve = base64Encode(identity!.identityKey.sublist(32));
-    return _store.withAccount((account) async {
-      final result = account.createInboundSession(
-        theirIdentityKey: curve,
-        preKeyMessageBase64: preKeyBody,
-      );
-      try {
-        await _store.persistNewSession(senderId, result.session);
-        return utf8.decode(result.plaintext);
-      } finally {
-        result.session.dispose();
-      }
-    });
+    return utf8.decode(
+      await _store.decryptIncoming(delivery, group: false, (tx) {
+        // A second engine can establish this same inbound session while the
+        // first-contact identity lookup is in flight.
+        for (final id
+            in tx.sessionIds(senderId).where((id) => !tried.contains(id))) {
+          try {
+            return _store.decryptStored(tx, senderId, id, message);
+          } on SecureChatCryptoException catch (error) {
+            if (error.kind == CryptoErrorKind.missingMessageKey) rethrow;
+          }
+        }
+        return _store.updateAccount(tx, (account) {
+          final result = account.createInboundSession(
+            theirIdentityKey: curve,
+            preKeyMessageBase64: message.body,
+          );
+          try {
+            _store.saveSession(tx, senderId, result.session);
+            return result.plaintext;
+          } finally {
+            result.session.dispose();
+          }
+        });
+      }),
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -546,7 +575,7 @@ class VodozemacCryptoService
   }) => _operations.protect('group:$groupId', () async {
     final sessionKey = await _store.withGroupSession(
       groupId,
-      (session) async => session.sessionKey,
+      (session) => session.sessionKey,
     );
     return '$distributionPrefix$groupId:$sessionKey';
   });
@@ -602,7 +631,7 @@ class VodozemacCryptoService
     required String groupId,
     required String plaintext,
   }) => _operations.protect('group:$groupId', () async {
-    final result = await _store.withGroupSession(groupId, (session) async {
+    final result = await _store.withGroupSession(groupId, (session) {
       final ciphertext = session.encrypt(
         Uint8List.fromList(utf8.encode(plaintext)),
       );
@@ -617,6 +646,7 @@ class VodozemacCryptoService
     required String senderId,
     required String groupId,
     required String envelope,
+    IncomingDelivery? delivery,
   }) => _operations.protect('group:$groupId', () async {
     if (!envelope.startsWith(groupPrefix)) {
       throw FormatException('Unsupported Megolm envelope', envelope);
@@ -633,6 +663,7 @@ class VodozemacCryptoService
       senderId: senderId,
       sessionId: parts[1],
       message: parts[2],
+      delivery: delivery,
     );
     return unpadPlaintext(utf8.decode(plaintext));
   });

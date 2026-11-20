@@ -150,6 +150,62 @@ class BackgroundCallDeliveryIntegrationTest {
     }
 
     @Test
+    fun `only one wake for an unacknowledged visible message and none after prompt ACK`() = scenario { manager, pushes ->
+        val recipient = account()
+        val caller = account()
+        val session = connect(recipient)
+        awaitOnline(manager, recipient.first)
+        fun deliver(id: Char, extra: String = "") =
+            signal("encrypted_message", caller.first, recipient.first).dropLast(1) +
+                ""","deliveryId":"${id.toString().repeat(43)}"$extra}"""
+        manager.routeMessage(recipient.first, deliver('A'))
+        val first = Json.parseToJsonElement(session.nextText()).jsonObject
+        assertTrue(manager.acknowledgeDelivery(recipient.first, first.getValue("deliveryToken").jsonPrimitive.content))
+        manager.routeMessage(recipient.first, deliver('B', ""","suppressPush":true"""))
+        session.nextText()
+        assertNull(withTimeoutOrNull(3_500) { pushes.receive() })
+        repeat(2) {
+            manager.routeMessage(recipient.first, deliver('C'))
+            session.nextText()
+        }
+        withTimeout(5_000) { pushes.receive() }
+        assertNull(withTimeoutOrNull(500) { pushes.receive() })
+        session.close()
+    }
+
+    @Test
+    fun `scoped offer survives two drains until the intended recipient acknowledges the same call`() = scenario { manager, _ ->
+        val caller = account()
+        val recipient = account()
+        val callerSocket = connect(caller)
+        val ref = "offer-" + "a".repeat(64)
+        val other = "offer-" + "b".repeat(64)
+        val offer = signal("sdp_offer", caller.first, recipient.first, System.currentTimeMillis() - 45_000)
+            .dropLast(1) + ""","offerRef":"$ref"}"""
+        manager.routeMessage(recipient.first, offer)
+        val first = connect(recipient)
+        assertEquals(offer, first.nextText())
+        first.close()
+        val second = connect(recipient)
+        assertEquals(offer, second.nextText())
+        fun ring(id: String) = signal("call_control", recipient.first, caller.first)
+            .dropLast(1) + ""","action":"RINGING","offerRef":"$id"}"""
+        second.send(Frame.Text(ring(other)))
+        assertEquals(other, Json.parseToJsonElement(callerSocket.nextText()).jsonObject.getValue("offerRef").jsonPrimitive.content)
+        assertEquals(listOf(offer), queue(recipient.first))
+        second.send(Frame.Text(ring(ref)))
+        assertEquals(ref, Json.parseToJsonElement(callerSocket.nextText()).jsonObject.getValue("offerRef").jsonPrimitive.content)
+        assertTrue(queue(recipient.first).isEmpty())
+        manager.setActiveCallSession(caller.first, recipient.first, other)
+        manager.clearActiveCallSession(caller.first, recipient.first, ref)
+        assertTrue(manager.hasActiveCallSession(caller.first, recipient.first))
+        manager.clearActiveCallSession(caller.first, recipient.first, other)
+        assertFalse(manager.hasActiveCallSession(caller.first, recipient.first))
+        second.close()
+        callerSocket.close()
+    }
+
+    @Test
     fun `message-only drain retains all call frames for a default capable reconnect`() = scenario { manager, _ ->
         val recipient = account()
         val caller = account()
@@ -221,7 +277,7 @@ class BackgroundCallDeliveryIntegrationTest {
         manager.setActiveCallSession(caller.first, recipient.first)
         manager.routeMessage(
             recipient.first,
-            signal("sdp_offer", caller.first, recipient.first, System.currentTimeMillis() - 31_000),
+            signal("sdp_offer", caller.first, recipient.first, System.currentTimeMillis() - 61_000),
         )
         val background = connect(recipient, "false")
         awaitOnline(manager, recipient.first)

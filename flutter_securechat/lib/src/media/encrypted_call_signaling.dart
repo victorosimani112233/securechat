@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 
 import '../chat/private_chat_control.dart';
 import '../core/signal_message.dart';
+import '../crypto/incoming_delivery.dart';
+import 'call_models.dart';
 import '../services/async_operation_tracker.dart';
 import '../services/crypto_service.dart';
 import '../services/signaling_service.dart';
@@ -105,13 +107,24 @@ class EncryptedCallSignaling implements SignalingService {
       _trace('pipeline failed on ${signal.runtimeType}: ${error.runtimeType}');
       // Raporlama da sinirli: sinirsiz beklerse arkasindaki HANGUP de
       // bekler ve kapatma gecikmesi raporlayicinin hizina baglanirdi.
-      await _report('call-signal.pipeline', error, stackTrace)
-          .timeout(pumpTimeout, onTimeout: () {});
+      await _report(
+        'call-signal.pipeline',
+        error,
+        stackTrace,
+      ).timeout(pumpTimeout, onTimeout: () {});
     }
   }
 
   @override
   Future<bool> send(SignalMessage message) async {
+    if (message is MissedCallSignal) {
+      return sendPrivateChatControl(
+        crypto: _crypto,
+        signaling: _inner,
+        control: message,
+        silentPush: true,
+      );
+    }
     if (!_isCallSignal(message) ||
         !await _capabilities.allSupport({
           message.recipientId,
@@ -149,10 +162,11 @@ class EncryptedCallSignaling implements SignalingService {
   /// olarak ya da baska bir kisiye yonlendiremez.
   static Map<String, Object?> _payload(SignalMessage signal) =>
       switch (signal) {
-        SdpOfferSignal(:final sdp) => {
+        SdpOfferSignal(:final sdp, :final callId) => {
           'type': signal.type,
           'to': signal.recipientId,
           'sdp': sdp,
+          if (callId != null) 'callId': callId,
         },
         SdpAnswerSignal(:final sdp) => {
           'type': signal.type,
@@ -183,6 +197,7 @@ class EncryptedCallSignaling implements SignalingService {
           sdp: '',
           // Gelen aramayi gostermek icin gereken tek bilgi; icerik degil.
           callType: signal.callType,
+          offerRef: signal.offerRef,
           e2ee: envelope,
         ),
         SdpAnswerSignal() => SdpAnswerSignal(
@@ -237,14 +252,33 @@ class EncryptedCallSignaling implements SignalingService {
       return signal;
     }
     try {
-      final plaintext = await _crypto.decryptDirect(
-        senderId: directDecryptionPeer(
-          envelope: envelope,
-          authenticatedSenderId: signal.senderId,
-          localRecipientId: signal.recipientId,
-        ),
+      final peer = directDecryptionPeer(
         envelope: envelope,
+        authenticatedSenderId: signal.senderId,
+        localRecipientId: signal.recipientId,
       );
+      final crypto = _crypto;
+      final ref = signal is SdpOfferSignal ? signal.offerRef : null;
+      final replayable =
+          ref != null && RegExp(r'^offer-[0-9a-f]{64}$').hasMatch(ref);
+      if (replayable &&
+          DateTime.now().difference(signal.timestamp) >
+              const Duration(seconds: 60))
+        return null;
+      final plaintext = replayable && crypto is ResumableMessageCrypto
+          ? await crypto.decryptDirect(
+              senderId: peer,
+              envelope: envelope,
+              delivery: IncomingDelivery(
+                token: ref,
+                sender: signal.senderId,
+                recipient: signal.recipientId,
+                envelope: envelope,
+                lifetime: const Duration(seconds: 60),
+                retain: (body) => body.startsWith(_prefix),
+              ),
+            )
+          : await crypto.decryptDirect(senderId: peer, envelope: envelope);
       if (!plaintext.startsWith(_prefix)) {
         throw const FormatException('Not a call signal');
       }
@@ -252,6 +286,11 @@ class EncryptedCallSignaling implements SignalingService {
           .cast<String, Object?>();
       if (json['type'] != signal.type || json['to'] != signal.recipientId) {
         throw const FormatException('Call signal binding mismatch');
+      }
+      if (ref != null &&
+          incomingDirectCallLogId(signal.senderId, json['callId'] as String?) !=
+              ref) {
+        throw const FormatException('Invalid offer reference');
       }
       // Dogrulanmis sifreli sinyal yetenegi kanitlar; yanit ve adaylar da
       // sifreli gider.
@@ -266,6 +305,8 @@ class EncryptedCallSignaling implements SignalingService {
           timestamp: signal.timestamp,
           sdp: json['sdp'] as String,
           callType: signal.callType,
+          callId: json['callId'] as String?,
+          offerRef: ref,
         ),
         SdpAnswerSignal() => SdpAnswerSignal(
           senderId: signal.senderId,

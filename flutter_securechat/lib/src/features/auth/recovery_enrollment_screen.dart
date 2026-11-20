@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../auth/account_recovery_coordinator.dart';
+import '../../auth/auth_api.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_container.dart';
 import 'recovery_form_screen.dart';
@@ -102,10 +103,13 @@ class _RecoveryEnrollmentScreenState extends State<RecoveryEnrollmentScreen> {
       await _run((recovery) async {
         try {
           await recovery.verifyEnrollment(_challenge!, _code.text);
-        } catch (_) {
+        } catch (error) {
           // The server may have committed before a response was lost.
           // Require a fresh status check before offering enrollment again.
-          if (mounted) setState(() => _step = _EnrollmentStep.checking);
+          final status = error is AuthApiException ? error.statusCode : null;
+          if (mounted && (status == null || status >= 500)) {
+            setState(() => _step = _EnrollmentStep.checking);
+          }
           rethrow;
         }
         if (!mounted) return;

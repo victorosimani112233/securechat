@@ -13,6 +13,7 @@ import 'profile_name_sharing_service.dart';
 import '../storage/storage_entities.dart';
 import 'contact_discovery_api.dart';
 import 'contact_index.dart';
+import 'private_contact_discovery.dart';
 
 export 'contact_discovery_api.dart';
 
@@ -26,6 +27,20 @@ class DeviceContact {
   final String displayName;
   final String phoneNumber;
   final String? avatarUri;
+
+  ContactEntity registeredContact(
+    String userId,
+    String phoneHash, {
+    int? lastSeen,
+  }) => ContactEntity(
+    id: userId,
+    phoneNumber: phoneNumber,
+    phoneHash: phoneHash,
+    displayName: displayName,
+    isRegistered: true,
+    avatarUri: avatarUri,
+    lastSeen: lastSeen,
+  );
 }
 
 abstract interface class DeviceContactsGateway {
@@ -185,6 +200,7 @@ class ContactService {
     required SessionStore session,
     PrivateGroupControlSender? groupControls,
     OfflineMessageQueue? offlineQueue,
+    Future<String?> Function()? refreshAccessToken,
     DateTime Function() now = DateTime.now,
   }) : _deviceContacts = deviceContacts,
        _api = api,
@@ -192,6 +208,7 @@ class ContactService {
        _session = session,
        _groupControls = groupControls,
        _offlineQueue = offlineQueue,
+       _refreshAccessToken = refreshAccessToken,
        _now = now;
 
   /// Otomatik eslemenin en sik araligi. Rehber ekrani her acildiginda tum
@@ -206,10 +223,12 @@ class ContactService {
   final SessionStore _session;
   final PrivateGroupControlSender? _groupControls;
   final OfflineMessageQueue? _offlineQueue;
+  final Future<String?> Function()? _refreshAccessToken;
   final DateTime Function() _now;
   DateTime? _lastDiscoveryAt;
   Set<String> _lastDiscoveryHashes = const {};
   String? _lastDiscoveryUser;
+  Future<void> _syncTail = Future.value();
 
   Stream<List<ContactEntity>> watchRegistered() =>
       _database.contacts.getRegistered();
@@ -248,131 +267,128 @@ class ContactService {
   /// sonucundan (telefon ozeti) ayiklanir; ayni numara bir kez listelenir.
   Future<List<DeviceContact>> loadInvitableContacts() async {
     if (!await _deviceContacts.requestPermission()) return const [];
+    final byHash = await _readPhonebook();
     final registeredHashes = {
-      for (final contact in await _database.contacts.getAllOnce())
-        if (contact.isRegistered && contact.phoneHash.isNotEmpty)
-          contact.phoneHash,
+      for (final c in await _database.contacts.getAllOnce())
+        if (c.isRegistered) c.phoneHash,
     };
-    final ownPhone = _session.phoneNumber;
-    final seen = <String>{
-      if (ownPhone != null && ownPhone.trim().isNotEmpty)
-        await hashPhoneNumber(ownPhone),
-    };
-    final invitable = <DeviceContact>[];
-    for (final contact in await _deviceContacts.getAllContacts()) {
-      if (normalizePhoneDigits(contact.phoneNumber).length < 8) continue;
-      final hash = await hashPhoneNumber(contact.phoneNumber);
-      if (registeredHashes.contains(hash) || !seen.add(hash)) continue;
-      invitable.add(contact);
-    }
-    invitable.sort(
-      (left, right) => compareContactNames(left.displayName, right.displayName),
-    );
-    return invitable;
+    return [
+      for (final e in byHash.entries)
+        if (!registeredHashes.contains(e.key)) e.value,
+    ]..sort((a, b) => compareContactNames(a.displayName, b.displayName));
   }
 
-  /// [force] olmadan, ayni hesapla [discoveryInterval] icinde ve rehber
-  /// degismeden yapilan cagri sunucuya gitmez; son eslesme kullanilir.
-  Future<List<ContactEntity>> importAndDiscover({bool force = false}) async {
+  Future<Map<String, DeviceContact>> _readPhonebook() async {
+    final ownPhone = _session.phoneNumber;
+    final own = ownPhone == null ? '' : normalizePhoneDigits(ownPhone);
+    final byHash = <String, DeviceContact>{};
+    final seen = <String>{own};
+    for (final contact in await _deviceContacts.getAllContacts()) {
+      final digits = normalizePhoneDigits(contact.phoneNumber);
+      if (digits.length < 8 || !seen.add(digits)) continue;
+      byHash[await hashPhoneNumber(digits)] = contact;
+    }
+    return byHash;
+  }
+
+  /// Read the current address book before displaying cached automatic matches.
+  /// A directory outage must not make a historical row visible again.
+  Future<List<ContactEntity>> importAndDiscover({
+    bool force = false,
+    void Function(Map<String, DeviceContact>)? onPhonebookRead,
+  }) {
+    final userId = _session.userId;
+    final next = _syncTail.then(
+      (_) => _syncPhonebook(userId, force, onPhonebookRead),
+    );
+    _syncTail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<List<ContactEntity>> _syncPhonebook(
+    String? userId,
+    bool force,
+    void Function(Map<String, DeviceContact>)? onPhonebookRead,
+  ) async {
+    if (userId != _session.userId) {
+      throw const PrivateDirectoryException('Directory account changed.');
+    }
     if (!await _deviceContacts.requestPermission()) {
       throw StateError('Rehber izni verilmedi');
     }
     final token = _session.accessToken;
-    if (token == null || token.isEmpty) {
+    if (token == null || token.isEmpty || userId == null) {
       throw StateError('Contact discovery icin login gerekli');
     }
-    final contacts = await _deviceContacts.getAllContacts();
-    final byHash = <String, DeviceContact>{};
-    for (final contact in contacts) {
-      final hash = await hashPhoneNumber(contact.phoneNumber);
-      byHash[hash] = contact;
+    final byHash = await _readPhonebook();
+    if (_session.userId != userId) {
+      throw const PrivateDirectoryException('Directory account changed.');
     }
+    onPhonebookRead?.call(Map.unmodifiable(byHash));
     final hashes = byHash.keys.toSet();
     final last = _lastDiscoveryAt;
-    if (!force &&
+    final reuse =
+        !force &&
         last != null &&
-        _lastDiscoveryUser == _session.userId &&
+        _lastDiscoveryUser == userId &&
         _now().difference(last) < discoveryInterval &&
         hashes.length == _lastDiscoveryHashes.length &&
-        hashes.containsAll(_lastDiscoveryHashes)) {
-      return [
+        hashes.containsAll(_lastDiscoveryHashes);
+    final List<RegisteredUserMatch> matches;
+    if (reuse) {
+      final cached = [
         for (final contact in await _database.contacts.getAllOnce())
           if (contact.isRegistered &&
               !contact.addedManually &&
               hashes.contains(contact.phoneHash))
             contact,
       ];
+      if (cached.every((c) {
+        final current = byHash[c.phoneHash]!;
+        return current.displayName == c.displayName &&
+            current.avatarUri == c.avatarUri &&
+            current.phoneNumber == c.phoneNumber;
+      }))
+        return cached;
+      matches = [
+        for (final c in cached)
+          RegisteredUserMatch(userId: c.id, phoneHash: c.phoneHash),
+      ];
+    } else {
+      matches = await _discover(byHash.keys.toList(), token, userId);
     }
-    final matches = await _discover(byHash.keys.toList(), token);
-    final registered = matches
-        .map((match) {
-          if (match.userId == _session.userId) return null;
-          final contact = byHash[match.phoneHash];
-          return contact == null
-              ? null
-              : ContactEntity(
-                  id: match.userId,
-                  phoneNumber: contact.phoneNumber,
-                  phoneHash: match.phoneHash,
-                  displayName: contact.displayName,
-                  isRegistered: true,
-                  avatarUri: contact.avatarUri,
-                );
-        })
-        .whereType<ContactEntity>()
-        .toList(growable: false);
-    await _database.contacts.insertAll(registered);
-    for (final contact in registered) {
-      final conversation = await _database.conversations.getByPeerId(
-        contact.id,
-      );
-      if (conversation != null && !conversation.isGroup) {
-        await _database.conversations.updatePeerIdentity(
-          conversation.id,
-          contact.displayName,
-          contact.phoneNumber,
-        );
-      }
-    }
-
-    // Yalniz rehber kaynakli kisiler rehberle eslenir. Elle eklenen kisi
-    // (tus takimindan numara) rehberde olmadigi icin siliniyordu.
-    final deviceHashes = byHash.keys.toSet();
-    final matchedIds = {for (final contact in registered) contact.id};
-    for (final existing in await _database.contacts.getAllOnce()) {
-      if (existing.addedManually || matchedIds.contains(existing.id)) {
-        continue;
-      }
-      if (deviceHashes.contains(existing.phoneHash)) {
-        // Rehberde duruyor ama artik bu hesapla eslesmiyor: hesap ELÇİM'den
-        // ayrilmis ya da numara yeni bir hesaba gecmis. Eski kayit kalirsa
-        // kisi "ELÇİM'de" gorunmeye ve ona ulasilamayan eski hesaba mesaj
-        // gitmeye devam ederdi. Sohbet gecmisi silinmez.
-        await _database.contacts.delete(existing.id);
-        continue;
-      }
-      final conversation = await _database.conversations.getByPeerId(
-        existing.id,
-      );
-      if (conversation != null && !conversation.isGroup) {
-        // Rehberden silinen ama sohbeti suren kisi kaybolmaz.
-        await _database.contacts.insert(existing.asManual());
-      } else {
-        await _database.contacts.delete(existing.id);
-      }
-    }
-    _lastDiscoveryAt = _now();
+    final registered = [
+      for (final match in matches)
+        if (match.userId != userId)
+          if (byHash[match.phoneHash] case final contact?)
+            contact.registeredContact(match.userId, match.phoneHash),
+    ];
+    await _database.contacts.reconcilePhonebook(
+      registered,
+      hashes,
+      checkAccount: () {
+        if (_session.userId != userId) {
+          throw const PrivateDirectoryException('Directory account changed.');
+        }
+      },
+    );
+    if (!reuse) _lastDiscoveryAt = _now();
     _lastDiscoveryHashes = hashes;
-    _lastDiscoveryUser = _session.userId;
+    _lastDiscoveryUser = userId;
     return registered;
   }
 
   Future<ContactEntity?> resolvePhone(String input) async {
     final token = _session.accessToken;
+    final userId = _session.userId;
     if (token == null || token.isEmpty) throw StateError('Login gerekli');
     final normalized = normalizePhoneDigits(input);
     final hash = await hashPhoneNumber(normalized);
-    final match = (await _discover([hash], token)).firstOrNull;
+    final match = (await _discover(
+      [hash],
+      token,
+      userId,
+    )).where((match) => match.phoneHash == hash).firstOrNull;
     if (match == null) return null;
     if (match.userId == _session.userId) return null;
     final known = await _database.contacts.getById(match.userId);
@@ -404,7 +420,11 @@ class ContactService {
       throw StateError('Login gerekli');
     }
     final hash = await hashPhoneNumber(input);
-    final matches = await _api.checkUsers([hash], token);
+    final matches = await _withDirectoryAuthorization(
+      token,
+      userId,
+      (access) => _api.checkUsers([hash], access),
+    );
     final owner = matches.where((m) => m.phoneHash == hash).firstOrNull;
     if (owner == null) return OwnPhoneStatus.notRegistered;
     return owner.userId == userId
@@ -444,17 +464,52 @@ class ContactService {
   Future<List<RegisteredUserMatch>> _discover(
     List<String> hashes,
     String accessToken,
+    String? userId,
   ) async {
     final ownPhone = _session.phoneNumber;
     final ownHash = ownPhone == null || ownPhone.isEmpty
         ? null
         : await hashPhoneNumber(ownPhone);
-    return _api.checkUsers(
-      hashes,
+    return _withDirectoryAuthorization(
       accessToken,
-      ownPhoneHash: ownHash,
-      ownUserId: _session.userId,
+      userId,
+      (access) => _api.checkUsers(
+        hashes,
+        access,
+        ownPhoneHash: ownHash,
+        ownUserId: userId,
+      ),
     );
+  }
+
+  Future<List<RegisteredUserMatch>> _withDirectoryAuthorization(
+    String access,
+    String? userId,
+    Future<List<RegisteredUserMatch>> Function(String) lookup,
+  ) async {
+    if (_session.userId != userId) {
+      throw const PrivateDirectoryException('Directory account changed.');
+    }
+    List<RegisteredUserMatch> matches;
+    try {
+      matches = await lookup(access);
+    } on PrivateDirectoryException catch (error) {
+      if (error.statusCode != 401 || _session.userId != userId) rethrow;
+      final refreshed = _session.accessToken != access
+          ? _session.accessToken
+          : await _refreshAccessToken?.call();
+      if (_session.userId != userId ||
+          refreshed == null ||
+          refreshed.isEmpty ||
+          refreshed == access) {
+        rethrow;
+      }
+      matches = await lookup(refreshed);
+    }
+    if (_session.userId != userId) {
+      throw const PrivateDirectoryException('Directory account changed.');
+    }
+    return matches;
   }
 
   /// Grubu kurar ve her uyeye sifreli davet hazirlar.

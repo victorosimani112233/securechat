@@ -19,9 +19,11 @@ void main() {
     final request = harness.requests.single;
     expect(request.path, '/api/v1/apns/voip/register');
     expect(request.authorization, 'Bearer access');
-    // Ipucu anahtari burada gonderilmez: sunucu ipucunu kullanicinin FCM
-    // kaydindaki anahtarla muhurler, ayni cihaz icin iki ayri sir tutulmaz.
-    expect(request.body, {'userId': 'me', 'voipToken': 'voip-token-1'});
+    expect(request.body, {
+      'userId': 'me',
+      'voipToken': 'voip-token-1',
+      'pushHintKey': 'synthetic-test-key',
+    });
   });
 
   test('a new token replaces the registration', () async {
@@ -36,6 +38,7 @@ void main() {
     expect(harness.requests.last.body, {
       'userId': 'me',
       'voipToken': 'voip-token-2',
+      'pushHintKey': 'synthetic-test-key',
     });
   });
 
@@ -51,18 +54,21 @@ void main() {
     expect(harness.requests.length, 1);
   });
 
-  test('an invalidated token unregisters so no dead row is pushed to', () async {
-    final harness = await _Harness.start();
-    addTearDown(harness.close);
-    await harness.coordinator.initialize();
+  test(
+    'an invalidated token unregisters so no dead row is pushed to',
+    () async {
+      final harness = await _Harness.start();
+      addTearDown(harness.close);
+      await harness.coordinator.initialize();
 
-    // Native taraf bos dizgi ile "kayit gecersizlesti" diyor.
-    harness.transport.emitToken('');
-    await pumpEventQueue();
+      // Native taraf bos dizgi ile "kayit gecersizlesti" diyor.
+      harness.transport.emitToken('');
+      await pumpEventQueue();
 
-    expect(harness.requests.last.path, '/api/v1/apns/voip/unregister');
-    expect(harness.requests.last.body, {'userId': 'me'});
-  });
+      expect(harness.requests.last.path, '/api/v1/apns/voip/unregister');
+      expect(harness.requests.last.body, {'userId': 'me'});
+    },
+  );
 
   test('a call wake connects the socket so the offer can be read', () async {
     final harness = await _Harness.start();
@@ -100,27 +106,30 @@ void main() {
     expect(harness.transport.pendingWakes, isEmpty);
   });
 
-  test('a wake on an existing session reconnects without resetting it', () async {
-    // Saha hatasi: uyandirma `connect()` cagiriyordu ve `refreshToken` geri
-    // cagrisini null'a eziyordu. Sunucu 1008 ("Credentials superseded") ile
-    // kapattiginda jeton bir daha yenilenemiyor, olu jetonla donup duruyordu.
-    final socket = _RecordingSignaling();
-    final harness = await _Harness.start(signaling: socket);
-    addTearDown(harness.close);
-    await socket.connect(userId: 'me', url: 'ws://x', accessToken: 'access');
-    socket.setConnected(false);
-    socket.connectCalls = 0;
-    await harness.coordinator.initialize();
+  test(
+    'a wake on an existing session reconnects without resetting it',
+    () async {
+      // Saha hatasi: uyandirma `connect()` cagiriyordu ve `refreshToken` geri
+      // cagrisini null'a eziyordu. Sunucu 1008 ("Credentials superseded") ile
+      // kapattiginda jeton bir daha yenilenemiyor, olu jetonla donup duruyordu.
+      final socket = _RecordingSignaling();
+      final harness = await _Harness.start(signaling: socket);
+      addTearDown(harness.close);
+      await socket.connect(userId: 'me', url: 'ws://x', accessToken: 'access');
+      socket.setConnected(false);
+      socket.connectCalls = 0;
+      await harness.coordinator.initialize();
 
-    harness.transport.emitWake(
-      const VoipCallWake(callId: 'call-1', hint: 'sealed'),
-    );
-    await pumpEventQueue();
+      harness.transport.emitWake(
+        const VoipCallWake(callId: 'call-1', hint: 'sealed'),
+      );
+      await pumpEventQueue();
 
-    expect(socket.retryCalls, 1);
-    expect(socket.connectCalls, 0, reason: 'connect() oturumu sifirlar');
-    expect(socket.currentStatus.isConnected, isTrue);
-  });
+      expect(socket.retryCalls, 1);
+      expect(socket.connectCalls, 0, reason: 'connect() oturumu sifirlar');
+      expect(socket.currentStatus.isConnected, isTrue);
+    },
+  );
 
   test('a wake refreshes a socket that carries nothing', () async {
     // Kuyruk YALNIZ yeni baglanti kabul edilirken bosaltiliyor. Uyandirma
@@ -143,7 +152,8 @@ void main() {
       const VoipCallWake(callId: 'call-1', hint: 'sealed'),
     );
     await Future<void>.delayed(
-      VoipPushCoordinator.inboundProbeTimeout + const Duration(milliseconds: 300),
+      VoipPushCoordinator.inboundProbeTimeout +
+          const Duration(milliseconds: 300),
     );
     await pumpEventQueue();
 
@@ -175,11 +185,31 @@ void main() {
       ),
     );
     await Future<void>.delayed(
-      VoipPushCoordinator.inboundProbeTimeout + const Duration(milliseconds: 300),
+      VoipPushCoordinator.inboundProbeTimeout +
+          const Duration(milliseconds: 300),
     );
     await pumpEventQueue();
 
     expect(socket.retryCalls, 0, reason: 'calisan soket yikilmamali');
+  });
+
+  test('a late wake keeps the socket after the offer was processed', () async {
+    final socket = _RecordingSignaling();
+    final harness = await _Harness.start(
+      signaling: socket,
+      hasIncomingCall: () => true,
+    );
+    addTearDown(harness.close);
+    await socket.connect(userId: 'me', url: 'ws://x', accessToken: 'access');
+    socket.setConnected(true);
+    await harness.coordinator.initialize();
+    harness.transport.emitWake(const VoipCallWake(callId: 'call-1', hint: ''));
+
+    await Future<void>.delayed(
+      VoipPushCoordinator.inboundProbeTimeout +
+          const Duration(milliseconds: 100),
+    );
+    expect(socket.retryCalls, 0);
   });
 
   test('a logged out session never registers a device token', () async {
@@ -192,6 +222,11 @@ void main() {
 
     expect(harness.requests, isEmpty);
   });
+}
+
+class _VoipHintKeys implements PushHintKeyProvider {
+  @override
+  Future<String?> getOrCreateKey() async => 'synthetic-test-key';
 }
 
 class _Harness {
@@ -212,6 +247,7 @@ class _Harness {
   static Future<_Harness> start({
     SessionStore? session,
     InMemorySignalingService? signaling,
+    bool Function()? hasIncomingCall,
   }) async {
     final requests = <_Request>[];
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -230,12 +266,14 @@ class _Harness {
     final transport = _FakeVoipTransport('voip-token-1');
     final socket = signaling ?? InMemorySignalingService();
     final coordinator = VoipPushCoordinator(
+      hintKeys: _VoipHintKeys(),
       transport: transport,
       api: PushTokenApi(
         baseUrl: 'http://${server.address.host}:${server.port}',
       ),
       session: session ?? SessionStore(userId: 'me', accessToken: 'access'),
       signaling: socket,
+      hasIncomingCall: hasIncomingCall,
     );
     return _Harness(
       server: server,

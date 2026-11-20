@@ -167,6 +167,7 @@ class SettingsService {
     required Directory profileDirectory,
     FullscreenController fullscreen = const FlutterFullscreenController(),
     Future<void> Function()? clearNotifications,
+    this.publishSound,
   }) : _session = session,
        _signaling = signaling,
        _scheduledMessages = scheduledMessages,
@@ -182,6 +183,7 @@ class SettingsService {
   final Directory _profileDirectory;
   final FullscreenController _fullscreen;
   final Future<void> Function()? _clearNotifications;
+  final Future<void> Function()? publishSound;
   final NativeBridge _bridge = const NativeBridge();
   final _changes = StreamController<AppSettingsState>.broadcast();
 
@@ -279,6 +281,7 @@ class SettingsService {
   Future<void> setNotificationSound(NotificationSoundPreference value) async {
     _session.notificationSound = value.name;
     await _persistAndEmit();
+    await publishSound?.call();
   }
 
   /// Eski acik/kapali anahtar: acik = kayan desen, kapali = duz zemin.
@@ -300,9 +303,10 @@ class SettingsService {
   }
 
   Future<void> setScheduledMessagesEnabled(bool value) async {
+    if (value) await _scheduledMessages.setGloballyEnabled(true);
     _session.scheduledMessagesEnabled = value;
     await _session.persist();
-    await _scheduledMessages.setGloballyEnabled(value);
+    if (!value) await _scheduledMessages.setGloballyEnabled(false);
     _emit();
   }
 
