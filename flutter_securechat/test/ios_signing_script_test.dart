@@ -43,6 +43,81 @@ note() { :; }
 die() { echo "\$1" >&2; exit 1; }
 ''';
 
+  test(
+    'TestFlight passes the selected team and credentials at archive and export',
+    () async {
+      final release = File('tool/ios_testflight.sh').readAsStringSync();
+      final start = release.indexOf('step "Arsiv"');
+      final end = release.indexOf('step "IPA: Dart FFI', start);
+      final result = await run('bash', [
+        '-c',
+        '''
+$helpers
+project_directory="\$PWD"
+team_id=PAIDTEAM01
+key_file="\$PWD/test key.p8"
+key_id=TESTKEY
+issuer=TESTISSUER
+trace=false
+securechat_dart_defines() { echo --dart-define=EXAMPLE=1; }
+flutter() { printf '%s\\n' "\$@" > flutter.args; }
+mktemp() { echo "\$PWD/export-options"; }
+xcodebuild() {
+  printf '%s\\n' "\$@" > "\$1.args"
+  case "\$1" in
+    archive) mkdir -p "\$archive" ;;
+    -exportArchive) mkdir -p build/ios/ipa; touch build/ios/ipa/test.ipa ;;
+  esac
+}
+${release.substring(start, end)}
+''',
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      Future<List<String>> args(String name) =>
+          File('${fixture.path}/$name.args').readAsLines();
+      expect(
+        await args('flutter'),
+        containsAll([
+          '--release',
+          '--config-only',
+          '--obfuscate',
+          '--dart-define=EXAMPLE=1',
+        ]),
+      );
+      final archive = await args('archive');
+      final export = await args('-exportArchive');
+      expect(
+        archive,
+        containsAll([
+          '-workspace',
+          'ios/Runner.xcworkspace',
+          'Runner',
+          'Release',
+          'DEVELOPMENT_TEAM=PAIDTEAM01',
+          'CODE_SIGN_STYLE=Automatic',
+        ]),
+      );
+      for (final invocation in [archive, export]) {
+        expect(
+          invocation,
+          containsAllInOrder([
+            '-allowProvisioningUpdates',
+            '-authenticationKeyPath',
+            '${fixture.path}/test key.p8',
+            '-authenticationKeyID',
+            'TESTKEY',
+            '-authenticationKeyIssuerID',
+            'TESTISSUER',
+          ]),
+        );
+      }
+      final plist = File(
+        '${fixture.path}/export-options.plist',
+      ).readAsStringSync();
+      expect(plist, contains('<key>teamID</key><string>PAIDTEAM01</string>'));
+    },
+  );
+
   test('automatic update preserves the team Xcode saved locally', () async {
     for (final args in [
       ['init', '-q', '-b', 'main'],

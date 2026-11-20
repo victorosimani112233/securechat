@@ -126,18 +126,28 @@ defines=()
 while IFS= read -r define; do
   defines+=("$define")
 done < <(securechat_dart_defines)
-# Yalniz ARSIV uretilir. `flutter build ipa`'nin kendi ihracat adimi
-# Xcode'da oturum acilmis bir Apple ID ariyor ve bu makinede yok:
-# "No Accounts / No signing certificate iOS Distribution". Ihracati asagida
-# App Store Connect API anahtariyla kendimiz yapiyoruz; boylece derleme
-# makinesi bir arayuz oturumuna bagimli kalmiyor.
-flutter build xcarchive \
+# Flutter Release girdilerini ve eklentileri hazirlar. Imzali arsivi asagida
+# Xcode olusturur, boylece Runner ve MessageNotification ayni takimi kullanir.
+flutter build ios --release --config-only --no-codesign \
   --obfuscate \
-  --split-debug-info=build/private_symbols/ios \
+  --split-debug-info="$project_directory/build/private_symbols/ios" \
   "${defines[@]}" \
   --dart-define=SECURECHAT_VOIP_TRACE="$trace"
 
 archive="build/ios/archive/Runner.xcarchive"
+provisioning_args=(
+  -allowProvisioningUpdates
+  -authenticationKeyPath "$key_file"
+  -authenticationKeyID "$key_id"
+  -authenticationKeyIssuerID "$issuer"
+)
+xcodebuild archive \
+  -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+  -destination 'generic/platform=iOS' \
+  -clonedSourcePackagesDirPath "$project_directory/build/ios/SourcePackages" \
+  -archivePath "$archive" \
+  "DEVELOPMENT_TEAM=$team_id" CODE_SIGN_STYLE=Automatic \
+  "${provisioning_args[@]}"
 [[ -d "$archive" ]] || die "Arsiv uretilmedi: $archive"
 ok "$archive"
 
@@ -163,10 +173,7 @@ xcodebuild -exportArchive \
   -archivePath "$archive" \
   -exportOptionsPlist "$export_plist" \
   -exportPath build/ios/ipa \
-  -allowProvisioningUpdates \
-  -authenticationKeyPath "$key_file" \
-  -authenticationKeyID "$key_id" \
-  -authenticationKeyIssuerID "$issuer" \
+  "${provisioning_args[@]}" \
   || die "Ihracat basarisiz.
 
          'Cloud signing permission error' yaziyorsa anahtarin YETKISI
