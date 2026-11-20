@@ -13,6 +13,13 @@ for command_name in flutter dart xcodebuild xcrun plutil shasum cargo rustup nm;
   }
 done
 
+script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+project_directory="$(cd "$script_directory/.." && pwd)"
+cd "$project_directory"
+
+# shellcheck source=tool/ios_defines.sh
+source "$script_directory/ios_defines.sh"
+
 required_build_inputs=(
   SECURECHAT_FIREBASE_IOS_APP_ID
   SECURECHAT_API_BASE_URL
@@ -30,10 +37,6 @@ for name in "${required_build_inputs[@]}"; do
   fi
   dart_defines+=("--dart-define=$name=$value")
 done
-
-script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-project_directory="$(cd "$script_directory/.." && pwd)"
-cd "$project_directory"
 
 offline_mode="${IOS_OFFLINE:-0}"
 if [[ "$offline_mode" == "1" ]]; then

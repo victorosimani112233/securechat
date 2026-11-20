@@ -57,25 +57,51 @@ void main() {
   // Magaza arsivi, cihaz testiyle AYNI sunucu ve Firebase girdilerini
   // kullanmali. Degerler iki betikte ayri durdugunda sessizce ayrisiyorlardi
   // ve iOS'ta mesaj bildirimi haftalarca gelmedi (2026-11-04).
-  test('both iOS build paths read the shared defines', () {
-    for (final path in ['tool/ios_build.sh', 'tool/ios_testflight.sh']) {
-      final script = File(path).readAsStringSync();
-      expect(
-        script,
-        contains('ios_defines.sh'),
-        reason: '$path ortak girdileri okumuyor',
-      );
-      // Sabit VARSAYILAN aranir (`:-...`), `--dart-define` referansi degil.
-      expect(
-        script.contains('SECURECHAT_CERT_PIN_SHA256:-'),
-        isFalse,
-        reason: '$path pini kendi icinde sabitliyor; ayrisir',
-      );
-      expect(
-        script.contains('SECURECHAT_FIREBASE_IOS_APP_ID:-'),
-        isFalse,
-        reason: '$path Firebase app id\'sini kendi icinde sabitliyor',
-      );
+  test(
+    'iOS device, TestFlight and macOS verification load the shared inputs',
+    () {
+      for (final path in [
+        'tool/ios_build.sh',
+        'tool/ios_testflight.sh',
+        'tool/verify_ios_on_macos.sh',
+      ]) {
+        final script = File(path).readAsStringSync();
+        expect(
+          script,
+          contains(r'source "$script_directory/ios_defines.sh"'),
+          reason: '$path ortak girdileri okumuyor',
+        );
+        // Sabit VARSAYILAN aranir (`:-...`), `--dart-define` referansi degil.
+        expect(
+          script.contains('SECURECHAT_CERT_PIN_SHA256:-'),
+          isFalse,
+          reason: '$path pini kendi icinde sabitliyor; ayrisir',
+        );
+        expect(
+          script.contains('SECURECHAT_FIREBASE_IOS_APP_ID:-'),
+          isFalse,
+          reason: '$path Firebase app id\'sini kendi icinde sabitliyor',
+        );
+      }
+    },
+  );
+
+  test('both Codemagic workflows use the shared public release defaults', () {
+    final defines = File('tool/ios_defines.sh').readAsStringSync();
+    final yaml = File('../codemagic.yaml').readAsStringSync();
+    final defaults = RegExp(
+      r'^export (SECURECHAT_\w+)="\$\{\1:-([^}]+)\}"$',
+      multiLine: true,
+    ).allMatches(defines);
+    expect(defaults, isNotEmpty);
+    for (final input in defaults) {
+      final name = input.group(1)!;
+      final values = RegExp(
+        '^ +$name: "([^"]+)"'
+        r'$',
+        multiLine: true,
+      ).allMatches(yaml).map((match) => match.group(1));
+      expect(values, [input.group(2), input.group(2)], reason: name);
     }
   });
 
