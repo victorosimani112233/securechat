@@ -46,6 +46,7 @@ class IncomingMessageEvent {
     required this.timestamp,
     required this.isMuted,
     required this.isMention,
+    this.isGroupInvitation = false,
     this.customSound,
     this.expiresAt,
   });
@@ -57,6 +58,7 @@ class IncomingMessageEvent {
   final DateTime timestamp;
   final bool isMuted;
   final bool isMention;
+  final bool isGroupInvitation;
 
   /// Sohbete ozel bildirim sesinin adi; yoksa null ve uygulama genelindeki
   /// ses kullanilir.
@@ -1343,6 +1345,8 @@ class IncomingMessageHandler {
             timestamp: signal.timestamp,
             isMuted: group?.isMuted ?? false,
             isMention: false,
+            isGroupInvitation: true,
+            customSound: group?.customNotificationUri,
           ),
         );
       }

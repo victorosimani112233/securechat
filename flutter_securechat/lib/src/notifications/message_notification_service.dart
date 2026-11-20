@@ -378,6 +378,7 @@ class MessageNotificationCoordinator {
     Stream<IncomingMessageEvent>? mediaMessages,
     required SessionStore session,
     required LocalNotificationPresenter presenter,
+    bool systemShowsMessageAlert = false,
     ServiceStrings? strings,
     Future<Map<String, int>> Function()? unreadCounts,
     AsyncOperationFailureHandler? onAsyncFailure,
@@ -385,6 +386,7 @@ class MessageNotificationCoordinator {
        _mediaMessages = mediaMessages,
        _session = session,
        _presenter = presenter,
+       _systemShowsMessageAlert = systemShowsMessageAlert,
        _unreadCounts = unreadCounts,
        _strings =
            strings ??
@@ -397,6 +399,7 @@ class MessageNotificationCoordinator {
   final Stream<IncomingMessageEvent>? _mediaMessages;
   final SessionStore _session;
   final LocalNotificationPresenter _presenter;
+  final bool _systemShowsMessageAlert;
   final ServiceStrings _strings;
   final Future<Map<String, int>> Function()? _unreadCounts;
   final AsyncOperationTracker _operations;
@@ -424,6 +427,9 @@ class MessageNotificationCoordinator {
 
   void _acceptMessage(IncomingMessageEvent event) {
     if (_disposed) return;
+    // An APNs message alert may wake a batch containing a private invitation.
+    // Only this device can display that invitation after authenticating it.
+    if (_systemShowsMessageAlert && !event.isGroupInvitation) return;
     // Visibility belongs to arrival time, not the time a queued show runs.
     if (_isForeground && _activeConversationId == event.conversationId) return;
     _enqueue('notification.present-message', () => _onMessage(event));

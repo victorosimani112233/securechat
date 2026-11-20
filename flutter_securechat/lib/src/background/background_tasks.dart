@@ -311,12 +311,13 @@ class SecureChatBackgroundRuntime {
         mediaMessages: mediaReceiver.messages.acceptedMessages,
         session: session,
         presenter: notificationPresenter,
+        systemShowsMessageAlert: systemShowsNotification,
         unreadCounts: database.conversations.unreadCounts,
         onAsyncFailure: (operation, error, stackTrace) async {
           _logBackgroundFailure('BG-NOTIF', operation, error, stackTrace);
         },
       );
-      if (!systemShowsNotification) await notifications.start();
+      await notifications.start();
       // A background isolate never has a visible conversation. Leaving the
       // coordinator in its foreground default would make notifications silent.
       notifications.setAppForeground(false);

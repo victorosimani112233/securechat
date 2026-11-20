@@ -86,6 +86,7 @@ void main() {
         expect(events.length, invitation ? 1 : 0);
       }
       expect(events.single.preview, 'Bir gruba eklendiniz.');
+      expect(events.single.isGroupInvitation, isTrue);
       expect((await f.database.conversations.getById('g1'))!.unreadCount, 1);
     },
   );

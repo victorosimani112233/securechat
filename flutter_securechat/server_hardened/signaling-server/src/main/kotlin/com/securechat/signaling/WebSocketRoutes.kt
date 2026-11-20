@@ -421,7 +421,7 @@ private suspend fun handleMessage(
             }
             // The queue uses server time. The age of a notification request must
             // survive replay of the same outbox entry (including build 81).
-            if (rawType == "encrypted_message" && "alertStartedAt" !in rawElement && clientTs != null) {
+            if (rawType == "encrypted_message" && "alertStartedAt" !in rawElement) {
                 put("alertStartedAt", JsonPrimitive(clientTs))
             }
             put("senderId", kotlinx.serialization.json.JsonPrimitive(senderId))

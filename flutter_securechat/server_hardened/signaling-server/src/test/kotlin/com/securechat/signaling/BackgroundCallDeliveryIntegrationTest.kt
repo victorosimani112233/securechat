@@ -157,7 +157,7 @@ class BackgroundCallDeliveryIntegrationTest {
         awaitOnline(manager, recipient.first)
         fun deliver(id: Char, extra: String = "") =
             signal("encrypted_message", caller.first, recipient.first).dropLast(1) +
-                ""","deliveryId":"${id.toString().repeat(43)}","soundTag":"${"S".repeat(43)}"$extra}"""
+                ""","deliveryId":"${id.toString().repeat(43)}","soundTag":"${"S".repeat(43)}","envelope":"opaque"$extra}"""
         manager.routeMessage(recipient.first, deliver('A'))
         val first = Json.parseToJsonElement(session.nextText()).jsonObject
         assertTrue(manager.acknowledgeDelivery(recipient.first, first.getValue("deliveryToken").jsonPrimitive.content))
@@ -218,6 +218,10 @@ class BackgroundCallDeliveryIntegrationTest {
         sender.send(frame("encrypted_message", ""","deliveryId":"${"L".repeat(43)}","envelope":"legacy" """))
         sender.send(frame("encrypted_message", ""","liveOnly":true,"suppressPush":true"""))
         sender.send(frame("encrypted_message", ""","suppressPush":true"""))
+        val tag = "S".repeat(43)
+        sender.send(frame("encrypted_message", ""","deliveryId":"${"A".repeat(43)}","soundTag":"$tag" """))
+        sender.send(frame("encrypted_message", ""","deliveryId":"${"B".repeat(43)}","soundTag":"$tag","envelope":" " """))
+        sender.send(frame("encrypted_message", ""","deliveryId":"${"C".repeat(43)}","silentPush":true,"envelope":null"""))
         sender.send(frame("file_transfer", ""","chunkIndex":0,"totalChunks":2,"data":"chunk" """))
         // A subsequent frame on this same ordered socket is a processing barrier.
         sender.send(frame("file_transfer", ""","chunkIndex":1,"totalChunks":2,"data":"chunk" """))
@@ -227,13 +231,28 @@ class BackgroundCallDeliveryIntegrationTest {
     }
 
     @Test
+    fun `a pending silent invitation on a live socket receives only a background wake`() = scenario { manager, pushes ->
+        val from = account()
+        val to = account()
+        val receiver = connect(to)
+        awaitOnline(manager, to.first)
+        val invitation = signal("encrypted_message", from.first, to.first).dropLast(1) +
+            ""","deliveryId":"${"I".repeat(43)}","silentPush":true,"envelope":"opaque"}"""
+        manager.routeMessage(to.first, invitation)
+        val token = Json.parseToJsonElement(receiver.nextText()).jsonObject.getValue("deliveryToken").jsonPrimitive.content
+        assertEquals("background", pushes.nextPushType())
+        assertTrue(manager.acknowledgeDelivery(to.first, token))
+        receiver.close()
+    }
+
+    @Test
     fun `server socket timestamp cannot grant a fresh alert to a stale outbox retry`() = scenario { _, pushes ->
         val from = account()
         val sender = connect(from)
         val to = account().first
         val old = System.currentTimeMillis() - ServerPrivacy.config.offlineQueueTtlSeconds * 1_000 - 1
         sender.send(Frame.Text(signal("encrypted_message", from.first, to, old).dropLast(1) +
-            ""","deliveryId":"${"U".repeat(43)}","soundTag":"${"V".repeat(43)}"}"""))
+            ""","deliveryId":"${"U".repeat(43)}","soundTag":"${"V".repeat(43)}","envelope":"opaque"}"""))
         assertEquals("background", pushes.nextPushType())
         sender.close()
     }

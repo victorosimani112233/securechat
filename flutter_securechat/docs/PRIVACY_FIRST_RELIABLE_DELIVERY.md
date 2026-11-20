@@ -102,7 +102,7 @@ FCM/APNs başarı yanıtı yalnız push sağlayıcısının uyandırma isteğini
 ettiğini gösterir; SecureChat mesajının işlendiğini göstermez ve hiçbir ACK'in
 yerine geçmez.
 
-iOS’ta görünür “Yeni mesaj” bildirimi için geçerli bir teslim kimliği ve yalnızca
+iOS’ta görünür “Yeni mesaj” bildirimi için şifreli bir gövde, geçerli bir teslim kimliği ve yalnızca
 sohbet mesajı veya ek işaretçisi oluşturulurken üretilen tek kullanımlık etiket
 gerekir. Gönderen ilk bağlı denemenin zamanını giden şifreli kayıtla birlikte
 saklar. Yeniden gönderim bu süreyi uzatmaz. Alıcının onayladığı teslim bu pencere
@@ -115,6 +115,7 @@ push isteği üretmez. Eski sürümlerin türü ayırt edilemeyen zarfları bağ
 kurulunca işlenir. Parçalı dosyada son parça sessiz uyandırma isteyebilir;
 yerel bildirim için ekin alıcıda tamamlanması gerekir. Gerçek grup daveti için
 şifreli davet işareti doğrulandıktan sonra cihaz bir kez yerel bildirim üretir.
+Soket açık görünmesine rağmen davet onaylanmazsa sunucu sessiz uyandırma ister.
 Grup üyelerinin veya anahtarlarının eşitlenmesi davet bildirimi üretmez.
 
 V35 ile FCM jetonunun ayrı bir amaç anahtarıyla hesaplanan kör indeksi tek

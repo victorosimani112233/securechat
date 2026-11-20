@@ -195,6 +195,32 @@ void main() {
   });
 
   test(
+    'a background batch with an APNs message alert also presents its separate group invitation',
+    () async {
+      final input = StreamController<IncomingMessageEvent>.broadcast(
+        sync: true,
+      );
+      final presenter = _FakePresenter();
+      final coordinator = MessageNotificationCoordinator(
+        incomingMessages: input.stream,
+        session: SessionStore(showNotificationContent: true),
+        presenter: presenter,
+        systemShowsMessageAlert: true,
+      );
+      addTearDown(() async {
+        await coordinator.close();
+        await input.close();
+      });
+      await coordinator.start();
+      coordinator.setAppForeground(false);
+      input.add(_event(conversationId: 'alice'));
+      input.add(_event(conversationId: 'group', isGroupInvitation: true));
+      await coordinator.waitForIdle();
+      expect(presenter.shown.map((n) => n.payload), ['group']);
+    },
+  );
+
+  test(
     'foreground suppresses only the active chat and alerts for another',
     () async {
       final input = StreamController<IncomingMessageEvent>.broadcast();
@@ -496,6 +522,7 @@ IncomingMessageEvent _event({
   String preview = 'message',
   bool isMuted = false,
   bool isMention = false,
+  bool isGroupInvitation = false,
   String? customSound,
 }) => IncomingMessageEvent(
   messageId: 'message-$conversationId',
@@ -505,6 +532,7 @@ IncomingMessageEvent _event({
   timestamp: DateTime.fromMillisecondsSinceEpoch(1000),
   isMuted: isMuted,
   isMention: isMention,
+  isGroupInvitation: isGroupInvitation,
   customSound: customSound,
 );
 

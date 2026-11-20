@@ -99,8 +99,10 @@ class ConnectionManagerIntegrationTest {
         assertEquals(1L, queueSize("delivery", user))
         assertNull(withTimeoutOrNull(200) { pushes.receive() })
 
-        manager.routeMessage(user, envelope("real-message").dropLast(1) +
-            ""","deliveryId":"${"A".repeat(43)}","soundTag":"${"B".repeat(43)}","timestamp":${System.currentTimeMillis()}}""")
+        manager.routeMessage(user, """
+            {"type":"encrypted_message","envelope":"opaque","deliveryId":"${"A".repeat(43)}",
+             "soundTag":"${"B".repeat(43)}","timestamp":${System.currentTimeMillis()}}
+        """.trimIndent())
         withTimeout(5_000) { pushes.receive() }
         assertEquals(2L, queueSize("delivery", user))
     }

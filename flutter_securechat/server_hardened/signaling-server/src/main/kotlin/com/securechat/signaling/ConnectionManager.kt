@@ -297,8 +297,8 @@ class ConnectionManager(
             }
             try {
                 recipientSession.send(Frame.Text(deliverable.body))
-                if (pushAllowed && !silent) {
-                    notifyReliableWake(recipientId, deliverable, silent = false, waitForAck = true)
+                if (pushAllowed && (!silent || original["silentPush"] == JsonPrimitive(true))) {
+                    notifyReliableWake(recipientId, deliverable, silent, waitForAck = true)
                 }
                 Metrics.messagesRouted.increment()
                 log.info("[>] ACK bekleyen mesaj iletildi")
@@ -660,7 +660,7 @@ class ConnectionManager(
                     jedis.eval(
                         CLAIM_WAKE_SCRIPT,
                         listOf(item, meta, alertAckPrefix(recipient) + token),
-                        listOf(field, (queued.alertDeadline ?: 0L).toString(), if (waitForAck) "1" else "0"),
+                        listOf(field, (queued.alertDeadline ?: 0L).toString(), if (waitForAck && !silent) "1" else "0"),
                     ) as Long
                 }
                 if (mode == 0L) return@launch
@@ -721,7 +721,9 @@ class ConnectionManager(
             val background = original["silentPush"] == JsonPrimitive(true)
             // Only chat messages and complete attachment pointers from build 81+
             // carry both fields. Unclassified legacy envelopes never request a push.
-            val mayWake = !suppressed && (background || hint.identifiesUserMessage)
+            val envelope = original["envelope"] as? JsonPrimitive
+            val hasCiphertext = envelope?.isString == true && envelope.content.isNotBlank()
+            val mayWake = hasCiphertext && !suppressed && (background || hint.identifiesUserMessage)
             val start = ((original["alertStartedAt"] ?: original["timestamp"]) as? JsonPrimitive)?.longOrNull
             // Keep the complete eligibility window within the ACK marker's TTL,
             // including a small allowance for a sender's clock running ahead.
