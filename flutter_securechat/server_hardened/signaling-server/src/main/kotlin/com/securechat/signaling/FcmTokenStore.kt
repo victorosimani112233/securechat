@@ -26,6 +26,7 @@ class FcmTokenStore internal constructor(
         ServerPrivacy.blindIndex("push-user", it)
     },
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val deviceIndexProvider: (String) -> String = { ServerPrivacy.blindIndex("fcm-device", it) },
 ) {
     internal class DeviceRegistration(
         val token: String,
@@ -33,12 +34,14 @@ class FcmTokenStore internal constructor(
     )
 
     private data class CachedToken(
+        val sealed: String,
         val registration: DeviceRegistration,
         val updatedAtMillis: Long,
     )
 
     private data class StoredRow(
         val id: Long,
+        val deviceIndex: String?,
         val userIndex: String,
         val token: String,
         val updatedAtMillis: Long,
@@ -59,31 +62,61 @@ class FcmTokenStore internal constructor(
         val decodedHintKey = pushHintKey?.let(::decodePushHintKey)
         val normalizedUserId = normalizeUserId(userId)
         val userIndex = indexFor(normalizedUserId)
-        var hintState = "absent"
-        val updated = tokens.compute(userIndex) { _, previous ->
-            // Token-only refreshes must not downgrade this device. Never carry
-            // a key across a token change: it may belong to another device.
-            val retainedKey = previous?.takeIf {
-                it.updatedAtMillis >= retentionCutoff() && it.registration.token == token
-            }?.registration?.pushHintKey
-            hintState = when {
-                decodedHintKey != null -> "received"
-                retainedKey != null -> "preserved"
-                previous?.registration?.pushHintKey == null -> "absent"
-                previous.registration.token != token -> "dropped_token_changed"
-                else -> "dropped_expired"
+        val device = deviceIndexProvider(token)
+        val (updated, hintState) = Database.getConnection().use { db ->
+            db.autoCommit = false
+            try {
+                // Serialize ownership transfers, including two users swapping devices.
+                lockRegistrations(db)
+                val previous = readRegistration(db, userIndex)
+                val retained = previous?.takeIf {
+                    it.updatedAtMillis >= retentionCutoff() && it.registration.token == token
+                }?.registration?.pushHintKey
+                val state = when {
+                    decodedHintKey != null -> "received"
+                    retained != null -> "preserved"
+                    previous?.registration?.pushHintKey == null -> "absent"
+                    previous.registration.token != token -> "dropped_token_changed"
+                    else -> "dropped_expired"
+                }
+                val previousOwner = db.prepareStatement(
+                    "DELETE FROM fcm_tokens WHERE device_index = ? AND user_index <> ? RETURNING user_index",
+                ).use {
+                    it.setString(1, device)
+                    it.setString(2, userIndex)
+                    it.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+                }
+                val registration = DeviceRegistration(token, decodedHintKey ?: retained)
+                val encrypted = cipher.seal(userIndex, encodeRegistration(registration))
+                db.prepareStatement(
+                    """INSERT INTO fcm_tokens (user_index, token, device_index, registered_on)
+                       VALUES (?, ?, ?, CURRENT_DATE)
+                       ON CONFLICT (user_index) DO UPDATE SET token = EXCLUDED.token,
+                           device_index = EXCLUDED.device_index, registered_on = CURRENT_DATE""",
+                ).use {
+                    it.setString(1, userIndex)
+                    it.setString(2, encrypted)
+                    it.setString(3, device)
+                    it.executeUpdate()
+                }
+                db.commit()
+                if (previousOwner != null) {
+                    tokens.computeIfPresent(previousOwner) { _, cached -> cached.takeUnless { it.registration.token == token } }
+                }
+                tokens[userIndex] = CachedToken(encrypted, registration, nowMillis())
+                registration to state
+            } catch (error: Exception) {
+                db.rollback()
+                throw error
             }
-            val registration = DeviceRegistration(token, decodedHintKey ?: retainedKey)
-            upsertToDb(userIndex, registration)
-            CachedToken(registration, nowMillis())
         }
         log.info("[FCM] Token kaydedildi; hint_key={}", hintState)
-        log.info("[FCM] Token kaydedildi; hint={}", updated?.registration?.pushHintKey != null)
+        log.info("[FCM] Token kaydedildi; hint={}", updated.pushHintKey != null)
         Metrics.recordPushDiagnostic(
-            if (updated?.registration?.pushHintKey != null) PushDiagnosticStage.REGISTRATION_HINTED
+            if (updated.pushHintKey != null) PushDiagnosticStage.REGISTRATION_HINTED
             else PushDiagnosticStage.REGISTRATION_KEYLESS,
         )
-        return updated?.registration?.pushHintKey != null
+        return updated.pushHintKey != null
     }
 
     fun removeToken(userId: String) {
@@ -96,6 +129,18 @@ class FcmTokenStore internal constructor(
         log.info("[FCM] Token silindi")
     }
 
+    internal fun removeRejectedToken(userId: String, rejected: String) {
+        val user = indexFor(normalizeUserId(userId))
+        Database.getConnection().use { db ->
+            db.prepareStatement("DELETE FROM fcm_tokens WHERE user_index = ? AND device_index = ?").use {
+                it.setString(1, user)
+                it.setString(2, deviceIndexProvider(rejected))
+                it.executeUpdate()
+            }
+        }
+        tokens.computeIfPresent(user) { _, cached -> cached.takeUnless { it.registration.token == rejected } }
+    }
+
     fun getToken(userId: String): String? = getRegistration(userId)?.token
 
     fun getPushHintKey(userId: String): ByteArray? = getRegistration(userId)?.pushHintKey
@@ -103,7 +148,7 @@ class FcmTokenStore internal constructor(
     /** A single cache read prevents a token from being paired with a newer device's key. */
     internal fun getRegistration(userId: String): DeviceRegistration? {
         val userIndex = indexFor(normalizeUserId(userId))
-        val cached = tokens[userIndex] ?: return null
+        val cached = Database.getConnection().use { readRegistration(it, userIndex) } ?: return null
         if (cached.updatedAtMillis < retentionCutoff()) {
             tokens.remove(userIndex, cached)
             return null
@@ -120,26 +165,26 @@ class FcmTokenStore internal constructor(
         tokens.entries.removeIf { (_, token) -> token.updatedAtMillis < cutoffMillis }
     }
 
-    private fun upsertToDb(userIndex: String, registration: DeviceRegistration) {
-        try {
-            val encrypted = cipher.seal(userIndex, encodeRegistration(registration))
-            Database.getConnection().use { connection ->
-                connection.prepareStatement(
-                    """INSERT INTO fcm_tokens (user_index, token, registered_on)
-                       VALUES (?, ?, CURRENT_DATE)
-                       ON CONFLICT (user_index)
-                       DO UPDATE SET token = EXCLUDED.token,
-                                     registered_on = CURRENT_DATE""",
-                ).use { statement ->
-                    statement.setString(1, userIndex)
-                    statement.setString(2, encrypted)
-                    statement.executeUpdate()
+    // Always check the authoritative owner before a send, even on a cache hit.
+    // Another server may have moved the token or rotated the hint key.
+    private fun readRegistration(db: Connection, userIndex: String): CachedToken? =
+        db.prepareStatement("SELECT token, registered_on, device_index FROM fcm_tokens WHERE user_index = ?").use { st ->
+            st.setString(1, userIndex)
+            st.executeQuery().use { rows ->
+                if (!rows.next()) {
+                    tokens.remove(userIndex)
+                    return null
                 }
+                val sealed = rows.getString("token")
+                val current = tokens[userIndex]?.takeIf { it.sealed == sealed }
+                val reg = current?.registration ?: cipher.open(userIndex, sealed)?.let(::decodeRegistration) ?: return null
+                if (deviceIndexProvider(reg.token) != rows.getString("device_index")) return null
+                current ?: CachedToken(sealed, reg, rows.getDate("registered_on").time)
             }
-        } catch (error: Exception) {
-            log.warn("[!] FcmTokenStore DB upsert hatasi: {}", error.javaClass.simpleName)
-            throw IllegalStateException("FCM token persistence failed", error)
         }
+
+    private fun lockRegistrations(db: Connection) {
+        db.createStatement().use { it.execute("LOCK TABLE fcm_tokens IN SHARE ROW EXCLUSIVE MODE") }
     }
 
     private fun deleteFromDb(userIndex: String) {
@@ -163,7 +208,9 @@ class FcmTokenStore internal constructor(
         Database.getConnection().use { connection ->
             connection.autoCommit = false
             try {
+                lockRegistrations(connection)
                 val rows = readLockedRows(connection)
+                val legacy = mutableMapOf<String, MutableList<StoredRow>>()
                 var erased = 0
                 val cutoff = retentionCutoff()
 
@@ -194,7 +241,33 @@ class FcmTokenStore internal constructor(
                     if (cipher.needsMigration(row.token)) {
                         migrateEnvelope(connection, row, cipher.seal(row.userIndex, plaintext))
                     }
-                    loaded[row.userIndex] = CachedToken(registration, row.updatedAtMillis)
+                    val device = deviceIndexProvider(registration.token)
+                    if (row.deviceIndex == null) {
+                        legacy.getOrPut(device) { mutableListOf() }.add(row)
+                    } else if (row.deviceIndex != device) {
+                        deleteRow(connection, row.id)
+                        erased++
+                        continue
+                    }
+                    loaded[row.userIndex] = CachedToken(row.token, registration, row.updatedAtMillis)
+                }
+                val assigned = rows.mapNotNull { it.deviceIndex }.toSet()
+                for ((device, candidates) in legacy) {
+                    // Legacy dates only have day precision. Require a fresh
+                    // authenticated registration when ownership is ambiguous.
+                    if (candidates.size > 1 || device in assigned) {
+                        for (row in candidates) {
+                            deleteRow(connection, row.id)
+                            loaded.remove(row.userIndex)
+                            erased++
+                        }
+                    } else {
+                        connection.prepareStatement("UPDATE fcm_tokens SET device_index = ? WHERE id = ?").use {
+                            it.setString(1, device)
+                            it.setLong(2, candidates.single().id)
+                            it.executeUpdate()
+                        }
+                    }
                 }
 
                 connection.commit()
@@ -218,13 +291,14 @@ class FcmTokenStore internal constructor(
     private fun readLockedRows(connection: Connection): List<StoredRow> =
         connection.createStatement().use { statement ->
             statement.executeQuery(
-                "SELECT id, user_index, token, registered_on FROM fcm_tokens FOR UPDATE",
+                "SELECT id, user_index, token, registered_on, device_index FROM fcm_tokens FOR UPDATE",
             ).use { rows ->
                 buildList {
                     while (rows.next()) {
                         add(
                             StoredRow(
                                 id = rows.getLong("id"),
+                                deviceIndex = rows.getString("device_index"),
                                 userIndex = rows.getString("user_index") ?: "",
                                 token = rows.getString("token") ?: "",
                                 // Retention needs only day precision. Exact

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/media/call_media_key.dart';
 import 'package:flutter_securechat/src/chat/poll_service.dart';
+import 'package:flutter_securechat/src/groups/private_group_control.dart';
 import 'package:flutter_securechat/src/chat/message_interaction_service.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
 import 'package:flutter_securechat/src/incoming/incoming_message_handler.dart';
@@ -17,6 +18,78 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/private_chat_control_support.dart';
 
 void main() {
+  test('queued legacy typing expires without a chat notification', () async {
+    final f = await _Fixture.open();
+    addTearDown(f.close);
+    await f.database.conversations.insert(
+      const ConversationEntity(
+        id: 'alice',
+        peerId: 'alice',
+        peerName: 'Alice',
+        peerPhone: '',
+      ),
+    );
+    final messages = <IncomingMessageEvent>[];
+    final events = <Map<String, bool>>[];
+    final sub = f.handler.typingStates.listen(events.add);
+    final accepted = f.handler.acceptedMessages.listen(messages.add);
+    addTearDown(sub.cancel);
+    addTearDown(accepted.cancel);
+    for (final age in [const Duration(minutes: 5), Duration.zero]) {
+      final typing = TypingIndicatorSignal(
+        senderId: 'alice',
+        recipientId: 'me',
+        timestamp: DateTime.now().subtract(age),
+        isTyping: true,
+      );
+      f.signaling.addIncoming(
+        await encryptTestPrivateChatControl(crypto: f.crypto, control: typing),
+      );
+      await f.handler.waitForIdle();
+      await Future<void>.delayed(Duration.zero);
+      expect(events.any((e) => e['alice'] == true), age == Duration.zero);
+      expect(messages, isEmpty);
+    }
+  });
+
+  test(
+    'group repair is quiet; an authenticated invitation arriving after it notifies once',
+    () async {
+      final f = await _Fixture.open();
+      addTearDown(f.close);
+      final events = <IncomingMessageEvent>[];
+      final sub = f.handler.acceptedMessages.listen(events.add);
+      addTearDown(sub.cancel);
+      final sender = PrivateGroupControlSender(
+        crypto: f.crypto,
+        signaling: f.signaling,
+      );
+      for (final invitation in [false, true, true]) {
+        await sender.send(
+          senderId: 'alice',
+          groupId: 'g1',
+          groupName: 'Grup',
+          memberIds: ['alice', 'me'],
+          recipients: ['me'],
+          action: 'CREATE',
+          isInvitation: invitation,
+          sendSignal: (signal) async {
+            expect(signal.silentPush, invitation);
+            expect(signal.suppressPush, !invitation);
+            expect(signal.encode(), isNot(contains('isInvitation')));
+            f.signaling.addIncoming(signal);
+            return true;
+          },
+        );
+        await f.handler.waitForIdle();
+        await Future<void>.delayed(Duration.zero);
+        expect(events.length, invitation ? 1 : 0);
+      }
+      expect(events.single.preview, 'Bir gruba eklendiniz.');
+      expect((await f.database.conversations.getById('g1'))!.unreadCount, 1);
+    },
+  );
+
   test(
     'an offline missed call is recorded once without a chat message',
     () async {

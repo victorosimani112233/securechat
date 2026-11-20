@@ -45,6 +45,10 @@ void main() {
       expect(await service.markConversationRead('alice'), 0);
       await fixture.insertIncoming('shared', senderId: 'alice');
       expect(await service.markConversationRead('alice'), 1);
+      final receipt =
+          fixture.signaling.sentMessages.single as EncryptedSignalMessage;
+      expect(receipt.suppressPush, isTrue);
+      expect(receipt.silentPush, isFalse);
       expect(
         (await fixture.sentControls())
             .whereType<DeliveryReceiptSignal>()

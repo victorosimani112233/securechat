@@ -110,6 +110,7 @@ class GroupManagementService {
         memberIds: updated,
         recipients: [newMember],
         action: 'CREATE',
+        isInvitation: true,
         description: state.group.groupDescription,
         photo: state.group.groupPhoto,
       );

@@ -85,6 +85,7 @@ yazması "cihaza teslim" sayılmaz.
 | Veri | Konum | Varsayılan sınır | Silme |
 |---|---|---:|---|
 | Signal ciphertext + opak token | Redis tmpfs/RAM, server AEAD | 60 dakika; config sert üst sınırı 1 saat | Alıcının transport ACK'i, hesap silme veya TTL |
+| Görünür mesaja ait taşıma onayının opak etiketi | Redis RAM | Çevrimdışı kuyruk süresi, en fazla 60 dakika | Süre aşımı veya hesap silme. Mesaj içeriği saklanmaz. |
 | Giden Signal ciphertext outbox | Gönderenin encrypted local database'i | 30 gün | E2EE delivery/read receipt veya süre aşımı |
 | İşlenmiş teslim tokenı | Alıcının encrypted local database'i | 30 gün, en fazla 50.000 kayıt | Süre/boyut budaması veya yerel hesap temizliği |
 | Generic push wake-up | FCM/APNs | Provider politikası | Mesaj veya ciphertext taşımaz |
@@ -100,6 +101,25 @@ mesaj metni, Signal ciphertext'i, gönderen, alıcı veya mesaj ID'si taşımaz.
 FCM/APNs başarı yanıtı yalnız push sağlayıcısının uyandırma isteğini kabul
 ettiğini gösterir; SecureChat mesajının işlendiğini göstermez ve hiçbir ACK'in
 yerine geçmez.
+
+iOS’ta görünür “Yeni mesaj” bildirimi için geçerli bir teslim kimliği ve yalnızca
+sohbet mesajı veya ek işaretçisi oluşturulurken üretilen tek kullanımlık etiket
+gerekir. Gönderen ilk bağlı denemenin zamanını giden şifreli kayıtla birlikte
+saklar. Yeniden gönderim bu süreyi uzatmaz. Alıcının onayladığı teslim bu pencere
+içinde tekrar gelirse yalnızca makbuzu tamamlamak için işlenebilir. Görünür
+bildirim penceresi kapandıktan sonra da gerçek mesaj kendi alıcısına teslim
+edilebilir.
+
+Yazıyor bilgisi yalnız canlı bağlantıdan geçer. Okundu ve teslim makbuzları
+push isteği üretmez. Eski sürümlerin türü ayırt edilemeyen zarfları bağlantı
+kurulunca işlenir. Parçalı dosyada son parça sessiz uyandırma isteyebilir;
+yerel bildirim için ekin alıcıda tamamlanması gerekir. Gerçek grup daveti için
+şifreli davet işareti doğrulandıktan sonra cihaz bir kez yerel bildirim üretir.
+Grup üyelerinin veya anahtarlarının eşitlenmesi davet bildirimi üretmez.
+
+V35 ile FCM jetonunun ayrı bir amaç anahtarıyla hesaplanan kör indeksi tek
+hesaba bağlanır. Eski kayıtlarda aynı jetonun sahibi belirsizse, sonraki
+kimliği doğrulanmış kayıt sahipliği kurar. Build 82 açılışta kaydı yeniler.
 
 ## Kesinti davranışı ve bilinçli sınırlamalar
 
@@ -148,8 +168,8 @@ yerine geçmez.
   yenilemez.
 - Başka bir hesap tokenı bilse bile alıcının kaydını ACK ile silemez.
 - Kuyruk değeri ve Redis key'i recipient/message plaintext'i göstermez.
-- ACK öncesi reconnect aynı tokenı yeniden teslim eder; ACK sonrası kayıt
-  tamamen silinir.
+- ACK öncesi reconnect aynı tokenı yeniden teslim eder; ACK sonrası şifreli zarf
+  silinir. Görünür bildirim tekrarını önleyen opak onay etiketi süreyle sınırlıdır.
 - Hızlı grup bağımlılıkları ve mesajlar üretim sırasını korur.
 - Decrypt/tamper hatası transport ACK üretmez.
 - Outbox cihazda şifreli saklanır, E2EE receipt'e kadar korunur ve süreyle

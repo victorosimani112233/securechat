@@ -14,6 +14,7 @@ import 'package:flutter_securechat/src/services/crypto_service.dart';
 import 'package:flutter_securechat/src/services/session_store.dart';
 import 'package:flutter_securechat/src/services/signaling_service.dart';
 import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
+import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/private_chat_control_support.dart';
@@ -276,6 +277,26 @@ void main() {
       crypto: crypto,
     );
     addTearDown(database.close);
+    await database.conversations.insert(
+      const ConversationEntity(
+        id: 'peer',
+        peerId: 'peer',
+        peerName: 'Peer',
+        peerPhone: '',
+      ),
+    );
+    await database.messages.insert(
+      const MessageEntity(
+        id: 'media-2',
+        conversationId: 'peer',
+        senderId: 'me',
+        content: 'photo',
+        contentType: StorageMessageContentType.image,
+        timestamp: 1,
+        status: StorageMessageStatus.sending,
+        isOutgoing: true,
+      ),
+    );
     final signaling = await socket('me');
     final queue = OfflineMessageQueue(database: database, signaling: signaling);
     addTearDown(queue.close);

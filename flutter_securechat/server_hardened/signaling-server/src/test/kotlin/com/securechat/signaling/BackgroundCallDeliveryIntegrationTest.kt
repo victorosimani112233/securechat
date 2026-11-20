@@ -86,7 +86,7 @@ class BackgroundCallDeliveryIntegrationTest {
         registry.registerUser(user)
         store.registerToken(
             user,
-            "synthetic-fcm-token-for-background-test",
+            "synthetic-fcm-token-for-$user",
             Base64.getUrlEncoder().withoutPadding().encodeToString(hintKey),
         )
         return user to AuthService.issueToken(user)
@@ -157,7 +157,7 @@ class BackgroundCallDeliveryIntegrationTest {
         awaitOnline(manager, recipient.first)
         fun deliver(id: Char, extra: String = "") =
             signal("encrypted_message", caller.first, recipient.first).dropLast(1) +
-                ""","deliveryId":"${id.toString().repeat(43)}"$extra}"""
+                ""","deliveryId":"${id.toString().repeat(43)}","soundTag":"${"S".repeat(43)}"$extra}"""
         manager.routeMessage(recipient.first, deliver('A'))
         val first = Json.parseToJsonElement(session.nextText()).jsonObject
         assertTrue(manager.acknowledgeDelivery(recipient.first, first.getValue("deliveryToken").jsonPrimitive.content))
@@ -171,6 +171,71 @@ class BackgroundCallDeliveryIntegrationTest {
         withTimeout(5_000) { pushes.receive() }
         assertNull(withTimeoutOrNull(500) { pushes.receive() })
         session.close()
+    }
+
+    private suspend fun Channel<Message>.nextPushType(): String {
+        val json = GsonFactory.getDefaultInstance().toString(withTimeout(5_000) { receive() })
+        val apns = Json.parseToJsonElement(json).jsonObject.getValue("apns").jsonObject
+        val type = apns.getValue("headers").jsonObject.getValue("apns-push-type").jsonPrimitive.content
+        val aps = apns.getValue("payload").jsonObject.getValue("aps").jsonObject
+        assertEquals(type == "alert", "alert" in aps)
+        if (type == "background") assertFalse("sound" in aps || "badge" in aps)
+        return type
+    }
+
+    @Test
+    fun `an acknowledged message can return for its receipt without another alert`() = scenario { manager, pushes ->
+        val from = account()
+        val to = account()
+        val sender = connect(from)
+        val receiver = connect(to)
+        val frame = signal("encrypted_message", from.first, to.first).dropLast(1) +
+            ""","deliveryId":"${"X".repeat(43)}","soundTag":"${"Y".repeat(43)}","envelope":"opaque"}"""
+        sender.send(Frame.Text(frame))
+        val token = Json.parseToJsonElement(receiver.nextText()).jsonObject.getValue("deliveryToken").jsonPrimitive.content
+        assertEquals("alert", pushes.nextPushType())
+        assertTrue(manager.acknowledgeDelivery(to.first, token))
+        receiver.close()
+        withTimeout(5_000) { while (manager.isOnline(to.first)) delay(10) }
+        sender.send(Frame.Text(frame))
+        assertEquals("background", pushes.nextPushType())
+        val reconnected = connect(to)
+        val repeated = Json.parseToJsonElement(reconnected.nextText()).jsonObject
+        assertEquals(token, repeated.getValue("deliveryToken").jsonPrimitive.content)
+        assertEquals("opaque", repeated.getValue("envelope").jsonPrimitive.content)
+        reconnected.close()
+        sender.close()
+    }
+
+    @Test
+    fun `maintenance receipts typing and partial files never create a message alert`() = scenario { _, pushes ->
+        val from = account()
+        val sender = connect(from)
+        val to = account().first
+        fun frame(type: String, extra: String) = Frame.Text(signal(type, from.first, to).dropLast(1) + extra + "}")
+        // Legacy controls have no presentation metadata, even when an old outbox supplied a deliveryId.
+        sender.send(frame("encrypted_message", ""","envelope":"legacy" """))
+        sender.send(frame("encrypted_message", ""","deliveryId":"${"L".repeat(43)}","envelope":"legacy" """))
+        sender.send(frame("encrypted_message", ""","liveOnly":true,"suppressPush":true"""))
+        sender.send(frame("encrypted_message", ""","suppressPush":true"""))
+        sender.send(frame("file_transfer", ""","chunkIndex":0,"totalChunks":2,"data":"chunk" """))
+        // A subsequent frame on this same ordered socket is a processing barrier.
+        sender.send(frame("file_transfer", ""","chunkIndex":1,"totalChunks":2,"data":"chunk" """))
+        assertEquals("background", pushes.nextPushType())
+        assertNull(withTimeoutOrNull(600) { pushes.receive() })
+        sender.close()
+    }
+
+    @Test
+    fun `server socket timestamp cannot grant a fresh alert to a stale outbox retry`() = scenario { _, pushes ->
+        val from = account()
+        val sender = connect(from)
+        val to = account().first
+        val old = System.currentTimeMillis() - ServerPrivacy.config.offlineQueueTtlSeconds * 1_000 - 1
+        sender.send(Frame.Text(signal("encrypted_message", from.first, to, old).dropLast(1) +
+            ""","deliveryId":"${"U".repeat(43)}","soundTag":"${"V".repeat(43)}"}"""))
+        assertEquals("background", pushes.nextPushType())
+        sender.close()
     }
 
     @Test

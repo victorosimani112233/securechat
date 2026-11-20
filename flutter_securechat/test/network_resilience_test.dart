@@ -246,6 +246,26 @@ void main() {
       signaling: signaling,
     );
     addTearDown(queue.close);
+    await fixture.database.conversations.insert(
+      const ConversationEntity(
+        id: 'alice',
+        peerId: 'alice',
+        peerName: 'Alice',
+        peerPhone: '',
+      ),
+    );
+    await fixture.database.messages.insert(
+      const MessageEntity(
+        id: 'message-1',
+        conversationId: 'alice',
+        senderId: 'me',
+        content: 'text',
+        contentType: StorageMessageContentType.text,
+        timestamp: 100,
+        status: StorageMessageStatus.sent,
+        isOutgoing: true,
+      ),
+    );
     final signal = EncryptedSignalMessage(
       senderId: 'me',
       recipientId: 'alice',
@@ -260,6 +280,107 @@ void main() {
 
     await queue.acknowledgeReceipt('message-1', 'alice');
     expect(await queue.getPendingCount(), 0);
+  });
+
+  test(
+    'offline message keeps its first connected alert time and never retries a deleted or misaddressed message',
+    () async {
+      final fixture = await _openFixture();
+      addTearDown(fixture.close);
+      final db = fixture.database;
+      await db.conversations.insert(
+        const ConversationEntity(
+          id: 'chat',
+          peerId: 'alice',
+          peerName: 'Alice',
+          peerPhone: '',
+        ),
+      );
+      const row = MessageEntity(
+        id: 'm',
+        conversationId: 'chat',
+        senderId: 'me',
+        content: 'hello',
+        contentType: StorageMessageContentType.text,
+        timestamp: 100,
+        status: StorageMessageStatus.sent,
+        isOutgoing: true,
+      );
+      await db.messages.insert(row);
+      final signaling = InMemorySignalingService();
+      final start = DateTime.now();
+      var clock = start;
+      final queue = OfflineMessageQueue(
+        database: db,
+        signaling: signaling,
+        now: () => clock,
+      );
+      addTearDown(queue.close);
+      EncryptedSignalMessage packet(String peer, String id) =>
+          EncryptedSignalMessage(
+            senderId: 'me',
+            recipientId: peer,
+            timestamp: start,
+            envelope: 'opaque',
+            deliveryId: id * 43,
+            soundTag: 'S' * 43,
+          );
+      await queue.sendReliably(packet('alice', 'A'), messageId: 'm');
+      await queue.sendReliably(packet('other', 'B'), messageId: 'm');
+      expect(signaling.sentMessages, isEmpty);
+      clock = start.add(const Duration(days: 2));
+      await signaling.connect(
+        userId: 'me',
+        url: 'ws://local',
+        accessToken: 'token',
+      );
+      await queue.flushQueue();
+      expect(signaling.sentMessages, hasLength(1));
+      final first = signaling.sentMessages.single as EncryptedSignalMessage;
+      expect(first.recipientId, 'alice');
+      expect(first.alertStartedAt, clock.millisecondsSinceEpoch);
+      clock = clock.add(const Duration(days: 1));
+      await queue.flushQueue();
+      expect(
+        (signaling.sentMessages.last as EncryptedSignalMessage).alertStartedAt,
+        first.alertStartedAt,
+      );
+      await db.messages.delete('m');
+      clock = clock.add(const Duration(days: 1));
+      await queue.flushQueue();
+      expect(signaling.sentMessages, hasLength(2));
+      expect(await queue.getPendingCount(), 0);
+    },
+  );
+
+  test('a retry drops expired messages and departed group members before the socket write', () async {
+    final fixture = await _openFixture();
+    addTearDown(fixture.close);
+    final db = fixture.database;
+    final now = DateTime.now();
+    await db.conversations.insert(const ConversationEntity(
+      id: 'g', peerId: 'g', peerName: 'Group', peerPhone: '', isGroup: true, groupMembers: 'me,bob',
+    ));
+    final parent = MessageEntity(id: 'g-msg', conversationId: 'g', senderId: 'me',
+      content: 'hello', contentType: StorageMessageContentType.text, timestamp: now.millisecondsSinceEpoch,
+      status: StorageMessageStatus.sent, isOutgoing: true, receiptRecipients: const ['alice', 'bob']);
+    await db.messages.insert(parent);
+    final signaling = InMemorySignalingService();
+    final queue = OfflineMessageQueue(database: db, signaling: signaling, now: () => now);
+    addTearDown(queue.close);
+    for (final peer in ['alice', 'bob']) {
+      await queue.sendReliably(EncryptedSignalMessage(senderId: 'me', recipientId: peer,
+        timestamp: now, envelope: 'opaque', deliveryId: peer[0] * 43), messageId: parent.id);
+    }
+    await signaling.connect(userId: 'another', url: 'ws://local', accessToken: 'other');
+    expect((await queue.flushQueue()).sent, 0);
+    expect(signaling.sentMessages, isEmpty);
+    await signaling.connect(userId: 'me', url: 'ws://local', accessToken: 'token');
+    expect((await queue.flushQueue()).sent, 1);
+    expect(signaling.sentMessages.single.recipientId, 'bob');
+    await db.messages.insert(parent.copyWith(expiresAt: now.millisecondsSinceEpoch));
+    expect((await queue.flushQueue()).remaining, 0);
+    expect(signaling.sentMessages, hasLength(1));
   });
 
   test(

@@ -61,6 +61,9 @@ class OfflineMessageQueue {
         'Offline queue accepts encrypted payload signals only',
       );
     }
+    if (encryptedSignal is EncryptedSignalMessage && encryptedSignal.liveOnly) {
+      return _sendSafely('offline-queue.live', encryptedSignal);
+    }
     if (await _sendSafely('offline-queue.send', encryptedSignal)) return true;
 
     final now = DateTime.now().microsecondsSinceEpoch;
@@ -90,17 +93,18 @@ class OfflineMessageQueue {
         'Reliable messages require a 256-bit delivery id',
       );
     }
-    await _database.pendingSignals.put(
+    await _database.pendingSignals.putReliableIfAbsent(
       PendingSignalEntity(
         id: deliveryId,
         encodedSignal: encryptedSignal.encode(),
-        createdAt: DateTime.now().millisecondsSinceEpoch,
+        createdAt: _now().millisecondsSinceEpoch,
         messageId: messageId,
         recipientId: encryptedSignal.recipientId,
         retainUntilReceipt: true,
       ),
     );
-    final sent = await _sendSafely('reliable-outbox.send', encryptedSignal);
+    final sent = await _sendPending('reliable-outbox.send', encryptedSignal);
+    if (sent == null) return true;
     if (sent) {
       await _database.pendingSignals.markSent(
         deliveryId,
@@ -150,8 +154,43 @@ class OfflineMessageQueue {
         continue;
       }
       if (!_resendDue(pending, now)) continue;
-      final signal = SignalMessage.decode(pending.encodedSignal);
-      if (await _sendSafely('offline-queue.flush-send', signal)) {
+      final SignalMessage signal;
+      try {
+        signal = SignalMessage.decode(pending.encodedSignal);
+      } on FormatException {
+        await _discardMalformed(pending);
+        continue;
+      } on TypeError {
+        await _discardMalformed(pending);
+        continue;
+      }
+      if ((signal is EncryptedSignalMessage && signal.liveOnly) ||
+          (pending.retainUntilReceipt && signal is! EncryptedSignalMessage)) {
+        await _database.pendingSignals.delete(pending.id);
+        continue;
+      }
+      // A shared/background engine can momentarily belong to another session.
+      if (_signaling.currentUserId != null &&
+          signal.senderId != _signaling.currentUserId)
+        continue;
+      final invite = _groupInviteId.firstMatch(pending.id);
+      if (invite != null) {
+        final group = await _database.conversations.getById(invite.group(1)!);
+        final members = (group?.groupMembers ?? '').split(',');
+        if (group?.isGroup != true ||
+            !members.contains(signal.senderId) ||
+            !members.contains(signal.recipientId)) {
+          await _database.pendingSignals.delete(pending.id);
+          continue;
+        }
+      }
+      final deliveredToSocket = await _sendPending(
+        'offline-queue.flush-send',
+        signal,
+        row: pending,
+      );
+      if (deliveredToSocket == null) continue;
+      if (deliveredToSocket) {
         if (pending.retainUntilReceipt) {
           await _database.pendingSignals.markSent(
             pending.id,
@@ -170,6 +209,19 @@ class OfflineMessageQueue {
       sent: sent,
       remaining: await _database.pendingSignals.count(),
     );
+  }
+
+  // This is the persisted ID format used by ContactService for invitations,
+  // including already queued invitations from earlier app versions.
+  static final _groupInviteId = RegExp(
+    r'^(group-[A-Za-z0-9_-]{32})-invite-[0-9]+$',
+  );
+
+  Future<void> _discardMalformed(PendingSignalEntity row) async {
+    final id = row.messageId;
+    if (id != null && row.retainUntilReceipt)
+      await _database.messages.markFailedIfUndelivered(id);
+    await _database.pendingSignals.delete(row.id);
   }
 
   static const reliableOutboxRetention = Duration(days: 30);
@@ -201,7 +253,36 @@ class OfflineMessageQueue {
 
   Future<void> clearQueue() => _database.pendingSignals.clear();
 
+  Future<bool?> _sendPending(
+    String operation,
+    SignalMessage signal, {
+    PendingSignalEntity? row,
+  }) async {
+    if (!_signaling.currentStatus.isConnected) return false;
+    if (signal.senderId != _signaling.currentUserId) return false;
+    if ((row == null || row.retainUntilReceipt) &&
+        signal is EncryptedSignalMessage) {
+      final id = row?.id ?? signal.deliveryId;
+      if (id == null || id != signal.deliveryId) {
+        if (row != null) await _database.pendingSignals.delete(row.id);
+        return null;
+      }
+      final ready = await _database.pendingSignals.prepareReliableSend(
+        id,
+        signal.senderId,
+        _now().millisecondsSinceEpoch,
+      );
+      if (ready == null) return null;
+      if (ready.senderId != _signaling.currentUserId) return false;
+      signal = ready;
+    }
+    return _sendSafely(operation, signal);
+  }
+
   Future<bool> _sendSafely(String operation, SignalMessage signal) async {
+    if (_signaling.currentUserId != null &&
+        _signaling.currentUserId != signal.senderId)
+      return false;
     try {
       return await _signaling.send(signal);
     } catch (error, stackTrace) {

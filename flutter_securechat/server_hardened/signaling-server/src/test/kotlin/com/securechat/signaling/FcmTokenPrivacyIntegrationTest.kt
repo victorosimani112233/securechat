@@ -128,6 +128,7 @@ class FcmTokenPrivacyIntegrationTest {
             applyMigration(connection, migrationDir, 16)
             applyMigration(connection, migrationDir, 17)
             applyMigration(connection, migrationDir, 18)
+            applyMigration(connection, migrationDir, 35)
         }
 
         Database.init(postgres.jdbcUrl, postgres.username, postgres.password)
@@ -136,6 +137,7 @@ class FcmTokenPrivacyIntegrationTest {
             retentionDays = 90,
             userIndexProvider = { privacy.blindIndex("push-user", it) },
             nowMillis = { now },
+        deviceIndexProvider = { privacy.blindIndex("fcm-device", it) },
         )
     }
 
@@ -224,9 +226,11 @@ class FcmTokenPrivacyIntegrationTest {
         assertNull(cipher.open(secondIndex, envelope))
 
         store.purgeExpiredMemory(now + 1)
-        assertNull(store.getToken(privateUser.toString()))
-        assertNull(store.getToken(stagedUser.toString()))
         assertEquals(0, store.getTokenCount())
+        val expired = FcmTokenStore(cipher, 90, { privacy.blindIndex("push-user", it) },
+            { now + 91 * MILLIS_PER_DAY }, { privacy.blindIndex("fcm-device", it) })
+        assertNull(expired.getToken(privateUser.toString()))
+        assertNull(expired.getToken(stagedUser.toString()))
     }
 
     @Test
@@ -314,7 +318,7 @@ class FcmTokenPrivacyIntegrationTest {
         val user = UUID.randomUUID().toString()
         val key = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 1 })
         var clock = now
-        val expiring = FcmTokenStore(cipher, 1, { privacy.blindIndex("push-user", it) }, { clock })
+        val expiring = FcmTokenStore(cipher, 1, { privacy.blindIndex("push-user", it) }, { clock }, { privacy.blindIndex("fcm-device", it) })
         try {
             TestLogCapture("FcmTokenStore").use { logs ->
                 expiring.registerToken(user, newToken, key)
@@ -399,6 +403,47 @@ class FcmTokenPrivacyIntegrationTest {
         }
     }
 
+    @Test
+    @Order(11)
+    fun `a device moves to one account across stores and a stale rejection cannot delete its replacement`() {
+        val old = UUID.randomUUID().toString()
+        val current = UUID.randomUUID().toString()
+        val otherStore = reloadStore()
+        val key = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 8 })
+        store.registerToken(old, privateToken, key)
+        otherStore.registerToken(current, privateToken)
+        assertNull(store.getRegistration(old))
+        assertEquals(privateToken, store.getRegistration(current)?.token)
+        assertNull(store.getPushHintKey(current))
+        store.registerToken(current, newToken)
+        otherStore.removeRejectedToken(current, privateToken)
+        assertEquals(newToken, otherStore.getToken(current))
+        assertNull(reloadStore().getToken(old))
+        store.removeToken(current)
+    }
+
+    @Test
+    @Order(12)
+    fun `upgrade discards both ambiguous legacy owners until an authenticated registration`() {
+        val users = List(2) { UUID.randomUUID().toString() }
+        Database.getConnection().use { db ->
+            for (user in users) {
+                val index = privacy.blindIndex("push-user", user)
+                db.prepareStatement("INSERT INTO fcm_tokens(user_index, token) VALUES (?, ?)").use {
+                    it.setString(1, index)
+                    it.setString(2, cipher.seal(index, newToken))
+                    it.executeUpdate()
+                }
+            }
+        }
+        val upgraded = reloadStore()
+        for (user in users) assertNull(upgraded.getRegistration(user))
+        upgraded.registerToken(users.last(), newToken)
+        assertNull(store.getToken(users.first()))
+        assertEquals(newToken, store.getToken(users.last()))
+        store.removeToken(users.last())
+    }
+
     private fun assertRegistrationLogs(logs: TestLogCapture, vararg statuses: String) {
         assertEquals(
             statuses.map { Level.INFO to "[FCM] Token kaydedildi; hint_key=$it" },
@@ -419,6 +464,7 @@ class FcmTokenPrivacyIntegrationTest {
         retentionDays = 90,
         userIndexProvider = { privacy.blindIndex("push-user", it) },
         nowMillis = { now },
+        deviceIndexProvider = { privacy.blindIndex("fcm-device", it) },
     )
 
     private fun applyMigration(

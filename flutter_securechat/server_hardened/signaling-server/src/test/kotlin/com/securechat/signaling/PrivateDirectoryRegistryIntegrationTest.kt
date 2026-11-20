@@ -414,7 +414,7 @@ class PrivateDirectoryRegistryIntegrationTest {
                 columns(connection, "account_recovery_receipts"),
             )
             assertEquals(
-                setOf("id", "user_index", "token", "registered_on"),
+                setOf("id", "user_index", "device_index", "token", "registered_on"),
                 columns(connection, "fcm_tokens"),
             )
             // Tek kullanimlik grant isareti: hesap/e-posta/telefon referansi

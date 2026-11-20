@@ -778,7 +778,10 @@ class IncomingMessageHandler {
           await _preparePrivateGroupCall(control);
           return const _EncryptedProcessingResult(processed: true);
         }
-        await _groupNotification(control);
+        await _groupNotification(
+          control,
+          announceInvitation: control.isInvitation,
+        );
         await _retryGroup(control.groupId);
       } catch (_) {
         // Malformed, mis-bound or unauthenticated control data is fail-closed.
@@ -1158,7 +1161,11 @@ class IncomingMessageHandler {
         !_senderAllowed(conversation, signal.senderId)) {
       return;
     }
-    _typingSignal(signal);
+    // A legacy sender may have queued this encrypted control while offline.
+    final age = DateTime.now().difference(signal.timestamp);
+    const lifetime = Duration(seconds: 10);
+    if (age >= lifetime || age < -lifetime) return;
+    _typingSignal(signal, age.isNegative ? lifetime : lifetime - age);
   }
 
   bool _senderAllowed(
@@ -1180,11 +1187,11 @@ class IncomingMessageHandler {
         members.contains(authenticatedSenderId);
   }
 
-  void _typingSignal(TypingIndicatorSignal signal) {
+  void _typingSignal(TypingIndicatorSignal signal, Duration remaining) {
     _typingTimers.remove(signal.senderId)?.cancel();
     if (signal.isTyping) {
       _typing[signal.senderId] = true;
-      _typingTimers[signal.senderId] = Timer(const Duration(seconds: 10), () {
+      _typingTimers[signal.senderId] = Timer(remaining, () {
         if (_closed) return;
         _typing.remove(signal.senderId);
         _typingController.add(Map.unmodifiable(_typing));
@@ -1256,7 +1263,10 @@ class IncomingMessageHandler {
     }
   }
 
-  Future<void> _groupNotification(GroupNotificationSignal signal) async {
+  Future<void> _groupNotification(
+    GroupNotificationSignal signal, {
+    bool announceInvitation = false,
+  }) async {
     final localUserId = _session.userId;
     final group = await _database.conversations.getById(signal.groupId);
     if (signal.action == 'CREATE') {
@@ -1266,9 +1276,8 @@ class IncomingMessageHandler {
             !signal.groupMembers.contains(signal.senderId)) {
           return;
         }
-        final preview = (await _strings.load()).group_added_notification;
         final timestamp = _boundedTimestamp(signal.timestamp);
-        await _database.conversations.insert(
+        await _database.conversations.insertIfAbsent(
           ConversationEntity(
             id: signal.groupId,
             peerId: signal.groupId,
@@ -1277,7 +1286,6 @@ class IncomingMessageHandler {
             lastMessage:
                 '${await _groupMemberName(signal.senderId)} grubu oluşturdu',
             lastMessageTimestamp: timestamp,
-            unreadCount: signal.senderId == localUserId ? 0 : 1,
             isGroup: true,
             groupMembers: signal.groupMembers.join(','),
             groupAdmins: signal.senderId,
@@ -1285,19 +1293,6 @@ class IncomingMessageHandler {
             groupPhoto: acceptedGroupPhotoBase64(signal.photo),
           ),
         );
-        if (signal.senderId != localUserId) {
-          _messageController.add(
-            IncomingMessageEvent(
-              messageId: 'group-created:${signal.groupId}',
-              conversationId: signal.groupId,
-              title: signal.groupName,
-              preview: preview,
-              timestamp: DateTime.fromMillisecondsSinceEpoch(timestamp),
-              isMuted: false,
-              isMention: false,
-            ),
-          );
-        }
       } else {
         final members = _csv(group.groupMembers);
         final storedAdmins = _csv(group.groupAdmins);
@@ -1329,6 +1324,27 @@ class IncomingMessageHandler {
             acceptedGroupPhotoBase64(signal.photo),
           );
         }
+      }
+      if (announceInvitation &&
+          localUserId != null &&
+          signal.senderId != localUserId &&
+          signal.groupMembers.contains(localUserId) &&
+          !await _blockList.isBlocked(signal.senderId) &&
+          await _database.conversations.claimGroupInvitation(
+            signal.groupId,
+            localUserId,
+          )) {
+        _messageController.add(
+          IncomingMessageEvent(
+            messageId: 'group-created:${signal.groupId}',
+            conversationId: signal.groupId,
+            title: signal.groupName,
+            preview: (await _strings.load()).group_added_notification,
+            timestamp: signal.timestamp,
+            isMuted: group?.isMuted ?? false,
+            isMention: false,
+          ),
+        );
       }
       return;
     }

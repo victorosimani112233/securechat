@@ -315,6 +315,7 @@ class EncryptedSignalMessage extends SignalMessage {
     this.deliveryToken,
     this.liveOnly = false,
     this.soundTag,
+    this.alertStartedAt,
     this.silentPush = false,
     this.suppressPush = false,
   });
@@ -326,8 +327,25 @@ class EncryptedSignalMessage extends SignalMessage {
   /// Best effort over an existing socket. No offline delivery or push.
   final bool liveOnly;
 
-  /// Request background delivery without presenting a new-message alert.
   final String? soundTag;
+  final int? alertStartedAt;
+
+  EncryptedSignalMessage withAlertStartedAt(int value) =>
+      EncryptedSignalMessage(
+        senderId: senderId,
+        recipientId: recipientId,
+        timestamp: timestamp,
+        envelope: envelope,
+        deliveryId: deliveryId,
+        deliveryToken: deliveryToken,
+        liveOnly: liveOnly,
+        soundTag: soundTag,
+        silentPush: silentPush,
+        suppressPush: suppressPush,
+        alertStartedAt: value,
+      );
+
+  /// Request background delivery without presenting a new-message alert.
   final bool silentPush;
   final bool suppressPush;
 
@@ -344,6 +362,7 @@ class EncryptedSignalMessage extends SignalMessage {
       deliveryToken: json['deliveryToken'] as String?,
       liveOnly: json['liveOnly'] == true,
       soundTag: json['soundTag'] as String?,
+      alertStartedAt: (json['alertStartedAt'] as num?)?.toInt(),
       silentPush: json['silentPush'] == true,
       suppressPush: json['suppressPush'] == true,
     );
@@ -357,6 +376,7 @@ class EncryptedSignalMessage extends SignalMessage {
     if (deliveryToken != null) 'deliveryToken': deliveryToken,
     if (liveOnly) 'liveOnly': true,
     if (soundTag != null) 'soundTag': soundTag,
+    if (alertStartedAt != null) 'alertStartedAt': alertStartedAt,
     if (silentPush) 'silentPush': true,
     if (suppressPush) 'suppressPush': true,
   };
@@ -546,6 +566,7 @@ class GroupNotificationSignal extends SignalMessage {
     required this.action,
     required this.groupMembers,
     this.targetMemberId,
+    this.isInvitation = false,
     this.description,
     this.photo,
   });
@@ -553,6 +574,7 @@ class GroupNotificationSignal extends SignalMessage {
   final String groupId;
   final String groupName;
   final String action;
+  final bool isInvitation;
   final List<String> groupMembers;
   final String? targetMemberId;
 
@@ -573,6 +595,7 @@ class GroupNotificationSignal extends SignalMessage {
         groupId: json['groupId'] as String? ?? '',
         groupName: json['groupName'] as String? ?? '',
         action: json['action'] as String? ?? '',
+        isInvitation: json['isInvitation'] == true,
         groupMembers: _stringList(json['groupMembers']),
         targetMemberId: json['targetMemberId'] as String?,
         description: json['description'] as String?,
@@ -585,6 +608,7 @@ class GroupNotificationSignal extends SignalMessage {
     'groupId': groupId,
     'groupName': groupName,
     'action': action,
+    if (isInvitation) 'isInvitation': true,
     'groupMembers': groupMembers,
     if (targetMemberId != null) 'targetMemberId': targetMemberId,
     if (description != null) 'description': description,

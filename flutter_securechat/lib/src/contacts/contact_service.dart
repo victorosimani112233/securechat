@@ -615,6 +615,7 @@ class ContactService {
       memberIds: [senderId, ...recipients],
       recipients: recipients,
       action: 'CREATE',
+      isInvitation: true,
       timestamp: now,
       onRecipientUnavailable: onRecipientUnavailable,
       sendSignal: (signal) async {

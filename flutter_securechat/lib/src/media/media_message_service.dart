@@ -191,7 +191,6 @@ class MediaMessageService {
           memberIds: members,
           recipients: members,
           action: 'CREATE',
-          suppressPush: true,
         );
       }
       final attachment = attachments[index];

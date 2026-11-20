@@ -15,6 +15,9 @@ internal class NotificationSoundHint(
     private val deliveryId: String?,
     private val groupTag: String?,
 ) {
+    val identifiesUserMessage: Boolean
+        get() = deliveryId != null && groupTag != null && wireField.matches(deliveryId) && wireField.matches(groupTag)
+
     fun seal(deviceKey: ByteArray): String {
         val sender = MessageDigest.getInstance("SHA-256").digest(senderId.toByteArray(Charsets.UTF_8))
         val delivery = field(deliveryId) ?: ByteArray(32).also(random::nextBytes)

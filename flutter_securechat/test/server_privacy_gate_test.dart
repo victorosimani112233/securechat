@@ -461,7 +461,7 @@ void main() {
       'com/securechat/signaling/FcmTokenStore.kt',
     );
     expect(store, contains('ServerPrivacy.blindIndex("push-user"'));
-    expect(store, contains('VALUES (?, ?, CURRENT_DATE)'));
+    expect(store, contains('VALUES (?, ?, ?, CURRENT_DATE)'));
     expect(store, contains('registered_on = CURRENT_DATE'));
     expect(store, isNot(contains('updated_at')));
     expect(store, contains('requireValidToken(token)'));

@@ -190,6 +190,18 @@ void main() {
     );
     addTearDown(queue.close);
     final deliveryId = 'd' * 43;
+    await fixture.database.messages.insert(
+      MessageEntity(
+        id: 'm1',
+        conversationId: 'alice',
+        senderId: 'me',
+        content: 'text',
+        contentType: StorageMessageContentType.text,
+        timestamp: now.millisecondsSinceEpoch,
+        status: StorageMessageStatus.sent,
+        isOutgoing: true,
+      ),
+    );
     // Soket "gonderildi" demis, makbuz gelmemis bir kayit.
     await fixture.database.pendingSignals.put(
       PendingSignalEntity(

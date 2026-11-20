@@ -541,7 +541,12 @@ void main() {
   test('group creation persists membership and local admin', () async {
     final fixture = await _openFixture();
     addTearDown(fixture.close);
-    final signaling = InMemorySignalingService()..setConnected(true);
+    final signaling = InMemorySignalingService();
+    await signaling.connect(
+      userId: 'me',
+      url: 'ws://local',
+      accessToken: 'token',
+    );
     final crypto = LocalAeadCryptoService(SecretKey(List.filled(32, 7)));
     final queue = OfflineMessageQueue(
       database: fixture.database,
@@ -611,7 +616,12 @@ void main() {
     () async {
       final fixture = await _openFixture();
       addTearDown(fixture.close);
-      final signaling = InMemorySignalingService()..setConnected(true);
+      final signaling = InMemorySignalingService();
+      await signaling.connect(
+        userId: 'me',
+        url: 'ws://local',
+        accessToken: 'token',
+      );
       final local = LocalAeadCryptoService(SecretKey(List.filled(32, 7)));
       final crypto = _UnreachableCrypto(local, {'stale'});
       final queue = OfflineMessageQueue(

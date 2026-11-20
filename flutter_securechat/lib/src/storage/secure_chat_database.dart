@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import '../chat/message_reactions.dart';
+import '../core/signal_message.dart';
 import '../chat/message_search.dart';
 import '../chat/conversation_preview.dart';
 import '../services/crypto_service.dart';
@@ -721,6 +722,29 @@ class ConversationDao {
           .toList(growable: false);
   Future<void> insert(ConversationEntity conversation) =>
       _db._write((s) => s.conversations[conversation.id] = conversation);
+  Future<void> insertIfAbsent(ConversationEntity conversation) => _db._write(
+    (s) => s.conversations.putIfAbsent(conversation.id, () => conversation),
+  );
+
+  Future<bool> claimGroupInvitation(String groupId, String localUserId) async {
+    var claimed = false;
+    await _db._write((s) {
+      final group = s.conversations[groupId];
+      final key = 'notified-group-invitation:$groupId';
+      if (group == null ||
+          !group.isGroup ||
+          !(group.groupMembers ?? '').split(',').contains(localUserId) ||
+          s.cryptoState.containsKey(key))
+        return;
+      s.cryptoState[key] = '1';
+      s.conversations[groupId] = group.copyWith(
+        unreadCount: group.unreadCount + 1,
+      );
+      claimed = true;
+    });
+    return claimed;
+  }
+
   Future<void> insertWithPendingSignals(
     ConversationEntity conversation,
     List<PendingSignalEntity> signals,
@@ -2060,6 +2084,71 @@ class PendingSignalDao {
 
   Future<void> put(PendingSignalEntity signal) =>
       _db._write((snapshot) => snapshot.pendingSignals[signal.id] = signal);
+
+  Future<void> putReliableIfAbsent(PendingSignalEntity signal) =>
+      _db._write((s) => s.pendingSignals.putIfAbsent(signal.id, () => signal));
+
+  /// A retry uses only its original outgoing message, envelope and recipient.
+  /// Make the decision on the current database snapshot, including writes from
+  /// another isolate. A removed group member must never receive an old retry.
+  Future<EncryptedSignalMessage?> prepareReliableSend(
+    String id,
+    String signedInUser,
+    int now,
+  ) async {
+    EncryptedSignalMessage? ready;
+    await _db._write((s) {
+      final row = s.pendingSignals[id];
+      if (row == null || !row.retainUntilReceipt) return;
+      final signal = SignalMessage.decode(row.encodedSignal);
+      if (signal is! EncryptedSignalMessage || signal.deliveryId != id) {
+        s.pendingSignals.remove(id);
+        return;
+      }
+      final sender = signal.senderId;
+      final recipient = signal.recipientId;
+      if (signedInUser != sender) return;
+      final message = row.messageId == null ? null : s.messages[row.messageId!];
+      final chat = s.conversations[message?.conversationId];
+      final members = (chat?.groupMembers ?? '')
+          .split(',')
+          .map((id) => id.trim())
+          .toSet();
+      if (message == null ||
+          chat == null ||
+          !message.isOutgoing ||
+          message.senderId != sender ||
+          row.recipientId != recipient ||
+          message.contentType == StorageMessageContentType.deleted ||
+          (message.expiresAt != null && message.expiresAt! <= now) ||
+          (message.receiptRecipients != null &&
+              !message.receiptRecipients!.contains(recipient)) ||
+          (chat.isGroup
+              ? !members.contains(sender) || !members.contains(recipient)
+              : chat.peerId != recipient) ||
+          message.deliveredTo.contains(recipient) ||
+          message.readBy.contains(recipient) ||
+          (!chat.isGroup &&
+              (message.status == StorageMessageStatus.delivered ||
+                  message.status == StorageMessageStatus.read))) {
+        s.pendingSignals.remove(id);
+        return;
+      }
+      ready = signal;
+      if (signal.soundTag != null &&
+          !signal.suppressPush &&
+          !signal.silentPush &&
+          signal.alertStartedAt == null) {
+        // Commit the exact outgoing envelope before sending it. Already-sent
+        // build 81 messages used their original timestamp for presentation.
+        ready = signal.withAlertStartedAt(
+          row.sendCount > 0 ? signal.timestamp.millisecondsSinceEpoch : now,
+        );
+        s.pendingSignals[id] = row.copyWith(encodedSignal: ready!.encode());
+      }
+    });
+    return ready;
+  }
 
   Future<void> delete(String id) =>
       _db._write((snapshot) => snapshot.pendingSignals.remove(id));

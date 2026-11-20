@@ -75,8 +75,8 @@ class PrivateGroupControlSender {
     String? targetMemberId,
     String? description,
     String? photo,
+    bool isInvitation = false,
     DateTime? timestamp,
-    bool suppressPush = false,
     Future<bool> Function(EncryptedSignalMessage signal)? sendSignal,
     void Function(String recipientId, Object error)? onRecipientUnavailable,
   }) async {
@@ -100,12 +100,14 @@ class PrivateGroupControlSender {
     }
     final sentAt = timestamp ?? DateTime.now();
     final groupToken = await groupRoutingToken(groupId);
+    final notifyMember = isInvitation && action == 'CREATE';
     final payload = _PrivateGroupControlPayload(
       senderId: senderId,
       groupId: groupId,
       groupToken: groupToken,
       groupName: groupName,
       action: action,
+      isInvitation: notifyMember,
       memberIds: members,
       targetMemberId: targetMemberId,
       description: description,
@@ -131,7 +133,8 @@ class PrivateGroupControlSender {
         recipientId: recipientId,
         timestamp: sentAt,
         envelope: envelope,
-        suppressPush: suppressPush || action != 'CREATE',
+        silentPush: notifyMember,
+        suppressPush: !notifyMember,
       );
       final delivered =
           await (sendSignal?.call(signal) ?? _signaling.send(signal));
@@ -177,6 +180,7 @@ Future<GroupNotificationSignal> decodePrivateGroupControl({
     groupId: payload.groupId,
     groupName: payload.groupName,
     action: payload.action,
+    isInvitation: payload.isInvitation,
     groupMembers: payload.memberIds,
     targetMemberId: payload.targetMemberId,
     description: payload.description,
@@ -192,6 +196,7 @@ class _PrivateGroupControlPayload {
     required this.groupName,
     required this.action,
     required this.memberIds,
+    required this.isInvitation,
     required this.targetMemberId,
     this.description,
     this.photo,
@@ -205,6 +210,7 @@ class _PrivateGroupControlPayload {
   final String groupName;
   final String action;
   final List<String> memberIds;
+  final bool isInvitation;
   final String? targetMemberId;
 
   /// Bos dize aciklamanin kaldirildigini, null alanin yoklugunu belirtir.
@@ -272,6 +278,7 @@ class _PrivateGroupControlPayload {
       targetMemberId: target as String?,
       description: description as String?,
       photo: photo as String?,
+      isInvitation: json['isInvitation'] == true,
       timestamp: DateTime.fromMillisecondsSinceEpoch(timestamp.toInt()),
     );
   }
@@ -286,6 +293,7 @@ class _PrivateGroupControlPayload {
           'groupToken': groupToken,
           'groupName': groupName,
           'action': action,
+          if (isInvitation) 'isInvitation': true,
           'memberIds': memberIds,
           if (targetMemberId != null) 'targetMemberId': targetMemberId,
           if (description != null) 'description': description,

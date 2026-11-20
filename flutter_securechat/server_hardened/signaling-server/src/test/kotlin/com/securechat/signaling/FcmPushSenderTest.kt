@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test
  *    push'u bloklanabiliyordu.
  */
 class FcmPushSenderTest {
+    private val messageHint = NotificationSoundHint("sender", "A".repeat(43), "B".repeat(43))
 
     @Test
     fun `aggregate diagnostics distinguish missing registration and keyless or hinted acceptance`() = runBlocking {
@@ -414,7 +415,7 @@ class FcmPushSenderTest {
             { FcmTokenStore.DeviceRegistration("synthetic-apns-alert-token", key) },
             { captured.add(it) },
         )
-        assertTrue(push.sendWakeUpPush("synthetic-apns-alert-message", "encrypted_message"))
+        assertTrue(push.sendWakeUpPush("synthetic-apns-alert-message", "encrypted_message", false, messageHint))
         assertTrue(push.sendWakeUpPush("synthetic-apns-alert-control", "call_control"))
         assertEquals(2, captured.size)
 
@@ -446,6 +447,25 @@ class FcmPushSenderTest {
     }
 
     @Test
+    fun `a late request cannot renew the Apple alert deadline`() = runBlocking {
+        val captured = mutableListOf<Message>()
+        val sender = FcmPushSender.forDeliveryTest(
+            { FcmTokenStore.DeviceRegistration("synthetic-notification-test", null) },
+            { captured.add(it) },
+        )
+        val now = System.currentTimeMillis()
+        val deadline = now + 30_000
+        assertTrue(sender.sendWakeUpPush("current", "encrypted_message", false, messageHint, alertDeadline = deadline))
+        assertEquals(deadline / 1000, apnsExpiration(captured.first()))
+        assertTrue(sender.sendWakeUpPush("expired", "encrypted_message", false, messageHint, alertDeadline = now - 1))
+        assertTrue(sender.sendWakeUpPush("unknown", "encrypted_message"))
+        for (message in captured.drop(1)) {
+            val aps = apns(message).getValue("payload").jsonObject.getValue("aps").jsonObject
+            assertFalse("alert" in aps || "badge" in aps || "sound" in aps)
+        }
+    }
+
+    @Test
     fun `silent history sync leaves the next real message alert available`() = runBlocking {
         val captured = mutableListOf<Message>()
         val push = FcmPushSender.forDeliveryTest(
@@ -455,7 +475,7 @@ class FcmPushSenderTest {
         val recipient = "synthetic-sync-recipient"
 
         assertTrue(push.sendWakeUpPush(recipient, "encrypted_message", silent = true))
-        assertTrue(push.sendWakeUpPush(recipient, "encrypted_message"))
+        assertTrue(push.sendWakeUpPush(recipient, "encrypted_message", false, messageHint))
         assertEquals(
             listOf("background", "alert"),
             captured.map { apns(it)["headers"]!!.jsonObject["apns-push-type"]!!.jsonPrimitive.content },

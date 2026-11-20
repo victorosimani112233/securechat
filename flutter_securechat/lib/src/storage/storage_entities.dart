@@ -1117,12 +1117,13 @@ class PendingSignalEntity {
   final int? lastSentAt;
 
   PendingSignalEntity copyWith({
+    String? encodedSignal,
     int? attempts,
     int? sendCount,
     int? lastSentAt,
   }) => PendingSignalEntity(
     id: id,
-    encodedSignal: encodedSignal,
+    encodedSignal: encodedSignal ?? this.encodedSignal,
     createdAt: createdAt,
     attempts: attempts ?? this.attempts,
     messageId: messageId,

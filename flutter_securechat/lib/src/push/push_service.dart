@@ -328,7 +328,11 @@ class PushCoordinator {
       return false;
     final pushHintKey = await _pushHintKeys.getOrCreateKey();
     final fingerprint = crypto.sha256
-        .convert(utf8.encode('$userId\u0000$token\u0000${pushHintKey ?? ''}'))
+        .convert(
+          utf8.encode(
+            'owner-v2\u0000$userId\u0000$token\u0000${pushHintKey ?? ''}',
+          ),
+        )
         .toString();
     final last = _session.pushRegisteredAt;
     if (_session.pushRegistrationFingerprint == fingerprint &&

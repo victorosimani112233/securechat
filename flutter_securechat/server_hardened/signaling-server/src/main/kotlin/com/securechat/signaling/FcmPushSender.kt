@@ -35,7 +35,7 @@ class FcmPushSender private constructor(
      */
     private val registrationLookup: (String) -> FcmTokenStore.DeviceRegistration?,
     /** Gecersiz oldugu FCM tarafindan bildirilen token'i siler. */
-    private val tokenRemover: (String) -> Unit,
+    private val tokenRemover: (String, String) -> Unit,
     /**
      * Servis hesabi dosyasinin yolu. Testler basarisiz baslatma yolunu
      * ancak bu deger disaridan verilebildiginde dogrulayabilir.
@@ -60,7 +60,7 @@ class FcmPushSender private constructor(
         serviceAccountPath: String? = System.getenv("FIREBASE_SERVICE_ACCOUNT_PATH"),
     ) : this(
         { userId -> tokenStore.getRegistration(userId) },
-        { userId -> tokenStore.removeToken(userId) },
+        tokenStore::removeRejectedToken,
         serviceAccountPath,
     )
 
@@ -79,7 +79,7 @@ class FcmPushSender private constructor(
         serviceAccountPath: String? = System.getenv("FIREBASE_SERVICE_ACCOUNT_PATH"),
     ) : this(
         { userId -> tokenStore.getRegistration(userId) },
-        { userId -> tokenStore.removeToken(userId) },
+        tokenStore::removeRejectedToken,
         serviceAccountPath,
         null,
         { userId -> apnsVoipTokenStore?.getRegistration(userId) },
@@ -217,7 +217,7 @@ class FcmPushSender private constructor(
     suspend fun sendWakeUpPush(recipientId: String, messageType: String, silent: Boolean = false): Boolean =
         sendWakeUpPush(recipientId, messageType, silent, null)
 
-    internal suspend fun sendWakeUpPush(recipientId: String, messageType: String, silent: Boolean, soundHint: NotificationSoundHint?, offerRef: String? = null): Boolean {
+    internal suspend fun sendWakeUpPush(recipientId: String, messageType: String, silent: Boolean, soundHint: NotificationSoundHint?, offerRef: String? = null, alertDeadline: Long? = null): Boolean {
         if (!initialized) {
             Metrics.recordPushDiagnostic(PushDiagnosticStage.NOT_OPERATIONAL)
             log.warn("[FCM] Wake skipped; reason=sender_not_operational")
@@ -272,7 +272,9 @@ class FcmPushSender private constructor(
             return false
         }
         val isCallSignal = messageType in CALL_SIGNAL_TYPES
-        val userVisible = !silent && messageType in APNS_ALERT_TYPES
+        val now = System.currentTimeMillis()
+        val userVisible = !silent && messageType == "encrypted_message" && soundHint?.identifiesUserMessage == true &&
+            (alertDeadline == null || alertDeadline > now)
 
         val fcmToken = registration.token
         val pushHintKey = registration.pushHintKey
@@ -365,7 +367,7 @@ class FcmPushSender private constructor(
                         // politikaya hizalanir.
                         .putHeader(
                             "apns-expiration",
-                            ((System.currentTimeMillis() / 1000) + (ttlMillis / 1000)).toString(),
+                            ((if (userVisible && alertDeadline != null) minOf(now + ttlMillis, alertDeadline) else now + ttlMillis) / 1000).toString(),
                         )
                         // `apns-collapse-id` KULLANILMIYOR.
                         //
@@ -431,7 +433,7 @@ class FcmPushSender private constructor(
             if (messagingCode == MessagingErrorCode.UNREGISTERED ||
                 messagingCode == MessagingErrorCode.INVALID_ARGUMENT
             ) {
-                tokenRemover(recipientId)
+                tokenRemover(recipientId, fcmToken)
                 log.info("[FCM] Gecersiz token silindi")
             }
             false
@@ -533,7 +535,6 @@ class FcmPushSender private constructor(
          * sinyalleri PushKit'ten gidiyor, kontrol ve gecici tipler hic
          * gorunmemeli.
          */
-        private val APNS_ALERT_TYPES = setOf("encrypted_message", "file_transfer")
 
         /** Jenerik bildirim metni; sunucu icerigi bilmiyor. */
         internal const val APNS_ALERT_TITLE = "ELÇİM"
@@ -574,7 +575,7 @@ class FcmPushSender private constructor(
          * Kapi kararinin veritabanina bagimliligi yoktur.
          */
         internal fun forGateTest(serviceAccountPath: String? = null) =
-            FcmPushSender({ null }, {}, serviceAccountPath)
+            FcmPushSender({ null }, { _, _ -> }, serviceAccountPath)
 
         /**
          * Yalniz test: her iki tasima da sahte, veritabani yok. Hangi yolun
@@ -589,7 +590,7 @@ class FcmPushSender private constructor(
             messageSender: (Message) -> Unit,
         ) = FcmPushSender(
             registrationLookup,
-            {},
+            { _, _ -> },
             null,
             messageSender,
             { id -> voipTokenLookup(id)?.let { FcmTokenStore.DeviceRegistration(it, voipHintKey) } },
@@ -601,7 +602,7 @@ class FcmPushSender private constructor(
         internal fun forDeliveryTest(
             registrationLookup: (String) -> FcmTokenStore.DeviceRegistration?,
             messageSender: (Message) -> Unit,
-        ) = FcmPushSender(registrationLookup, {}, null, messageSender)
+        ) = FcmPushSender(registrationLookup, { _, _ -> }, null, messageSender)
 
         internal fun pushHintKind(messageType: String): Char =
             if (messageType == "sdp_offer" || messageType == "group_call_invite") {

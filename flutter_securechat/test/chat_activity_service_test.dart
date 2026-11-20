@@ -47,6 +47,8 @@ void main() {
         expect(message.encode(), isNot(contains('typing_indicator')));
         final wire = message as EncryptedSignalMessage;
         expect(wire.toJson()['liveOnly'], isTrue);
+        expect(wire.suppressPush, isTrue);
+        expect(wire.silentPush, isFalse);
         expect(wire.deliveryId, isNull);
         final plaintext = await crypto.decryptDirect(
           senderId: 'bob',

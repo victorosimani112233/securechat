@@ -251,6 +251,11 @@ void main() {
         false,
         true,
       ]);
+      await signaling.connect(
+        userId: 'me',
+        url: 'ws://local',
+        accessToken: 'token',
+      );
       final failures = <String>[];
       final queue = OfflineMessageQueue(
         database: database,

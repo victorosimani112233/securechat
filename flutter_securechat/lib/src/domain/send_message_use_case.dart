@@ -213,7 +213,6 @@ class SendMessageUseCase {
           recipients: members,
           action: 'CREATE',
           timestamp: now,
-          suppressPush: true,
           sendSignal: (signal) =>
               _sendEncryptedDependency(signal, messageId: messageId),
         );
@@ -235,7 +234,6 @@ class SendMessageUseCase {
           recipients: members,
           action: 'CREATE',
           timestamp: now,
-          suppressPush: true,
           sendSignal: (signal) =>
               _sendEncryptedDependency(signal, messageId: messageId),
         );
