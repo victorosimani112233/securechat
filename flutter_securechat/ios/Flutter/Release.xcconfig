@@ -1,4 +1,4 @@
-#include "Generated.xcconfig"
+#include "AppVersion.xcconfig"
 APS_ENVIRONMENT=production
 #include "SecureChatCrypto.xcconfig"
 // Archive/export must preserve global symbols looked up by Dart FFI.

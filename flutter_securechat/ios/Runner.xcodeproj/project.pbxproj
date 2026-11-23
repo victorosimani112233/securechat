@@ -78,7 +78,7 @@
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
-		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
+		9740EEB31CF90195004384FC /* AppVersion.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = AppVersion.xcconfig; path = Flutter/AppVersion.xcconfig; sourceTree = "<group>"; };
 		97C146EE1CF9000F007C117D /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		97C146FB1CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -152,7 +152,7 @@
 				3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */,
 				9740EEB21CF90195004384FC /* Debug.xcconfig */,
 				7AFA3C8E1D35360C0083082E /* Release.xcconfig */,
-				9740EEB31CF90195004384FC /* Generated.xcconfig */,
+				9740EEB31CF90195004384FC /* AppVersion.xcconfig */,
 			);
 			name = Flutter;
 			sourceTree = "<group>";
@@ -719,7 +719,7 @@
 			name = Release;
 		};
 		5A0D00000000000000000011 /* Debug */ = { isa = XCBuildConfiguration;
-            baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+            baseConfigurationReference = 9740EEB31CF90195004384FC /* AppVersion.xcconfig */;
             buildSettings = {
                 APPLICATION_EXTENSION_API_ONLY = YES;
                 CODE_SIGN_ENTITLEMENTS = MessageNotification/MessageNotification.entitlements;
@@ -733,7 +733,7 @@
             };
             name = Debug; };
 		5A0D00000000000000000012 /* Release */ = { isa = XCBuildConfiguration;
-            baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+            baseConfigurationReference = 9740EEB31CF90195004384FC /* AppVersion.xcconfig */;
             buildSettings = {
                 APPLICATION_EXTENSION_API_ONLY = YES;
                 CODE_SIGN_ENTITLEMENTS = MessageNotification/MessageNotification.entitlements;
@@ -747,7 +747,7 @@
             };
             name = Release; };
 		5A0D00000000000000000013 /* Profile */ = { isa = XCBuildConfiguration;
-            baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+            baseConfigurationReference = 9740EEB31CF90195004384FC /* AppVersion.xcconfig */;
             buildSettings = {
                 APPLICATION_EXTENSION_API_ONLY = YES;
                 CODE_SIGN_ENTITLEMENTS = MessageNotification/MessageNotification.entitlements;

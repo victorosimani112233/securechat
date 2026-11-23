@@ -161,6 +161,7 @@ cat > "$export_plist" <<PLIST
   <key>method</key><string>app-store-connect</string>
   <key>teamID</key><string>$team_id</string>
   <key>signingStyle</key><string>automatic</string>
+  <key>manageAppVersionAndBuildNumber</key><false/>
   <key>uploadSymbols</key><true/>
   <key>destination</key><string>export</string>
 </dict>
