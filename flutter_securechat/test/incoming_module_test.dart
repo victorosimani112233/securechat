@@ -124,6 +124,68 @@ void main() {
     },
   );
 
+  test(
+    'receiving a private READ updates the sent message without creating a notification',
+    () async {
+      final f = await _Fixture.open();
+      addTearDown(f.close);
+      final notices = <IncomingMessageEvent>[];
+      final subscription = f.handler.acceptedMessages.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await f.database.conversations.insert(
+        const ConversationEntity(
+          id: 'alice',
+          peerId: 'alice',
+          peerName: 'Alice',
+          peerPhone: '',
+          unreadCount: 1,
+        ),
+      );
+      for (final outgoing in [false, true]) {
+        final id = outgoing ? 'sent' : 'other-unread';
+        await f.database.messages.insert(
+          MessageEntity(
+            id: id,
+            conversationId: 'alice',
+            senderId: outgoing ? 'me' : 'alice',
+            content: 'hello',
+            contentType: StorageMessageContentType.text,
+            timestamp: 1,
+            status: StorageMessageStatus.delivered,
+            isOutgoing: outgoing,
+          ),
+        );
+      }
+      f.signaling.addIncoming(
+        await encryptTestPrivateChatControl(
+          crypto: f.crypto,
+          control: DeliveryReceiptSignal(
+            senderId: 'alice',
+            recipientId: 'me',
+            timestamp: DateTime.now(),
+            messageId: 'sent',
+            status: 'READ',
+          ),
+        ),
+      );
+      await f.handler.waitForIdle();
+      expect(
+        (await f.database.messages.getById('sent'))!.status,
+        StorageMessageStatus.read,
+      );
+      expect(notices, isEmpty);
+      final eligible = f.database.messages.isUnreadIncoming;
+      expect(eligible('alice', 'other-unread'), isTrue);
+      expect(eligible('alice', 'sent'), isFalse);
+      expect(eligible('bob', 'other-unread'), isFalse);
+      await f.database.messages.updateStatus(
+        'other-unread',
+        StorageMessageStatus.read,
+      );
+      expect(eligible('alice', 'other-unread'), isFalse);
+    },
+  );
+
   for (final shareReads in [true, false]) {
     test(
       'private group receipts track each recipient (sharing $shareReads)',

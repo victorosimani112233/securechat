@@ -1003,6 +1003,7 @@ class AppContainer {
         session: session,
         presenter: notificationPresenter,
         unreadCounts: database.conversations.unreadCounts,
+        isUnreadIncoming: database.messages.isUnreadIncoming,
         onAsyncFailure: reportAsyncFailure,
       );
       onStage?.call('message-notifications');

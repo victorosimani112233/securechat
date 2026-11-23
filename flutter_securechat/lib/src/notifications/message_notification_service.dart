@@ -379,6 +379,7 @@ class MessageNotificationCoordinator {
     required SessionStore session,
     required LocalNotificationPresenter presenter,
     bool systemShowsMessageAlert = false,
+    this.isUnreadIncoming,
     ServiceStrings? strings,
     Future<Map<String, int>> Function()? unreadCounts,
     AsyncOperationFailureHandler? onAsyncFailure,
@@ -400,6 +401,8 @@ class MessageNotificationCoordinator {
   final SessionStore _session;
   final LocalNotificationPresenter _presenter;
   final bool _systemShowsMessageAlert;
+  final bool Function(String conversationId, String messageId)?
+  isUnreadIncoming;
   final ServiceStrings _strings;
   final Future<Map<String, int>> Function()? _unreadCounts;
   final AsyncOperationTracker _operations;
@@ -488,6 +491,11 @@ class MessageNotificationCoordinator {
         ? (await _strings.load()).notification_private_summary(total, chatCount)
         : event.preview;
     if (event.expired) return;
+    // Conversation totals may still include a newer message when this event
+    // reaches the front of the presentation queue.
+    if (!event.isGroupInvitation &&
+        isUnreadIncoming?.call(event.conversationId, event.messageId) == false)
+      return;
     final notification = LocalMessageNotification(
       id: privacy ? privacyNotificationId : _stableId(event.conversationId),
       title: privacy ? 'Elçim' : event.title,

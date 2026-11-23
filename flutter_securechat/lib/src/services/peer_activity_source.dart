@@ -51,13 +51,14 @@ class IncomingPeerActivitySource implements AppPeerActivitySource {
   Stream<AppPeerActivity> watch(String peerId) {
     late final StreamController<AppPeerActivity> controller;
     StreamSubscription<Map<String, bool>>? typingSubscription;
-    StreamSubscription<Map<String, PresenceInfo>>? presenceSubscription;
+    StreamSubscription<SignalMessage>? presenceSubscription;
     StreamSubscription<SignalingStatus>? statusSubscription;
     var typing = false;
     var online = false;
     var subscribed = false;
-    var subscribing = false;
     var closing = false;
+    var connection = 0;
+    int? requestedConnection;
     Future<void>? pendingSubscription;
     DateTime? lastSeen;
     AppPeerActivity? previous;
@@ -73,13 +74,10 @@ class IncomingPeerActivitySource implements AppPeerActivitySource {
       controller.add(next);
     }
 
-    Future<void> subscribe() async {
-      if (closing || subscribed || subscribing) return;
-      final userId = _session.userId;
-      if (userId == null || !_signaling.currentStatus.isConnected) return;
-      subscribing = true;
+    Future<void> subscribe(String userId, int current) async {
+      var sent = false;
       try {
-        subscribed = await _signaling.send(
+        sent = await _signaling.send(
           PresenceSubscribeSignal(
             senderId: userId,
             recipientId: peerId,
@@ -87,22 +85,22 @@ class IncomingPeerActivitySource implements AppPeerActivitySource {
           ),
         );
       } catch (_) {
-        subscribed = false;
-      } finally {
-        subscribing = false;
+        // Retry on the next connection.
       }
+      if (connection != current) return;
+      subscribed = sent;
+      if (!sent) requestedConnection = null;
     }
 
     void requestSubscription() {
-      if (pendingSubscription != null) return;
-      late final Future<void> operation;
-      operation = subscribe().whenComplete(() {
-        if (identical(pendingSubscription, operation)) {
-          pendingSubscription = null;
-        }
-      });
-      pendingSubscription = operation;
-      unawaited(operation);
+      final userId = _session.userId;
+      if (closing ||
+          requestedConnection == connection ||
+          userId == null ||
+          !_signaling.currentStatus.isConnected)
+        return;
+      requestedConnection = connection;
+      pendingSubscription = subscribe(userId, connection);
     }
 
     controller = StreamController<AppPeerActivity>(
@@ -111,17 +109,33 @@ class IncomingPeerActivitySource implements AppPeerActivitySource {
           typing = states[peerId] ?? false;
           emit();
         }, onError: controller.addError);
-        presenceSubscription = _incoming.presenceStates.listen((states) {
-          final presence = states[peerId];
-          online = presence?.isOnline ?? false;
-          lastSeen = presence?.lastSeen;
-          emit();
-        }, onError: controller.addError);
+        // Each subscription receives a fresh server response. Replaying an
+        // old snapshot here would show the previous session's online state.
+        presenceSubscription = _signaling.incoming.listen(
+          (signal) {
+            if (signal is! PresenceUpdateSignal ||
+                signal.senderId != peerId ||
+                requestedConnection != connection ||
+                !_signaling.currentStatus.isConnected)
+              return;
+            online = signal.isOnline;
+            lastSeen = signal.hideLastSeen ? null : signal.lastSeen;
+            emit();
+          },
+          onError: (Object _, StackTrace __) {
+            // The incoming-message handler owns transport error reporting.
+          },
+        );
         statusSubscription = _signaling.statuses.listen((status) {
           if (status.isConnected) {
             requestSubscription();
           } else {
+            connection++;
             subscribed = false;
+            online = false;
+            typing = false;
+            lastSeen = null;
+            emit();
           }
         }, onError: controller.addError);
       },

@@ -242,6 +242,9 @@ class BackgroundCallDeliveryIntegrationTest {
         sender.send(frame("encrypted_message", ""","liveOnly":true,"suppressPush":true"""))
         sender.send(frame("encrypted_message", ""","suppressPush":true"""))
         val tag = "S".repeat(43)
+        // Read receipts contain valid ciphertext. Even if a retry attaches
+        // message metadata, suppressPush must take precedence over both fields.
+        sender.send(frame("encrypted_message", ""","suppressPush":true,"envelope":"receipt","deliveryId":"${"R".repeat(43)}","soundTag":"$tag" """))
         sender.send(frame("encrypted_message", ""","deliveryId":"${"A".repeat(43)}","soundTag":"$tag" """))
         sender.send(frame("encrypted_message", ""","deliveryId":"${"B".repeat(43)}","soundTag":"$tag","envelope":" " """))
         sender.send(frame("encrypted_message", ""","deliveryId":"${"C".repeat(43)}","silentPush":true,"envelope":null"""))

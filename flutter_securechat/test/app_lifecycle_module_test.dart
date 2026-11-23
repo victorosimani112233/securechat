@@ -304,6 +304,39 @@ void main() {
     );
   });
 
+  test(
+    'locking during a foreground drain never advertises online after the lock',
+    () async {
+      final signaling = InMemorySignalingService();
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final lifecycle = AppLifecycleCoordinator(
+        session: SessionStore(userId: 'me', accessToken: 'access'),
+        signaling: signaling,
+        signalingUrl: 'wss://test.invalid',
+        foregroundMaintenance: () async {
+          started.complete();
+          await release.future;
+        },
+        refreshPushRegistration: () async {},
+      );
+      addTearDown(signaling.dispose);
+      addTearDown(lifecycle.dispose);
+      final opening = lifecycle.enterForeground();
+      await started.future;
+      final locking = lifecycle.enterBackground();
+      release.complete();
+      await opening;
+      await locking;
+      expect(
+        signaling.sentMessages.whereType<PresenceUpdateSignal>().where(
+          (s) => s.isOnline,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
   test('hidden online status keeps transport active across resume', () async {
     final session = SessionStore(
       userId: 'me',

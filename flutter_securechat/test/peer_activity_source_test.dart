@@ -69,7 +69,18 @@ void main() {
       await incoming.waitForIdle();
       await _eventually(() => states.any((state) => state.lastSeen == seenAt));
 
+      signaling.addIncoming(
+        PresenceUpdateSignal(
+          senderId: 'alice',
+          recipientId: 'me',
+          timestamp: DateTime.now(),
+          isOnline: true,
+          lastSeen: null,
+        ),
+      );
+      await _eventually(() => states.last.isOnline);
       signaling.setConnected(false);
+      await _eventually(() => !states.last.isOnline);
       signaling.setConnected(true);
       await _eventually(
         () =>
@@ -79,10 +90,17 @@ void main() {
             2,
       );
 
+      expect(states.last.isOnline, isFalse);
       await subscription.cancel();
+      final reopened = <AppPeerActivity>[];
+      final second = source.watch('alice').listen(reopened.add);
+      await _eventually(() => reopened.isNotEmpty);
+      await incoming.waitForIdle();
+      expect(reopened.any((s) => s.isOnline), isFalse);
+      await second.cancel();
       expect(
         signaling.sentMessages.whereType<PresenceUnsubscribeSignal>(),
-        hasLength(1),
+        hasLength(2),
       );
     },
   );

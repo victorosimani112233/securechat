@@ -112,6 +112,41 @@ void main() {
     },
   );
 
+  test(
+    'a read message cannot borrow an unread sibling to trigger an alert',
+    () async {
+      final input = StreamController<IncomingMessageEvent>.broadcast();
+      final presenter = _FakePresenter();
+      final coordinator = MessageNotificationCoordinator(
+        incomingMessages: input.stream,
+        session: SessionStore(showNotificationContent: true),
+        presenter: presenter,
+        unreadCounts: () async => {'alice': 1},
+        isUnreadIncoming: (chat, id) => chat == 'alice' && id == 'unread',
+      );
+      addTearDown(coordinator.close);
+      addTearDown(input.close);
+      await coordinator.start();
+      coordinator.setAppForeground(false);
+      input.add(
+        _event(
+          conversationId: 'alice',
+          messageId: 'already-read',
+          preview: 'old',
+        ),
+      );
+      input.add(
+        _event(
+          conversationId: 'alice',
+          messageId: 'unread',
+          preview: 'current',
+        ),
+      );
+      await _drain(coordinator);
+      expect(presenter.shown.map((n) => n.body), ['current']);
+    },
+  );
+
   test('queued notification is omitted if its conversation was read', () async {
     final input = StreamController<IncomingMessageEvent>.broadcast();
     final presenter = _FakePresenter();
@@ -520,12 +555,13 @@ IncomingMessageEvent _event({
   required String conversationId,
   String title = 'Peer',
   String preview = 'message',
+  String? messageId,
   bool isMuted = false,
   bool isMention = false,
   bool isGroupInvitation = false,
   String? customSound,
 }) => IncomingMessageEvent(
-  messageId: 'message-$conversationId',
+  messageId: messageId ?? 'message-$conversationId',
   conversationId: conversationId,
   title: title,
   preview: preview,

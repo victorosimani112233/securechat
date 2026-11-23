@@ -60,13 +60,18 @@ class AppLifecycleCoordinator {
     final reconnected = connected && !_wasConnected;
     _wasConnected = connected;
     if (!connected) _presenceAnnounced = false;
-    if (!reconnected || _disposed || !_foreground) return;
+    if (!reconnected || _disposed || !_foregroundRequested || !_foreground)
+      return;
     unawaited(
       _serialize(() async {
         // On plana gecis kendi bildirimini yapar; bu yalniz kendiliginden
         // yeniden baglanmayi kapsar.
         if (_presenceAnnounced) return;
-        if (_disposed || !_foreground || !_session.isLoggedIn) return;
+        if (_disposed ||
+            !_foregroundRequested ||
+            !_foreground ||
+            !_session.isLoggedIn)
+          return;
         if (!_signaling.currentStatus.isConnected) return;
         if (await _signaling.send(_presence(isOnline: _session.shareOnline))) {
           _presenceAnnounced = true;
@@ -128,6 +133,8 @@ class AppLifecycleCoordinator {
   Future<void> _transition = Future.value();
   Future<void>? _disposeTask;
   bool _foreground = false;
+  // Visibility changes immediately, even while a previous transition awaits I/O.
+  bool _foregroundRequested = false;
   bool _disposed = false;
 
   bool get isForeground => _foreground;
@@ -154,19 +161,22 @@ class AppLifecycleCoordinator {
 
   Future<void> enterForeground() {
     _ensureUsable();
+    _foregroundRequested = true;
     return _serialize(_enterForeground);
   }
 
   Future<void> enterBackground() {
     _ensureUsable();
+    _foregroundRequested = false;
     return _serialize(_enterBackground);
   }
 
   Future<void> _enterForeground() async {
-    if (_foreground) return;
+    if (_foreground || !_foregroundRequested || _disposed) return;
     // Background isolates may have committed messages and Signal ratchets.
     // Read their state before reconnecting or running foreground cleanup.
     await _refreshLocalState?.call();
+    if (!_foregroundRequested || _disposed) return;
     _foreground = true;
     await _startNetworkMonitor();
     if (!_session.isLoggedIn) {
@@ -188,9 +198,12 @@ class AppLifecycleCoordinator {
       );
     }
     await _runMaintenance();
-    if (await _signaling.ensureConnected(
+    if (!_foregroundRequested || _disposed) return;
+    final connected = await _signaling.ensureConnected(
       timeout: const Duration(seconds: 10),
-    )) {
+    );
+    if (!_foregroundRequested || _disposed || _session.userId != userId) return;
+    if (connected) {
       if (await _signaling.send(_presence(isOnline: _session.shareOnline))) {
         _presenceAnnounced = true;
       }

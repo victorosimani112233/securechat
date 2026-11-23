@@ -31,12 +31,6 @@ import '../storage/secure_chat_database.dart';
 import '../storage/storage_entities.dart';
 import 'message_envelope_parser.dart';
 
-class PresenceInfo {
-  const PresenceInfo({required this.isOnline, required this.lastSeen});
-  final bool isOnline;
-  final DateTime? lastSeen;
-}
-
 class IncomingMessageEvent {
   const IncomingMessageEvent({
     required this.messageId,
@@ -154,11 +148,8 @@ class IncomingMessageHandler {
   final BlockList _blockList;
   final AsyncOperationTracker _operations;
   final _typingController = StreamController<Map<String, bool>>.broadcast();
-  final _presenceController =
-      StreamController<Map<String, PresenceInfo>>.broadcast();
   final _messageController = StreamController<IncomingMessageEvent>.broadcast();
   final _typing = <String, bool>{};
-  final _presence = <String, PresenceInfo>{};
   final _typingTimers = <String, Timer>{};
   // The server keeps unacknowledged envelopes. This bounded buffer also lets a
   // sender key or group creation unblock the current connection immediately.
@@ -202,11 +193,6 @@ class IncomingMessageHandler {
   Stream<Map<String, bool>> get typingStates async* {
     yield Map.unmodifiable(_typing);
     yield* _typingController.stream;
-  }
-
-  Stream<Map<String, PresenceInfo>> get presenceStates async* {
-    yield Map.unmodifiable(_presence);
-    yield* _presenceController.stream;
   }
 
   Stream<IncomingMessageEvent> get acceptedMessages =>
@@ -274,7 +260,6 @@ class IncomingMessageHandler {
       timer.cancel();
     }
     await _typingController.close();
-    await _presenceController.close();
     await _messageController.close();
   }
 
@@ -314,8 +299,6 @@ class IncomingMessageHandler {
           signal.messageId,
           by: signal.senderId,
         );
-      case PresenceUpdateSignal():
-        _presenceSignal(signal);
       case AdminEncryptedLogSignal():
         await _adminEncryptedLog(signal);
       case GroupNotificationSignal():
@@ -1202,14 +1185,6 @@ class IncomingMessageHandler {
       _typing.remove(signal.senderId);
     }
     _typingController.add(Map.unmodifiable(_typing));
-  }
-
-  void _presenceSignal(PresenceUpdateSignal signal) {
-    _presence[signal.senderId] = PresenceInfo(
-      isOnline: signal.isOnline,
-      lastSeen: signal.hideLastSeen ? null : signal.lastSeen,
-    );
-    _presenceController.add(Map.unmodifiable(_presence));
   }
 
   Future<void> _adminEncryptedLog(AdminEncryptedLogSignal signal) async {

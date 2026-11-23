@@ -313,6 +313,7 @@ class SecureChatBackgroundRuntime {
         presenter: notificationPresenter,
         systemShowsMessageAlert: systemShowsNotification,
         unreadCounts: database.conversations.unreadCounts,
+        isUnreadIncoming: database.messages.isUnreadIncoming,
         onAsyncFailure: (operation, error, stackTrace) async {
           _logBackgroundFailure('BG-NOTIF', operation, error, stackTrace);
         },

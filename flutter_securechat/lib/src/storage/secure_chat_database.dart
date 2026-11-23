@@ -1160,6 +1160,17 @@ class MessageDao {
     );
   });
   Future<MessageEntity?> getById(String id) async => _db._snapshot.messages[id];
+
+  bool isUnreadIncoming(String conversationId, String messageId) {
+    final snapshot = _db._snapshot;
+    final message = snapshot.messages[messageId];
+    return (snapshot.conversations[conversationId]?.unreadCount ?? 0) > 0 &&
+        message != null &&
+        message.conversationId == conversationId &&
+        !message.isOutgoing &&
+        message.status != StorageMessageStatus.read;
+  }
+
   Future<void> delete(String id) => _db._write((s) => s.messages.remove(id));
   Future<void> deleteByConversation(String conversationId) =>
       _db._write((s) => s.messages.removeWhere(conversationId: conversationId));
