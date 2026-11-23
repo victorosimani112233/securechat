@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_securechat/src/app.dart';
 import 'package:flutter_securechat/src/core/models.dart';
+import 'package:flutter_securechat/src/features/calls/call_screen.dart';
+import 'package:flutter_securechat/src/media/call_models.dart';
 import 'package:flutter_securechat/src/services/conversation_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -144,25 +146,45 @@ void main() {
     expect(find.text('Bu medya artık açılamaz'), findsNothing);
   });
 
-  testWidgets('call actions live in overflow so presence keeps header width', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      SecureChatFlutterApp(container: createWidgetTestContainer()),
-    );
-    await tester.pumpAndSettle();
-    await _openFirstConversation(tester);
+  testWidgets(
+    'chat header starts voice and video calls directly beside the menu',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 750);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        SecureChatFlutterApp(container: createWidgetTestContainer()),
+      );
+      await tester.pumpAndSettle();
+      await _openFirstConversation(tester);
 
-    expect(find.byIcon(Icons.call_outlined), findsNothing);
-    expect(find.byIcon(Icons.videocam_outlined), findsNothing);
-
-    await tester.tap(find.byIcon(Icons.more_vert));
-    await tester.pumpAndSettle();
-    expect(find.text('Sesli ara'), findsOneWidget);
-    expect(find.text('Görüntülü ara'), findsOneWidget);
-    expect(find.byIcon(Icons.call_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
-  });
+      final voice = find.byTooltip('Sesli ara');
+      final video = find.byTooltip('Görüntülü ara');
+      final menu = find.byIcon(Icons.more_vert);
+      expect(tester.getCenter(voice).dx, lessThan(tester.getCenter(video).dx));
+      expect(tester.getCenter(video).dx, lessThan(tester.getCenter(menu).dx));
+      for (final (button, type) in [
+        (voice, CallType.voice),
+        (video, CallType.video),
+      ]) {
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        final screen = tester.element(find.byType(CallScreen));
+        final args =
+            ModalRoute.of(screen)!.settings.arguments as CallRouteArguments;
+        expect(args.peerId, 'peer-ayse');
+        expect(args.callType, type);
+        Navigator.of(screen).pop();
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      expect(find.text('Sesli ara'), findsNothing);
+      expect(find.text('Görüntülü ara'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('composer preserves usable text width and contextual action', (
     tester,

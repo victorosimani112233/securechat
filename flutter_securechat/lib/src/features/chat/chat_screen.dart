@@ -378,10 +378,13 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       );
     }
     final repo = container.conversations;
+    final canCall =
+        !_peerBlocked && !conversation.hasLeftGroup(container.session.userId);
     return AzureBackdrop(
       child: Scaffold(
         appBar: AppBar(
           leading: const BackButton(),
+          titleSpacing: 4,
           title: StreamBuilder<AppPeerActivity>(
             stream: _peerActivityStream,
             initialData: const AppPeerActivity(),
@@ -392,55 +395,61 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                   : _openChatInfo(conversation),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    GeneratedAvatar(
-                      name: conversation.peerName,
-                      size: 38,
-                      isGroup: conversation.isGroup,
-                      photo: conversation.groupPhoto,
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            context.conversationTitle(conversation),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            child: Text(
-                              _peerSubtitle(
-                                conversation,
-                                snapshot.data ?? const AppPeerActivity(),
-                              ),
-                              key: ValueKey(
-                                '${snapshot.data?.isTyping}-'
-                                '${snapshot.data?.isOnline}-'
-                                '${snapshot.data?.lastSeen}',
-                              ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Row(
+                    children: [
+                      if (constraints.maxWidth >= 120) ...[
+                        GeneratedAvatar(
+                          name: conversation.peerName,
+                          size: 38,
+                          isGroup: conversation.isGroup,
+                          photo: conversation.groupPhoto,
+                        ),
+                        const SizedBox(width: 11),
+                      ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              context.conversationTitle(conversation),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: snapshot.data?.isTyping == true
-                                        ? Theme.of(context).colorScheme.primary
-                                        : snapshot.data?.isOnline == true
-                                        ? const Color(0xFF2EAD5B)
-                                        : Theme.of(
-                                            context,
-                                          ).colorScheme.onSurfaceVariant,
-                                  ),
+                              style: Theme.of(context).textTheme.titleMedium,
                             ),
-                          ),
-                        ],
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              child: Text(
+                                _peerSubtitle(
+                                  conversation,
+                                  snapshot.data ?? const AppPeerActivity(),
+                                ),
+                                key: ValueKey(
+                                  '${snapshot.data?.isTyping}-'
+                                  '${snapshot.data?.isOnline}-'
+                                  '${snapshot.data?.lastSeen}',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: snapshot.data?.isTyping == true
+                                          ? Theme.of(
+                                              context,
+                                            ).colorScheme.primary
+                                          : snapshot.data?.isOnline == true
+                                          ? const Color(0xFF2EAD5B)
+                                          : Theme.of(
+                                              context,
+                                            ).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -454,6 +463,20 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                 onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
                 icon: const Icon(Icons.keyboard_hide_outlined),
               ),
+            IconButton(
+              tooltip: context.l10n.voice_call,
+              icon: const Icon(Icons.call_outlined),
+              onPressed: canCall
+                  ? () => _startCall(context, conversation, CallType.voice)
+                  : null,
+            ),
+            IconButton(
+              tooltip: context.l10n.video_call,
+              icon: const Icon(Icons.videocam_outlined),
+              onPressed: canCall
+                  ? () => _startCall(context, conversation, CallType.video)
+                  : null,
+            ),
             PopupMenuButton<String>(
               tooltip: context.l10n.cd_more,
               icon: const Icon(Icons.more_vert),
@@ -465,30 +488,6 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                     !conversation.hasLeftGroup(userId) &&
                     conversation.groupAdmins.contains(userId);
                 return [
-                  PopupMenuItem(
-                    value: 'voice_call',
-                    enabled:
-                        !conversation.hasLeftGroup(userId) && !_peerBlocked,
-                    child: Row(
-                      children: [
-                        const Icon(Icons.call_outlined),
-                        const SizedBox(width: 12),
-                        Text(context.l10n.voice_call),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'video_call',
-                    enabled:
-                        !conversation.hasLeftGroup(userId) && !_peerBlocked,
-                    child: Row(
-                      children: [
-                        const Icon(Icons.videocam_outlined),
-                        const SizedBox(width: 12),
-                        Text(context.l10n.video_call),
-                      ],
-                    ),
-                  ),
                   PopupMenuItem(
                     value: 'search',
                     child: Text(context.l10n.chat_search_in_chat),
@@ -2390,14 +2389,6 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     Conversation conversation,
     String value,
   ) async {
-    if (value == 'voice_call') {
-      _startCall(context, conversation, CallType.voice);
-      return;
-    }
-    if (value == 'video_call') {
-      _startCall(context, conversation, CallType.video);
-      return;
-    }
     final container = AppContainerScope.of(context);
     final audit = container.auditRuntime?.service;
     if (value == 'export') {
