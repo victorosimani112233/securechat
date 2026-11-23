@@ -18,7 +18,7 @@ void main() {
       final presenter = _RecordingPresenter();
       final coordinator = MessageNotificationCoordinator(
         incomingMessages: incoming.stream,
-        session: createLoggedInTestSession(),
+        session: createLoggedInTestSession()..showNotificationContent = true,
         presenter: presenter,
       );
       await coordinator.start();
@@ -49,27 +49,26 @@ void main() {
         await tester.pump();
       }
 
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpWidget(SecureChatFlutterApp(container: container));
       await tester.pumpAndSettle();
       await deliver();
-      expect(presenter.shown, hasLength(1));
-      await tester.tap(find.text('Ayse Demir').first);
+      expect(presenter.shown, isEmpty);
+      expect(find.text('Test'), findsOneWidget);
+      await tester.tap(find.text('Test'));
       await tester.pumpAndSettle();
       await deliver();
-      expect(presenter.shown, hasLength(1));
+      expect(find.text('Test'), findsNothing);
       await tester.tap(find.text('Ayse Demir'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatInfoScreen), findsOneWidget);
       await deliver();
-      expect(presenter.shown, hasLength(2));
+      expect(find.text('Test'), findsOneWidget);
       Navigator.of(tester.element(find.byType(ChatInfoScreen))).pop();
       await tester.pumpAndSettle();
       await deliver();
-      expect(presenter.shown, hasLength(2));
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      await deliver();
-      expect(presenter.shown, hasLength(3));
+      expect(find.text('Test'), findsNothing);
+      expect(presenter.shown, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );

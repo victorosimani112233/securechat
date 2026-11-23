@@ -65,18 +65,34 @@ class ApnsVoipTokenStore internal constructor(
         log.info("[APNs] VoIP token kaydedildi")
     }
 
-    /**
-     * Kaydi siler.
-     *
-     * Hem istemcinin acik cikisinda hem de Apple token'i reddettiginde
-     * (`Outcome.TOKEN_INVALID`) cagrilir: olu bir satiri tutmak her aramada
-     * bosa APNs istegi demektir.
-     */
     fun removeToken(userId: String) {
         val userIndex = indexFor(normalizeUserId(userId))
-        deleteFromDb(userIndex)
-        tokens.remove(userIndex)
+        tokens.compute(userIndex) { _, _ ->
+            deleteFromDb(userIndex)
+            null
+        }
         log.info("[APNs] VoIP token silindi")
+    }
+
+    /** An APNs response can arrive after the phone has registered a replacement token. */
+    internal fun removeRejectedToken(userId: String, rejected: String) {
+        val userIndex = indexFor(normalizeUserId(userId))
+        tokens.compute(userIndex) { _, cached ->
+            Database.getConnection().use { db ->
+                val sealed = db.prepareStatement("SELECT token FROM apns_voip_tokens WHERE user_index = ?").use {
+                    it.setString(1, userIndex)
+                    it.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+                }
+                if (sealed != null && cipher.open(userIndex, sealed) == rejected) {
+                    db.prepareStatement("DELETE FROM apns_voip_tokens WHERE user_index = ? AND token = ?").use {
+                        it.setString(1, userIndex)
+                        it.setString(2, sealed)
+                        it.executeUpdate()
+                    }
+                }
+            }
+            cached?.takeUnless { it.registration.token == rejected }
+        }
     }
 
     /** Retention penceresi disindaysa null doner ve kaydi dusurur. */

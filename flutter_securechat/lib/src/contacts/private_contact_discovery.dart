@@ -44,10 +44,15 @@ abstract interface class DirectoryTokenCache {
 }
 
 class PrivateDirectoryException implements Exception {
-  const PrivateDirectoryException(this.message, {this.statusCode});
+  const PrivateDirectoryException(
+    this.message, {
+    this.statusCode,
+    this.retryAfter,
+  });
 
   final String message;
   final int? statusCode;
+  final Duration? retryAfter;
 
   @override
   String toString() => 'PrivateDirectoryException: $message';
@@ -769,6 +774,18 @@ class PrivateContactDiscoveryApi implements ContactDiscoveryApi {
           'Private directory response exceeds the local safety limit.',
         );
       }
+    }
+    if (response.statusCode == HttpStatus.tooManyRequests) {
+      final seconds = int.tryParse(
+        response.headers.value(HttpHeaders.retryAfterHeader) ?? '',
+      );
+      throw PrivateDirectoryException(
+        'Private directory rate limited.',
+        statusCode: response.statusCode,
+        retryAfter: seconds == null
+            ? null
+            : Duration(seconds: seconds.clamp(1, 3600)),
+      );
     }
     Map<String, Object?> json = const {};
     if (bytes.isNotEmpty) {

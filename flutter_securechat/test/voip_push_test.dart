@@ -26,6 +26,30 @@ void main() {
     });
   });
 
+  test(
+    'first sign-in registers an existing native token and retries a 401 for the same user',
+    () async {
+      final session = SessionStore();
+      final harness = await _Harness.start(
+        session: session,
+        rejectAccess: 'expired',
+        refresh: () async => session.accessToken = 'current',
+      );
+      addTearDown(harness.close);
+      await harness.coordinator.initialize();
+      expect(harness.requests, isEmpty);
+      session.userId = 'me';
+      session.accessToken = 'expired';
+      expect(await harness.coordinator.refreshRegistration(), isTrue);
+      expect(harness.requests.map((r) => r.authorization), [
+        'Bearer expired',
+        'Bearer current',
+      ]);
+      expect(await harness.coordinator.refreshRegistration(), isTrue);
+      expect(harness.requests.length, 2);
+    },
+  );
+
   test('a new token replaces the registration', () async {
     final harness = await _Harness.start();
     addTearDown(harness.close);
@@ -246,6 +270,8 @@ class _Harness {
 
   static Future<_Harness> start({
     SessionStore? session,
+    String? rejectAccess,
+    Future<String?> Function()? refresh,
     InMemorySignalingService? signaling,
     bool Function()? hasIncomingCall,
   }) async {
@@ -260,7 +286,11 @@ class _Harness {
           jsonDecode(body) as Map<String, dynamic>,
         ),
       );
-      request.response.statusCode = HttpStatus.ok;
+      request.response.statusCode =
+          rejectAccess != null &&
+              requests.last.authorization == 'Bearer $rejectAccess'
+          ? HttpStatus.unauthorized
+          : HttpStatus.ok;
       await request.response.close();
     });
     final transport = _FakeVoipTransport('voip-token-1');
@@ -274,6 +304,7 @@ class _Harness {
       session: session ?? SessionStore(userId: 'me', accessToken: 'access'),
       signaling: socket,
       hasIncomingCall: hasIncomingCall,
+      refreshToken: refresh,
     );
     return _Harness(
       server: server,

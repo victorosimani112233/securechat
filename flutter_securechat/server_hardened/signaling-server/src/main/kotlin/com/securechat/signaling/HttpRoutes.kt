@@ -446,8 +446,8 @@ fun Application.configureRoutes(
         // confirm its claim before uploading keys.
         get("/api/v1/directory/snapshot") {
             val authedUserId = requireAuth(call) ?: return@get
-            if (!RateLimiter.allow("directory_snapshot", authedUserId)) {
-                val retry = RateLimiter.retryAfter("directory_snapshot", authedUserId)
+            if (!RateLimiter.allow("directory_snapshot_check", authedUserId)) {
+                val retry = RateLimiter.retryAfter("directory_snapshot_check", authedUserId)
                 call.response.header("Retry-After", retry.toString())
                 call.respond(
                     HttpStatusCode.TooManyRequests,
@@ -469,6 +469,15 @@ fun Application.configureRoutes(
                     call.respond(HttpStatusCode.NotModified)
                     return@get
                 }
+            }
+            if (!RateLimiter.allow("directory_snapshot", authedUserId)) {
+                val retry = RateLimiter.retryAfter("directory_snapshot", authedUserId)
+                call.response.header("Retry-After", retry.toString())
+                call.respond(
+                    HttpStatusCode.TooManyRequests,
+                    mapOf("error" to "Rate limit asildi", "retryAfter" to retry.toString()),
+                )
+                return@get
             }
             val entries = view.entries.map { entry ->
                 DirectorySnapshotEntryResponse(entry.label, entry.sealedUserId)

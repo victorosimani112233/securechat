@@ -109,13 +109,19 @@ void main() {
     expect(fixture.repository.conversation('bob').unreadCount, 0);
 
     await fixture.arrive('alice');
-    expect(fixture.presenter.shown.single.payload, 'alice');
+    final bubble = find.byKey(const ValueKey('foreground-message-bubble'));
+    expect(bubble, findsOneWidget);
+    expect(
+      find.descendant(of: bubble, matching: find.text('Test message')),
+      findsOneWidget,
+    );
+    expect(fixture.presenter.shown, isEmpty);
     expect(fixture.repository.conversation('alice').unreadCount, 1);
     fixture.navigator.pop();
     await tester.pumpAndSettle();
     await fixture.arrive('bob');
-    expect(fixture.presenter.shown.last.payload, 'bob');
-    expect(fixture.presenter.shown, hasLength(2));
+    expect(bubble, findsOneWidget);
+    expect(fixture.presenter.shown, isEmpty);
     expect(tester.takeException(), isNull);
   });
 }

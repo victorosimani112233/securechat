@@ -93,47 +93,21 @@ internal class ApnsVoipPushSender internal constructor(
      */
     fun send(deviceToken: String, hint: String?, ttlSeconds: Long, ring: String? = null): Outcome {
         require(ttlSeconds in 1..3600) { "VoIP push TTL out of range" }
-        val first = attempt(deviceToken, hint, ttlSeconds, ring, renewToken = false)
-        // Tasima hatasinda BIR kez yeniden denenir.
-        //
-        // Apple bosta kalan HTTP/2 baglantisini kapatiyor ve JDK istemcisi
-        // bunu ancak SONRAKI istekte istisna olarak bildiriyor. Tek deneme
-        // oldugu surece bu, kaybedilen bir arama uyandirmasi demek:
-        // uygulama kapatilmisken calmanin tek yolu VoIP push'u ve o
-        // gidemeyince telefon hic calmiyor. Olcum, canli sunucuda 22
-        // push'un 7'sinin boyle dustugunu gosterdi (2026-11-05).
-        //
-        // Istek idempotent: ayni cagri icin ikinci bir push, istemcinin
-        // zaten devraldigi ayni calmayi bildirir.
-        if (first == Outcome.FAILED && lastAttemptWasTransportError) {
-            return attempt(deviceToken, hint, ttlSeconds, ring, renewToken = false)
-        }
-        // `ExpiredProviderToken` yalniz saat kaymasi ya da 1 saatlik pencerenin
-        // sinirinda olusur. Tek bir yenileme ile tekrar denemek, aksi halde
-        // kaybedilecek bir cagri uyandirmasini kurtarir.
-        if (first == Outcome.FAILED && lastReasonWasExpiredToken) {
-            return attempt(deviceToken, hint, ttlSeconds, ring, renewToken = true)
-        }
-        return first
+        val expiration = nowMillis() / 1000 + ttlSeconds
+        val first = attempt(deviceToken, hint, expiration, ring, renewToken = false)
+        if (!first.retry || nowMillis() / 1000 >= expiration) return first.outcome
+        return attempt(deviceToken, hint, expiration, ring, renewToken = first.expiredToken).outcome
     }
 
-    @Volatile
-    private var lastReasonWasExpiredToken = false
-
-    /** Son denemede istek hic gonderilemedi (bkz. [send] yeniden deneme). */
-    @Volatile
-    private var lastAttemptWasTransportError = false
+    private data class Attempt(val outcome: Outcome, val retry: Boolean = false, val expiredToken: Boolean = false)
 
     private fun attempt(
         deviceToken: String,
         hint: String?,
-        ttlSeconds: Long,
+        expiration: Long,
         ring: String?,
         renewToken: Boolean,
-    ): Outcome {
-        lastReasonWasExpiredToken = false
-        lastAttemptWasTransportError = false
-        val expiration = (nowMillis() / 1000) + ttlSeconds
+    ): Attempt {
         val request = Request(
             url = "https://${config.host}/3/device/$deviceToken",
             headers = mapOf(
@@ -159,17 +133,27 @@ internal class ApnsVoipPushSender internal constructor(
             transport.send(request)
         } catch (error: Exception) {
             Metrics.apnsVoipPushes("transport_error").increment()
-            lastAttemptWasTransportError = true
+            val kind = when (error) {
+                is java.net.http.HttpTimeoutException -> "timeout"
+                is javax.net.ssl.SSLException -> "tls"
+                is java.net.ConnectException -> "connect"
+                is java.net.UnknownHostException -> "dns"
+                is java.io.IOException -> "io"
+                is InterruptedException -> "interrupted"
+                else -> "other"
+            }
+            Metrics.apnsVoipPushes("transport_$kind").increment()
             log.warn("[APNs] VoIP push basarisiz; error={}", error.javaClass.simpleName)
-            return Outcome.FAILED
+            if (error is InterruptedException) Thread.currentThread().interrupt()
+            return Attempt(Outcome.FAILED, retry = error !is InterruptedException)
         }
         return classify(response)
     }
 
-    private fun classify(response: Response): Outcome {
+    private fun classify(response: Response): Attempt {
         if (response.status == 200) {
             Metrics.apnsVoipPushes("delivered").increment()
-            return Outcome.DELIVERED
+            return Attempt(Outcome.DELIVERED)
         }
         // Apple gerekceyi govdede `{"reason":"BadDeviceToken"}` olarak verir.
         // Kod kimlik tasimaz, bu yuzden loglanabilir; govdenin tamami degil.
@@ -177,7 +161,6 @@ internal class ApnsVoipPushSender internal constructor(
             Json.parseToJsonElement(response.body)
                 .jsonObject["reason"]?.jsonPrimitive?.content
         }.getOrNull()
-        lastReasonWasExpiredToken = reason == "ExpiredProviderToken"
         val outcome = when {
             response.status == 410 || reason == "BadDeviceToken" ||
                 reason == "Unregistered" -> Outcome.TOKEN_INVALID
@@ -190,7 +173,8 @@ internal class ApnsVoipPushSender internal constructor(
             response.status,
             reason ?: "unknown",
         )
-        return outcome
+        val expired = outcome == Outcome.FAILED && reason == "ExpiredProviderToken"
+        return Attempt(outcome, retry = expired, expiredToken = expired)
     }
 
     /**

@@ -20,6 +20,7 @@ object RateLimiter {
         "recovery_verify" to RateLimit(20, 600),
         "recovery_complete" to RateLimit(20, 600),
         "directory_evaluate" to RateLimit(32, 86_400), // en fazla 8192 aday/gun/account
+        "directory_snapshot_check" to RateLimit(60, 3_600),  // includes conditional 304 responses
         "directory_snapshot" to RateLimit(12, 3_600),  // snapshot polling siniri
         "directory_self_update" to RateLimit(4, 86_400), // own-index migration/rotation
         "users_register" to RateLimit(5, 3600),      // 5 req/saat per IP

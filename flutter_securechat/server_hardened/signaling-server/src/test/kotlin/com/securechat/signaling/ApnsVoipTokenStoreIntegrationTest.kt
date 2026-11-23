@@ -137,6 +137,20 @@ class ApnsVoipTokenStoreIntegrationTest {
     }
 
     @Test
+    fun `late Apple rejection only removes the registration used for that push`() {
+        truncate()
+        val user = UUID.randomUUID().toString()
+        val sendingStore = store()
+        sendingStore.registerToken(user, token)
+        val registrationStore = store()
+        registrationStore.registerToken(user, other)
+        sendingStore.removeRejectedToken(user, token)
+        assertEquals(other, store().getToken(user))
+        registrationStore.removeRejectedToken(user, other)
+        assertNull(store().getToken(user))
+    }
+
+    @Test
     fun `a registered token survives a restart and stays readable`() {
         truncate()
         val user = UUID.randomUUID().toString()

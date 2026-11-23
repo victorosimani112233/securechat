@@ -52,7 +52,7 @@ class FcmPushSender private constructor(
      */
     private val voipRegistrationLookup: (String) -> FcmTokenStore.DeviceRegistration? = { null },
     /** Apple token'i reddettiginde (`TOKEN_INVALID`) kaydi dusurur. */
-    private val voipTokenRemover: (String) -> Unit = {},
+    private val voipTokenRemover: (String, String) -> Unit = { _, _ -> },
     private val voipSender: ApnsVoipPushSender? = null,
 ) {
     constructor(
@@ -83,7 +83,7 @@ class FcmPushSender private constructor(
         serviceAccountPath,
         null,
         { userId -> apnsVoipTokenStore?.getRegistration(userId) },
-        { userId -> apnsVoipTokenStore?.removeToken(userId) },
+        { userId, rejected -> apnsVoipTokenStore?.removeRejectedToken(userId, rejected) },
         apnsVoipPushSender,
     )
 
@@ -495,7 +495,7 @@ class FcmPushSender private constructor(
                 // Olu bir satiri tutmak her aramada bosa bir APNs istegi
                 // demektir; Apple ayrica surekli reddedilen istekleri
                 // kisitlar.
-                runCatching { voipTokenRemover(recipientId) }
+                runCatching { voipTokenRemover(recipientId, voip.token) }
                     .onFailure { log.warn("[APNs] Gecersiz VoIP kaydi silinemedi: {}", it.javaClass.simpleName) }
                 VoipWake.UNAVAILABLE
             }
@@ -585,7 +585,7 @@ class FcmPushSender private constructor(
             registrationLookup: (String) -> FcmTokenStore.DeviceRegistration?,
             voipTokenLookup: (String) -> String?,
             voipHintKey: ByteArray? = null,
-            voipTokenRemover: (String) -> Unit,
+            voipTokenRemover: (String, String) -> Unit,
             voipSender: ApnsVoipPushSender?,
             messageSender: (Message) -> Unit,
         ) = FcmPushSender(

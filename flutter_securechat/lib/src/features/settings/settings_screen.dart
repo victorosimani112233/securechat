@@ -254,7 +254,7 @@ class SettingsScreen extends StatelessWidget {
                   await _confirmLogout(context, accountData);
                   return;
                 }
-                await container.pushRuntime?.coordinator.unregister();
+                await container.pushRuntime?.unregister();
                 final auth = container.auth;
                 if (auth != null) {
                   await auth.logout();

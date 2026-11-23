@@ -115,9 +115,10 @@ class ConnectionManager(
      *   cevrimdisi gorunurdu. Compare-and-remove bunu engeller.
      */
     suspend fun removeConnection(userId: String, session: WebSocketSession? = null) {
+        var wasForeground = false
         var removedCallCapable = false
         val removed = mutex.withLock {
-            if (session == null) {
+            val disconnected = if (session == null) {
                 connections.remove(userId)?.let {
                     removedCallCapable = !messageOnlySessions.remove(it)
                     true
@@ -127,6 +128,8 @@ class ConnectionManager(
                     if (removed) removedCallCapable = !messageOnlySessions.remove(session)
                 }
             }
+            if (disconnected) wasForeground = foregroundUsers.remove(userId)
+            disconnected
         }
         if (!removed) {
             // Yerini yeni bir baglanti almis; presence ve call temizligi
@@ -137,16 +140,17 @@ class ConnectionManager(
         mutex.withLock {
             log.info("[-] Kullanici ayrildi (toplam: ${connections.size})")
         }
-        foregroundUsers.remove(userId)
-        val now = System.currentTimeMillis()
-        lastSeenMap[userId] = now
-        val hideLastSeen = hideLastSeenUsers.contains(userId)
-        notifyPresenceChange(
-            userId,
-            isOnline = false,
-            lastSeen = if (hideLastSeen) 0 else now,
-            hideLastSeen = hideLastSeen,
-        )
+        if (wasForeground) {
+            val now = System.currentTimeMillis()
+            lastSeenMap[userId] = now
+            val hideLastSeen = hideLastSeenUsers.contains(userId)
+            notifyPresenceChange(
+                userId,
+                isOnline = false,
+                lastSeen = if (hideLastSeen) 0 else now,
+                hideLastSeen = hideLastSeen,
+            )
+        }
         cleanupSubscriptions(userId)
         // Bu kullaniciya ait active call session'lari temizle — orphan call'i engelle.
         // Network drop sirasinda HANGUP gonderememisse server burada zorla temizler.
@@ -189,13 +193,18 @@ class ConnectionManager(
     internal fun subscriptionCount(subscriberId: String): Int =
         presenceSubscribers.values.count { it.contains(subscriberId) }
 
-    suspend fun handlePresenceUpdate(userId: String, isOnline: Boolean, hideLastSeen: Boolean = false) {
-        if (hideLastSeen) hideLastSeenUsers.add(userId) else hideLastSeenUsers.remove(userId)
-        if (isOnline) {
-            foregroundUsers.add(userId)
-        } else {
-            foregroundUsers.remove(userId)
-            lastSeenMap[userId] = System.currentTimeMillis()
+    suspend fun handlePresenceUpdate(
+        userId: String, isOnline: Boolean, hideLastSeen: Boolean = false, sourceSession: WebSocketSession? = null,
+    ) {
+        mutex.withLock {
+            if (sourceSession != null && (connections[userId] !== sourceSession || sourceSession in messageOnlySessions)) return
+            if (hideLastSeen) hideLastSeenUsers.add(userId) else hideLastSeenUsers.remove(userId)
+            if (isOnline) {
+                foregroundUsers.add(userId)
+            } else {
+                foregroundUsers.remove(userId)
+                lastSeenMap[userId] = System.currentTimeMillis()
+            }
         }
         if (hideLastSeen) {
             // BUGFIX: hideLastSeen=true iken isOnline DA gizleniyordu (her zaman false set edilirdi).

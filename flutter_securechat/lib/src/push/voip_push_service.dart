@@ -239,6 +239,17 @@ class VoipPushCoordinator {
       token: token,
       accessToken: accessToken,
       pushHintKey: key,
+      onUnauthorized: () async {
+        if (_closed || _session.userId != userId) return null;
+        final fresh = _session.accessToken != accessToken
+            ? _session.accessToken
+            : await _refreshToken?.call();
+        return !_closed &&
+                _session.userId == userId &&
+                await _transport.currentToken() == token
+            ? fresh
+            : null;
+      },
     );
     if (registered && _session.userId == userId) {
       _registeredToken = device;

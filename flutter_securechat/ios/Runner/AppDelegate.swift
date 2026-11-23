@@ -477,7 +477,7 @@ enum SecureChatContactsAccess {
   /// Izin ekrani verilmis izinleri "Izin ver" diye gostermesin diye mevcut
   /// durumu SORMADAN okur (QA 2026-10-13 T8).
   private func permissionStatus(result: @escaping FlutterResult) {
-    let contacts = CNContactStore.authorizationStatus(for: .contacts) == .authorized
+    let contacts = SecureChatContactsAccess.isReadable(CNContactStore.authorizationStatus(for: .contacts))
     let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     let camera = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
     UNUserNotificationCenter.current().getNotificationSettings { settings in
@@ -504,12 +504,12 @@ enum SecureChatContactsAccess {
       result(false)
       return
     }
-    CNContactStore().requestAccess(for: .contacts) { granted, error in
+    CNContactStore().requestAccess(for: .contacts) { _, error in
       DispatchQueue.main.async {
         if let error = error {
           result(FlutterError(code: "CONTACTS_PERMISSION_FAILED", message: error.localizedDescription, details: nil))
         } else {
-          result(granted)
+          result(SecureChatContactsAccess.isReadable(CNContactStore.authorizationStatus(for: .contacts)))
         }
       }
     }
@@ -751,15 +751,32 @@ enum SecureChatContactsAccess {
       forName: UIScene.didActivateNotification,
       object: nil,
       queue: .main
+    ) { [weak self] note in
+      self?.updateCaptureCover(scene: note.object as? UIWindowScene)
+    }
+    NotificationCenter.default.addObserver(
+      forName: UIScreen.capturedDidChangeNotification,
+      object: nil,
+      queue: .main
     ) { [weak self] _ in
-      self?.hidePrivacyOverlay()
+      self?.updateCaptureCover(scene: nil)
+    }
+    updateCaptureCover(scene: nil)
+  }
+
+  private func updateCaptureCover(scene: UIWindowScene?) {
+    guard let scene = scene ?? (UIApplication.shared.connectedScenes.first as? UIWindowScene) else { return }
+    if scene.screen.isCaptured || scene.activationState != .foregroundActive {
+      showPrivacyOverlay()
+    } else {
+      hidePrivacyOverlay()
     }
   }
 
   private func showPrivacyOverlay() {
     guard privacyOverlay == nil,
           let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-          let window = windowScene.windows.first else { return }
+          let window = windowScene.windows.first(where: { $0.isKeyWindow }) ?? windowScene.windows.first else { return }
     let overlay = UIView(frame: window.bounds)
     overlay.backgroundColor = UIColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 1.0)
     overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]

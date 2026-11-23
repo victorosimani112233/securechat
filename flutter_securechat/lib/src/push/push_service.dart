@@ -194,11 +194,17 @@ class PushTokenApi {
     required String token,
     required String accessToken,
     String? pushHintKey,
-  }) => _post('/api/v1/apns/voip/register', {
-    'userId': userId,
-    'voipToken': token,
-    if (pushHintKey != null) 'pushHintKey': pushHintKey,
-  }, accessToken);
+    Future<String?> Function()? onUnauthorized,
+  }) => _post(
+    '/api/v1/apns/voip/register',
+    {
+      'userId': userId,
+      'voipToken': token,
+      if (pushHintKey != null) 'pushHintKey': pushHintKey,
+    },
+    accessToken,
+    onUnauthorized: onUnauthorized,
+  );
 
   Future<bool> unregisterVoip({
     required String userId,
@@ -208,8 +214,9 @@ class PushTokenApi {
   Future<bool> _post(
     String path,
     Map<String, Object?> body,
-    String accessToken,
-  ) async {
+    String accessToken, {
+    Future<String?> Function()? onUnauthorized,
+  }) async {
     final request = await _client
         .postUrl(Uri.parse('$baseUrl$path'))
         .timeout(requestTimeout);
@@ -219,6 +226,12 @@ class PushTokenApi {
     final response = await request.close().timeout(responseTimeout);
     final statusCode = response.statusCode;
     await response.drain<void>().timeout(responseTimeout);
+    if (statusCode == HttpStatus.unauthorized && onUnauthorized != null) {
+      final fresh = await onUnauthorized();
+      if (fresh != null && fresh.isNotEmpty && fresh != accessToken) {
+        return _post(path, body, fresh);
+      }
+    }
     return statusCode >= 200 && statusCode < 300;
   }
 }

@@ -409,6 +409,7 @@ class MessageNotificationCoordinator {
   StreamSubscription<IncomingMessageEvent>? _mediaSubscription;
   StreamSubscription<NotificationDismissal>? _dismissSubscription;
   bool _isForeground = true;
+  bool Function(LocalMessageNotification)? presentInApp;
   String? _activeConversationId;
   Object? _activeConversationOwner;
   bool _disposed = false;
@@ -487,21 +488,21 @@ class MessageNotificationCoordinator {
         ? (await _strings.load()).notification_private_summary(total, chatCount)
         : event.preview;
     if (event.expired) return;
-    await _presenter.show(
-      LocalMessageNotification(
-        id: privacy ? privacyNotificationId : _stableId(event.conversationId),
-        title: privacy ? 'Elçim' : event.title,
-        body: body,
-        payload: privacy ? null : event.conversationId,
-        conversationId: privacy
-            ? PluginLocalNotificationPresenter.groupKey
-            : event.conversationId,
-        count: privacy ? total : conversationCount,
-        silent: silent,
-        hideOnLockScreen: privacy,
-        sound: preference.asset,
-      ),
+    final notification = LocalMessageNotification(
+      id: privacy ? privacyNotificationId : _stableId(event.conversationId),
+      title: privacy ? 'Elçim' : event.title,
+      body: body,
+      payload: privacy ? null : event.conversationId,
+      conversationId: privacy
+          ? PluginLocalNotificationPresenter.groupKey
+          : event.conversationId,
+      count: privacy ? total : conversationCount,
+      silent: silent,
+      hideOnLockScreen: privacy,
+      sound: preference.asset,
     );
+    if (_isForeground && presentInApp?.call(notification) == true) return;
+    await _presenter.show(notification);
   }
 
   Future<void> clear() async {

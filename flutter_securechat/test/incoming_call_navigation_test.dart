@@ -36,6 +36,7 @@ Future<_Calls> mountApp(WidgetTester tester, {CallSession? initial}) async {
     await calls.close();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   });
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.pumpWidget(SecureChatFlutterApp(container: container));
   return calls;
 }

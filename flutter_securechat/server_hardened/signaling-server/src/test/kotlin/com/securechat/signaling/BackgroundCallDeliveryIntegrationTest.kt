@@ -150,6 +150,29 @@ class BackgroundCallDeliveryIntegrationTest {
     }
 
     @Test
+    fun `message-only wake cannot publish presence or advance last seen`() = scenario { manager, _ ->
+        val user = account()
+        val observer = account()
+        val watch = connect(observer)
+        val wake = connect(user, "false")
+        wake.send(Frame.Text("""{"type":"presence_update","isOnline":true}"""))
+        // Round trip on the same socket before the observer reads presence.
+        wake.send(Frame.Text("""{"type":"presence_subscribe","recipientId":"${observer.first}"}"""))
+        wake.nextText()
+        suspend fun checkOffline() {
+            watch.send(Frame.Text("""{"type":"presence_subscribe","recipientId":"${user.first}"}"""))
+            val state = Json.parseToJsonElement(watch.nextText()).jsonObject
+            assertEquals("false", state.getValue("isOnline").jsonPrimitive.content)
+            assertEquals("0", state.getValue("lastSeen").jsonPrimitive.content)
+        }
+        checkOffline()
+        wake.close()
+        withTimeout(5_000) { while (manager.isOnline(user.first)) delay(10) }
+        checkOffline()
+        watch.close()
+    }
+
+    @Test
     fun `only one wake for an unacknowledged visible message and none after prompt ACK`() = scenario { manager, pushes ->
         val recipient = account()
         val caller = account()

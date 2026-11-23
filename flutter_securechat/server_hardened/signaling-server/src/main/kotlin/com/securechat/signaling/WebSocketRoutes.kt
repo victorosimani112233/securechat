@@ -229,6 +229,7 @@ fun Application.configureWebSocket(
                                 text,
                                 connectionManager,
                                 userRegistry,
+                                this,
                             )
                         }
                         is Frame.Ping -> send(Frame.Pong(frame.data))
@@ -382,6 +383,7 @@ private suspend fun handleMessage(
     rawMessageJson: String,
     connectionManager: ConnectionManager,
     userRegistry: UserRegistry,
+    sourceSession: WebSocketSession,
 ) {
     try {
         val json = Json { ignoreUnknownKeys = true }
@@ -452,7 +454,7 @@ private suspend fun handleMessage(
             "presence_update" -> {
                 val isOnline = element["isOnline"]?.jsonPrimitive?.booleanOrNull ?: return
                 val hideLastSeen = element["hideLastSeen"]?.jsonPrimitive?.booleanOrNull ?: false
-                connectionManager.handlePresenceUpdate(senderId, isOnline, hideLastSeen)
+                connectionManager.handlePresenceUpdate(senderId, isOnline, hideLastSeen, sourceSession)
                 return
             }
             "presence_subscribe" -> {

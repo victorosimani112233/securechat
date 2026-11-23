@@ -6,6 +6,7 @@ import 'features/auth/auth_screen.dart';
 import 'features/auth/profile_completion_screen.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'media/call_models.dart';
+import 'notifications/message_notification_service.dart';
 import 'features/backup/backup_screen.dart';
 import 'features/calls/call_screen.dart';
 import 'features/calls/call_readiness_screen.dart';
@@ -47,6 +48,8 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
   StreamSubscription<void>? _credentialsExpiredSubscription;
   late ThemeMode _themeMode;
   Locale? _locale;
+  OverlayEntry? _messageBubble;
+  Timer? _bubbleTimer;
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final _AppNavigatorObserver _navigatorObserver;
   String? _activeRoute;
@@ -77,21 +80,23 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
           });
         });
     final notifications = widget.container.notificationRuntime?.coordinator;
-    notifications?.setAppForeground(true);
+
     _notificationTapSubscription = notifications?.taps.listen(
       _openNotificationConversation,
     );
     _callOpenSubscription = widget.container.mediaRuntime?.calls.openRequests
         .listen((_) => _openCallScreen());
     final lifecycleState = WidgetsBinding.instance.lifecycleState;
-    _isForeground =
-        lifecycleState == null || lifecycleState == AppLifecycleState.resumed;
+    _isForeground = lifecycleState == AppLifecycleState.resumed;
+    notifications?.setAppForeground(_isForeground);
+    notifications?.presentInApp = _showMessageBubble;
     _callSessionSubscription = widget.container.mediaRuntime?.calls.sessions
         .listen(_onCallSessionChanged);
     _credentialsExpiredSubscription = widget.container.auth?.credentialsExpired
         .listen((_) => _showSessionExpired());
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = widget.container.lifecycleRuntime;
+    if (!_isForeground) return;
     if (lifecycle != null) {
       _runLifecycle(lifecycle.enterForeground());
     } else {
@@ -105,21 +110,79 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
   /// Request permission when a signed-in user reaches the foreground home.
   /// At widget startup a newly installed app may still be awaiting sign-in.
   void _requestNotificationPermissionOnce() {
-    final coordinator = widget.container.pushRuntime?.coordinator;
+    final push = widget.container.pushRuntime;
     final session = widget.container.session;
-    if (!_isForeground || coordinator == null || !session.isLoggedIn) return;
+    if (!_isForeground || push == null || !session.isLoggedIn) return;
     final userId = session.userId;
     if (userId == null || _notificationPermissionAccount == userId) return;
     _notificationPermissionAccount = userId;
-    unawaited(
-      coordinator.requestPermissionAndRegister().catchError(
-        (Object _, StackTrace __) => false,
+    final voip = push.voip;
+    if (voip != null)
+      unawaited(voip.refreshRegistration().catchError((_) => false));
+    final messages = push.coordinator;
+    if (messages != null)
+      unawaited(
+        messages.requestPermissionAndRegister().catchError((_) => false),
+      );
+  }
+
+  bool _showMessageBubble(LocalMessageNotification message) {
+    if (!mounted ||
+        !_isForeground ||
+        _blocksIncomingCallRoute ||
+        !widget.container.session.isLoggedIn)
+      return false;
+    final overlay = _navigatorKey.currentState?.overlay;
+    if (overlay == null) return false;
+    _dismissMessageBubble();
+    final id = message.payload;
+    final entry = OverlayEntry(
+      builder: (context) => Positioned(
+        top: MediaQuery.paddingOf(context).top + 8,
+        left: 12,
+        right: 12,
+        child: Material(
+          elevation: 5,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            key: const ValueKey('foreground-message-bubble'),
+            leading: const Icon(Icons.chat_bubble_outline),
+            title: Text(
+              message.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              message.body,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: () {
+              _dismissMessageBubble();
+              if (id != null) unawaited(_openNotificationConversation(id));
+            },
+          ),
+        ),
       ),
     );
+    _messageBubble = entry;
+    overlay.insert(entry);
+    _bubbleTimer = Timer(const Duration(seconds: 4), _dismissMessageBubble);
+    return true;
+  }
+
+  void _dismissMessageBubble() {
+    _bubbleTimer?.cancel();
+    _messageBubble?.remove();
+    _messageBubble?.dispose();
+    _messageBubble = null;
   }
 
   @override
   void dispose() {
+    _dismissMessageBubble();
+    widget.container.notificationRuntime?.coordinator.presentInApp = null;
     _settingsSubscription?.cancel();
     _notificationTapSubscription?.cancel();
     _callOpenSubscription?.cancel();
@@ -146,6 +209,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _dismissMessageBubble();
       _isForeground = false;
       widget.container.notificationRuntime?.coordinator.setAppForeground(false);
       _runLifecycle(
@@ -306,6 +370,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
 
   void _onRouteChanged(String? routeName) {
     _activeRoute = routeName;
+    _dismissMessageBubble();
     if (routeName == '/') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _activeRoute == '/')

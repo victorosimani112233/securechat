@@ -40,6 +40,37 @@ class CallScreen extends StatefulWidget {
 class _CallScreenState extends State<CallScreen> {
   StreamSubscription<CallSession?>? _subscription;
   Timer? _ticker;
+  Timer? _controlsTimer;
+  bool _controlsVisible = true;
+  bool _localExpanded = false;
+
+  bool _activeVideo(CallSession? s) =>
+      s?.state == CallState.active && s?.callType == CallType.video;
+
+  void _scheduleHide() {
+    _controlsTimer?.cancel();
+    if (!_activeVideo(_session) || MediaQuery.accessibleNavigationOf(context))
+      return;
+    _controlsTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted &&
+          _activeVideo(_session) &&
+          !MediaQuery.accessibleNavigationOf(context)) {
+        setState(() => _controlsVisible = false);
+      }
+    });
+  }
+
+  void _toggleControls() {
+    if (MediaQuery.accessibleNavigationOf(context)) return;
+    setState(() => _controlsVisible = !_controlsVisible);
+    if (_controlsVisible) _scheduleHide();
+  }
+
+  void _toggleLocal() {
+    setState(() => _localExpanded = !_localExpanded);
+    if (_controlsVisible) _scheduleHide();
+  }
+
   CallSession? _session;
   bool _started = false;
   String? _identityGroupId;
@@ -58,6 +89,7 @@ class _CallScreenState extends State<CallScreen> {
         args is CallRouteArguments && (initial == null || initial.isTerminal);
     _session = awaitingOutgoing ? null : initial;
     _applyWindowPolicy(_session);
+    _scheduleHide();
     _subscription = calls.sessions.listen((session) {
       if (!mounted) return;
       // A quick redial may arrive while the previous HANGUP is being
@@ -66,7 +98,16 @@ class _CallScreenState extends State<CallScreen> {
         if (session == null || session.callId == initial?.callId) return;
         awaitingOutgoing = false;
       }
-      setState(() => _session = session);
+      final changed =
+          session?.callId != _session?.callId ||
+          session?.state != _session?.state;
+      setState(() {
+        _session = session;
+        if (changed) _controlsVisible = true;
+        if (!_activeVideo(session) || session?.isCameraEnabled != true)
+          _localExpanded = false;
+      });
+      if (changed) _scheduleHide();
       _applyWindowPolicy(session);
       if (session == null ||
           session.state == CallState.ended ||
@@ -114,6 +155,7 @@ class _CallScreenState extends State<CallScreen> {
   void dispose() {
     _subscription?.cancel();
     _ticker?.cancel();
+    _controlsTimer?.cancel();
     if (_portraitLocked) {
       // Uygulamanin varsayilan yon ayarina donulur.
       unawaited(SystemChrome.setPreferredOrientations(const []));
@@ -169,6 +211,12 @@ class _CallScreenState extends State<CallScreen> {
         session.state == CallState.ringing;
     final video = session.callType == CallType.video;
     final showMedia = !session.isTerminal && !isIncomingRinging;
+    final controls =
+        !_activeVideo(session) ||
+        _controlsVisible ||
+        MediaQuery.accessibleNavigationOf(context);
+    final localLarge =
+        _activeVideo(session) && _localExpanded && session.isCameraEnabled;
     final accent = GeneratedAvatar.colorFor(context, session.peerName);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
@@ -186,54 +234,67 @@ class _CallScreenState extends State<CallScreen> {
             else ...[
               if (!session.isGroupCall &&
                   showMedia &&
-                  session.isRemoteCameraEnabled)
+                  (localLarge || session.isRemoteCameraEnabled))
                 VideoStreamView(
-                  key: const ValueKey('call-remote-video'),
-                  renderer: calls.media.remoteRenderer,
+                  key: ValueKey(
+                    localLarge
+                        ? 'call-expanded-local-video'
+                        : 'call-remote-video',
+                  ),
+                  renderer: localLarge
+                      ? calls.media.localRenderer
+                      : calls.media.remoteRenderer,
+                  mirror: localLarge && session.isUsingFrontCamera,
                   placeholder: const SizedBox.expand(),
                 ),
               // Video uzerindeki yazi ve dugmeler okunur kalsin diye ust ve
               // alt kenarlar karartilir; ortadaki goruntu acik kalir.
-              const IgnorePointer(child: _VideoScrims()),
-              SafeArea(
-                child: Column(
-                  children: [
-                    _header(session, calls),
-                    if (session.state == CallState.reconnecting)
-                      _reconnectionNotice(session, calls),
-                    Expanded(
-                      key: const ValueKey('call-content'),
-                      child: session.isGroupCall && showMedia
-                          ? _groupVideoGrid(session, calls)
-                          : _previewArea(
-                              session,
-                              calls,
-                              showMedia: showMedia,
-                              isIncomingRinging: isIncomingRinging,
-                            ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        4,
-                        12,
-                        MediaQuery.sizeOf(context).height < 400 ? 4 : 12,
+              if (controls) const IgnorePointer(child: _VideoScrims()),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _activeVideo(session) ? _toggleControls : null,
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      if (controls) _header(session, calls),
+                      if (session.state == CallState.reconnecting)
+                        _reconnectionNotice(session, calls),
+                      Expanded(
+                        key: const ValueKey('call-content'),
+                        child: session.isGroupCall && showMedia
+                            ? _groupVideoGrid(session, calls)
+                            : _previewArea(
+                                session,
+                                calls,
+                                showMedia: showMedia,
+                                isIncomingRinging: isIncomingRinging,
+                              ),
                       ),
-                      child: KeyedSubtree(
-                        key: const ValueKey('call-controls'),
-                        child: session.isTerminal
-                            ? _actionButton(
-                                icon: Icons.close,
-                                label: context.l10n.action_close,
-                                background: _CallPalette.neutral,
-                                onTap: () => Navigator.of(context).maybePop(),
-                              )
-                            : isIncomingRinging
-                            ? _incomingControls(calls)
-                            : _activeControls(session, calls),
-                      ),
-                    ),
-                  ],
+                      if (controls)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            4,
+                            12,
+                            MediaQuery.sizeOf(context).height < 400 ? 4 : 12,
+                          ),
+                          child: KeyedSubtree(
+                            key: const ValueKey('call-controls'),
+                            child: session.isTerminal
+                                ? _actionButton(
+                                    icon: Icons.close,
+                                    label: context.l10n.action_close,
+                                    background: _CallPalette.neutral,
+                                    onTap: () =>
+                                        Navigator.of(context).maybePop(),
+                                  )
+                                : isIncomingRinging
+                                ? _incomingControls(calls)
+                                : _activeControls(session, calls),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -706,7 +767,8 @@ class _CallScreenState extends State<CallScreen> {
         return Stack(
           fit: StackFit.expand,
           children: [
-            if (showMedia &&
+            if (!_localExpanded &&
+                showMedia &&
                 !session.isGroupCall &&
                 session.isRemoteCameraEnabled)
               ValueListenableBuilder(
@@ -716,39 +778,45 @@ class _CallScreenState extends State<CallScreen> {
                     ? const SizedBox.expand()
                     : fallback,
               )
-            else
+            else if (!_localExpanded)
               fallback,
             if (showPreview && height >= 48)
               Align(
                 alignment: AlignmentDirectional.topEnd,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(top: 8, end: 12),
-                  child: Container(
-                    key: const ValueKey('call-local-preview'),
-                    width: width,
-                    height: height,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white24, width: 1.5),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x66000000),
-                          blurRadius: 16,
-                          offset: Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14.5),
-                      child: ColoredBox(
-                        color: _CallPalette.tile,
-                        child: VideoStreamView(
-                          renderer: calls.media.localRenderer,
-                          mirror: session.isUsingFrontCamera,
-                          placeholder: const Center(
-                            child: Icon(
-                              Icons.videocam_outlined,
-                              color: Colors.white54,
+                  child: GestureDetector(
+                    onTap: _activeVideo(session) ? _toggleLocal : null,
+                    child: Container(
+                      key: const ValueKey('call-local-preview'),
+                      width: width,
+                      height: height,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white24, width: 1.5),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x66000000),
+                            blurRadius: 16,
+                            offset: Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14.5),
+                        child: ColoredBox(
+                          color: _CallPalette.tile,
+                          child: VideoStreamView(
+                            renderer: _localExpanded
+                                ? calls.media.remoteRenderer
+                                : calls.media.localRenderer,
+                            mirror:
+                                !_localExpanded && session.isUsingFrontCamera,
+                            placeholder: const Center(
+                              child: Icon(
+                                Icons.videocam_outlined,
+                                color: Colors.white54,
+                              ),
                             ),
                           ),
                         ),
@@ -807,6 +875,16 @@ class _CallScreenState extends State<CallScreen> {
     if (groupMedia == null) {
       return _videoAvatar(session, pulsing: false, maxSize: 240);
     }
+    if (_localExpanded && session.isCameraEnabled) {
+      return GestureDetector(
+        onTap: _toggleLocal,
+        child: VideoStreamView(
+          renderer: groupMedia.localRenderer,
+          mirror: session.isUsingFrontCamera,
+          placeholder: Center(child: GeneratedAvatar(name: context.l10n.you)),
+        ),
+      );
+    }
     final entries = groupMedia.remoteRenderers.entries
         .take(maxGroupCallParticipants - 1)
         .toList();
@@ -852,51 +930,57 @@ class _CallScreenState extends State<CallScreen> {
               color: _CallPalette.tile,
               child: Center(child: GeneratedAvatar(name: name, size: 56)),
             );
-            return ClipRRect(
-              key: ValueKey('call-participant-$index'),
-              borderRadius: BorderRadius.circular(18),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (!entry.$3 || session.isCameraEnabled)
-                    VideoStreamView(
-                      renderer: entry.$2,
-                      mirror: entry.$3 && session.isUsingFrontCamera,
-                      placeholder: placeholder,
-                    )
-                  else
-                    placeholder,
-                  PositionedDirectional(
-                    start: 8,
-                    end: 8,
-                    bottom: 8,
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: const Color(0xB3000000),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
+            return GestureDetector(
+              onTap:
+                  entry.$3 && session.isCameraEnabled && _activeVideo(session)
+                  ? _toggleLocal
+                  : null,
+              child: ClipRRect(
+                key: ValueKey('call-participant-$index'),
+                borderRadius: BorderRadius.circular(18),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (!entry.$3 || session.isCameraEnabled)
+                      VideoStreamView(
+                        renderer: entry.$2,
+                        mirror: entry.$3 && session.isUsingFrontCamera,
+                        placeholder: placeholder,
+                      )
+                    else
+                      placeholder,
+                    PositionedDirectional(
+                      start: 8,
+                      end: 8,
+                      bottom: 8,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: const Color(0xB3000000),
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
           },

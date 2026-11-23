@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -46,6 +48,8 @@ class _ContactsScreenState extends State<ContactsScreen>
   ContactService? _service;
   String? _userId;
   int _refresh = 0;
+  Timer? _retry;
+  DateTime? _retryAt;
 
   @override
   void initState() {
@@ -60,6 +64,8 @@ class _ContactsScreenState extends State<ContactsScreen>
     final service = container.contacts;
     if (_service == service && _userId == container.session.userId) return;
     _refresh++;
+    _retry?.cancel();
+    _retryAt = null;
     _service = service;
     _userId = container.session.userId;
     _registered = service?.watchRegistered();
@@ -91,6 +97,7 @@ class _ContactsScreenState extends State<ContactsScreen>
 
   @override
   void dispose() {
+    _retry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
@@ -418,6 +425,8 @@ class _ContactsScreenState extends State<ContactsScreen>
   Future<void> _syncContacts({bool force = false}) async {
     final service = _service;
     if (!widget.active || service == null || _syncing) return;
+    final retryAt = _retryAt;
+    if (retryAt != null && DateTime.now().isBefore(retryAt)) return;
     final refresh = ++_refresh;
     setState(() {
       _syncing = true;
@@ -436,6 +445,20 @@ class _ContactsScreenState extends State<ContactsScreen>
     } catch (error) {
       if (mounted && _refresh == refresh) {
         setState(() => _failure = _presentFailure(error));
+        if (error is PrivateDirectoryException && error.retryAfter != null) {
+          final delay = error.retryAfter!;
+          _retryAt = DateTime.now().add(delay);
+          _retry?.cancel();
+          _retry = Timer(delay, () {
+            _retryAt = null;
+            if (mounted &&
+                widget.active &&
+                WidgetsBinding.instance.lifecycleState ==
+                    AppLifecycleState.resumed &&
+                ModalRoute.of(context)?.isCurrent == true)
+              _syncContacts(force: true);
+          });
+        }
       }
     } finally {
       if (mounted && _refresh == refresh) setState(() => _syncing = false);

@@ -98,6 +98,20 @@ void main() {
         final l10n = AppLocalizations.of(
           tester.element(find.byType(CallHistoryScreen)),
         );
+        final context = tester.element(_row('direct'));
+        final format = MaterialLocalizations.of(context);
+        final date = format.formatShortDate(DateTime(2026));
+        final time = format.formatTimeOfDay(
+          const TimeOfDay(hour: 0, minute: 0),
+          alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+        );
+        expect(
+          find.descendant(
+            of: _row('direct'),
+            matching: find.text('$date · $time'),
+          ),
+          findsOneWidget,
+        );
         await tester.tap(find.byKey(const ValueKey('call-filter-missed')));
         await tester.pumpAndSettle();
         await tester.longPress(_row('missed'));

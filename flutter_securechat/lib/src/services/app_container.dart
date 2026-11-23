@@ -1079,7 +1079,11 @@ class AppContainer {
         publishCryptoKeys: preKeyPublisher.publishIfNeeded,
         refreshLocalState: database.refreshFromDisk,
         refreshPushRegistration: () async {
-          await pushCoordinator?.refreshRegistration();
+          await Future.wait([
+            if (voipPushCoordinator != null)
+              voipPushCoordinator.refreshRegistration(),
+            if (pushCoordinator != null) pushCoordinator.refreshRegistration(),
+          ]);
         },
         refreshAccessToken: authCoordinator.refreshAccessToken,
         networkMonitor: networkMonitor,
@@ -1087,6 +1091,12 @@ class AppContainer {
         onAsyncFailure: reportAsyncFailure,
       );
       resources.register('application-lifecycle', lifecycle.dispose);
+      final pushRuntime = pushCoordinator == null && voipPushCoordinator == null
+          ? null
+          : AppPushRuntime(
+              coordinator: pushCoordinator,
+              voip: voipPushCoordinator,
+            );
       final container = AppContainer.production(
         session: session,
         conversations: StorageConversationRepository(
@@ -1116,9 +1126,7 @@ class AppContainer {
           localFiles: const NativeLocalFileActions(),
         ),
         backgroundRuntime: backgroundRuntime,
-        pushRuntime: pushCoordinator == null
-            ? null
-            : AppPushRuntime(coordinator: pushCoordinator),
+        pushRuntime: pushRuntime,
         backupRuntime: AppBackupRuntime(
           service: BackupService(
             database: database,
@@ -1195,7 +1203,7 @@ class AppContainer {
             database: database,
             scheduledMessages: scheduledMessages,
             managedDirectories: managedDirectories,
-            unregisterPush: pushCoordinator?.unregister,
+            unregisterPush: pushRuntime?.unregister,
             forgetDiagnostics: diagnostics.forgetAccount,
             afterLocalCleanup: () async {
               await messageNotifications.clear();
@@ -1368,8 +1376,17 @@ class AppBackgroundRuntime {
 }
 
 class AppPushRuntime {
-  const AppPushRuntime({required this.coordinator});
-  final PushCoordinator coordinator;
+  const AppPushRuntime({this.coordinator, this.voip});
+  final PushCoordinator? coordinator;
+  final VoipPushCoordinator? voip;
+
+  Future<bool> unregister() async {
+    final results = await Future.wait([
+      if (coordinator != null) coordinator!.unregister(),
+      if (voip != null) voip!.unregister(),
+    ]);
+    return results.every((removed) => removed);
+  }
 }
 
 class AppBackupRuntime {

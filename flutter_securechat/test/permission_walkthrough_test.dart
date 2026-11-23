@@ -38,6 +38,7 @@ void main() {
       callReadinessRuntime: base.callReadinessRuntime,
       pushRuntime: AppPushRuntime(coordinator: coordinator),
     );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pumpWidget(SecureChatFlutterApp(container: container));
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
@@ -54,6 +55,9 @@ void main() {
     navigator.pushReplacementNamed('/');
     await tester.pumpAndSettle();
     expect(find.byType(MainShell), findsOneWidget);
+    expect(transport.requests, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
     expect(transport.requests, 1);
   });
 

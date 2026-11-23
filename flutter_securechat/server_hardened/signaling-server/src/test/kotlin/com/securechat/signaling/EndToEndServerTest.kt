@@ -374,6 +374,12 @@ class EndToEndServerTest {
         assertEquals(etag, again.headers[HttpHeaders.ETag])
         assertEquals("", again.bodyAsText())
 
+        repeat(12) {
+            assertEquals(HttpStatusCode.NotModified, client.get("/api/v1/directory/snapshot") {
+                header("Authorization", "Bearer $aliceToken")
+                header(HttpHeaders.IfNoneMatch, etag!!)
+            }.status)
+        }
         val stale = client.get("/api/v1/directory/snapshot") {
             header("Authorization", "Bearer $aliceToken")
             header(HttpHeaders.IfNoneMatch, "\"eski\"")

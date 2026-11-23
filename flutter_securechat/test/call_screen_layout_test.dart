@@ -61,6 +61,31 @@ void main() {
     expect(find.text('Chat'), findsOneWidget);
   });
 
+  testWidgets(
+    'active video controls hide and the local preview can be expanded and restored',
+    (tester) async {
+      await _mount(tester, _video);
+      final preview = find.byKey(const ValueKey('call-local-preview'));
+      await tester.tap(preview);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('call-expanded-local-video')),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      final controls = find.byKey(const ValueKey('call-controls'));
+      expect(controls, findsNothing);
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const ValueKey('call-content'))),
+      );
+      await tester.pump();
+      expect(controls, findsOneWidget);
+      await tester.tap(preview);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('call-remote-video')), findsOneWidget);
+    },
+  );
+
   for (final viewport in [
     (name: 'compact', size: const Size(320, 568), scale: 1.0),
     (name: 'iphone', size: const Size(390, 844), scale: 1.0),

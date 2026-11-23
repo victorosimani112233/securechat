@@ -193,11 +193,18 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                               ),
                             ),
                             Expanded(
-                              child: Text(
-                                [
-                                  if (groupId != null) l10n.group,
-                                  _description(context, call),
-                                ].join(' · '),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    [
+                                      if (groupId != null) l10n.group,
+                                      _description(context, call),
+                                    ].join(' · '),
+                                  ),
+                                  if (call.timestamp.millisecondsSinceEpoch > 0)
+                                    Text(_dateAndTime(context, call.timestamp)),
+                                ],
                               ),
                             ),
                           ],
@@ -280,6 +287,16 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
       call.status == CallHistoryStatus.missed ||
       (call.status == CallHistoryStatus.busy &&
           call.direction == CallDirection.incoming);
+
+  static String _dateAndTime(BuildContext context, DateTime timestamp) {
+    final local = timestamp.toLocal();
+    final format = MaterialLocalizations.of(context);
+    final time = format.formatTimeOfDay(
+      TimeOfDay.fromDateTime(local),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    return '${format.formatShortDate(local)} · $time';
+  }
 
   static String _description(BuildContext context, CallHistoryEntry call) {
     final direction = call.direction == CallDirection.outgoing

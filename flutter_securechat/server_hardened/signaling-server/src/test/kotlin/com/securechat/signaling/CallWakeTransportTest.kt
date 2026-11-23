@@ -58,7 +58,7 @@ class CallWakeTransportTest {
         val sender: FcmPushSender,
         val recorder: Recorder?,
         val fcmMessages: MutableList<Message>,
-        val removedTokens: MutableList<String>,
+        val removedTokens: MutableList<Pair<String, String>>,
     )
 
     private fun harness(
@@ -69,14 +69,14 @@ class CallWakeTransportTest {
         voipKey: ByteArray? = null,
     ): Harness {
         val fcmMessages = mutableListOf<Message>()
-        val removed = mutableListOf<String>()
+        val removed = mutableListOf<Pair<String, String>>()
         val recorder = responses?.let { Recorder(it) }
         return Harness(
             FcmPushSender.forCallWakeTest(
                 registrationLookup = { FcmTokenStore.DeviceRegistration("fcm-token", hintKey) },
                 voipTokenLookup = { voipToken },
                 voipHintKey = voipKey,
-                voipTokenRemover = { removed.add(it) },
+                voipTokenRemover = { userId, token -> removed.add(userId to token) },
                 voipSender = recorder?.let { voipSender(it) },
                 messageSender = { fcmMessages.add(it) },
             ),
@@ -207,7 +207,7 @@ class CallWakeTransportTest {
 
         assertTrue(harness.sender.sendWakeUpPush(user, "sdp_offer"))
 
-        assertEquals(listOf(user), harness.removedTokens)
+        assertEquals(listOf(user to voipToken), harness.removedTokens)
         // Yedek yol ayni butceyi ikinci kez istemedigi icin gercekten
         // gonderilir; aksi halde her basarisiz VoIP denemesi uyandirmayi
         // tumuyle yutardi.
