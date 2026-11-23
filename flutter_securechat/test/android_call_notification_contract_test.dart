@@ -48,25 +48,51 @@ void main() {
     expect(notifications, contains('enableVibration(true)'));
     expect(notifications, contains('CallStyle.forOngoingCall'));
     expect(notifications, contains('setFullScreenIntent'));
+    expect(notifications, contains('VISIBILITY_PRIVATE'));
+    expect(notifications, contains('setPublicVersion'));
+    expect(notifications, contains('unlockedPeerName'));
     expect(notifications, contains('PendingIntent.FLAG_IMMUTABLE'));
-    expect(notifications, contains('.notify(NOTIFICATION_ID, notification)'));
-    expect(notifications, contains('.cancel(NOTIFICATION_ID)'));
+    expect(
+      notifications,
+      contains('.notify(callId, NOTIFICATION_ID, notification)'),
+    );
+    expect(notifications, contains('.cancel(callId, NOTIFICATION_ID)'));
     expect(notifications, contains('SecureChatCallService.start'));
     expect(controller, contains('notifications.showIncoming(info)'));
     expect(controller, matches(RegExp(r'try\s*\{\s*register\(appContext\)')));
     expect(controller, contains('incoming_telecom_unavailable:'));
     expect(notifications, contains('incoming_notification_posted'));
     expect(notifications, contains('call_notification_permission_denied'));
+    expect(
+      controller,
+      contains('NativeCallRegistry.isEndedOffer(info.callId)'),
+    );
     expect(controller, contains('NativeCallRegistry.promoteHint(info)'));
+    expect(controller, contains('NativeCallRegistry.scheduleHintExpiry('));
     expect(pushReceiver, contains('PushHintCipher.open(key, encryptedHint)'));
+    expect(pushReceiver, contains('PushHintCipher.openCallReference('));
+    expect(pushReceiver, contains('NativeCallRegistry.isEndedOffer('));
     expect(
       pushReceiver,
       contains('SecureChatNativeCallController.reportIncoming('),
     );
+    expect(pushReceiver, contains('NativeCallRegistry.emitWake('));
     expect(activity, contains('callNotifications.showConnecting(info)'));
     expect(activity, contains('callNotifications.showEstablished(info)'));
     expect(activity, contains('handleCallNotificationIntent(intent)'));
+    expect(activity, contains('unlockedPeerName'));
+    expect(
+      activity,
+      contains('NativeCallRegistry.dismissHint(expectedCallId)'),
+    );
     expect(connection, contains('pendingActions'));
+    expect(connection, contains('endedOffers'));
+    expect(connection, contains('fun emitWake('));
+    expect(connection, contains('fun scheduleHintExpiry('));
+    expect(connection, contains('fun expireHintIfCurrent('));
+    expect(connection, contains('fun isEndedOffer('));
+    expect(connection, contains('HINT_LIFETIME_MS'));
+    expect(connection, contains('emitResolved("open", callId)'));
     expect(connection, contains('notifications.showConnecting(info)'));
     expect(connection, contains('setAudioModeIsVoip(true)'));
     expect(connection, contains('requestCallEndpointChange('));

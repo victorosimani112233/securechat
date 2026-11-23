@@ -149,7 +149,7 @@ object RateLimiter {
     /**
      * Limit asiladiginda kalan sure (saniye).
      */
-    fun retryAfter(endpoint: String, identifier: String): Long {
+    fun retryAfter(endpoint: String, identifier: String, nowMillis: Long = System.currentTimeMillis()): Long {
         val limit = LIMITS[endpoint] ?: return 0
         val key = ServerPrivacy.rateLimitKey(endpoint, identifier)
         return try {
@@ -158,8 +158,8 @@ object RateLimiter {
                 if (oldest.isNotEmpty()) {
                     val oldestTime = oldest.first().score.toLong()
                     val windowEnd = oldestTime + (limit.windowSeconds * 1000)
-                    val remaining = (windowEnd - System.currentTimeMillis()) / 1000
-                    if (remaining > 0) remaining else 0
+                    val remainingMillis = (windowEnd - nowMillis).coerceAtLeast(0)
+                    (remainingMillis + 999) / 1000
                 } else 0
             }
         } catch (_: Exception) { 0 }

@@ -14,6 +14,8 @@ import com.google.firebase.messaging.MessagingErrorCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileInputStream
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import org.slf4j.LoggerFactory
 
@@ -90,6 +92,7 @@ class FcmPushSender private constructor(
 
     private var initialized = false
     private val pushHintCipher = PushHintCipher()
+    private val alertRandom = SecureRandom()
 
     // Rate-limit: userId -> son push zamani (ms) — normal mesajlar icin
     private val lastPushTime = ConcurrentHashMap<String, Long>()
@@ -275,6 +278,10 @@ class FcmPushSender private constructor(
         val now = System.currentTimeMillis()
         val userVisible = !silent && messageType == "encrypted_message" && soundHint?.identifiesUserMessage == true &&
             (alertDeadline == null || alertDeadline > now)
+        val alertEvent = if (userVisible) {
+            ByteArray(16).also(alertRandom::nextBytes)
+                .let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
+        } else null
 
         val fcmToken = registration.token
         val pushHintKey = registration.pushHintKey
@@ -310,6 +317,16 @@ class FcmPushSender private constructor(
                             "k",
                             pushHintCipher.seal(pushHintKey, pushHintKind(messageType)),
                         )
+                        if (offerRef != null) {
+                            builder.putData(
+                                "r",
+                                sealPushContext(
+                                    pushHintKey,
+                                    "elcim.call-reference.v1",
+                                    offerRef.toByteArray(Charsets.UTF_8),
+                                ),
+                            )
+                        }
                         log.info("[FCM] Sifreli tur ipucu eklendi")
                     }
                 }
@@ -328,8 +345,12 @@ class FcmPushSender private constructor(
                 .setApnsConfig(
                     ApnsConfig.builder()
                         .also { apns ->
+                            if (alertEvent != null) {
+                                apns.putCustomData("eid", alertEvent)
+                            }
                             if (userVisible && pushHintKey != null && soundHint != null) {
                                 apns.putCustomData("es", soundHint.seal(pushHintKey))
+                                soundHint.sealReadReference(pushHintKey)?.let { apns.putCustomData("er", it) }
                             }
                         }
                         // Kullaniciya gorunen mesajlar ALERT gider. Apple
@@ -412,9 +433,15 @@ class FcmPushSender private constructor(
 
             val message = messageBuilder.build()
 
+            if (alertEvent != null) {
+                log.info("[FCM] Visible alert decision; event={}; hint={}", alertEvent, pushHintKey != null)
+            }
             withContext(Dispatchers.IO) {
                 if (messageSender != null) messageSender.invoke(message)
                 else FirebaseMessaging.getInstance().send(message)
+            }
+            if (alertEvent != null) {
+                log.info("[FCM] Visible alert provider accepted; event={}", alertEvent)
             }
             log.info("[FCM] Generic wake push gonderildi; hint={}", pushHintKey != null)
             Metrics.recordPushDiagnostic(
@@ -424,6 +451,9 @@ class FcmPushSender private constructor(
             true
         } catch (e: Exception) {
             Metrics.recordPushDiagnostic(PushDiagnosticStage.SEND_FAILED)
+            if (alertEvent != null) {
+                log.info("[FCM] Visible alert provider rejected; event={}", alertEvent)
+            }
             log.info("[FCM] Push gonderilemedi: {}", e.javaClass.simpleName)
             // Gecersiz token ise kaldir
             val messagingCode = (e as? FirebaseMessagingException)?.messagingErrorCode
@@ -485,7 +515,7 @@ class FcmPushSender private constructor(
         val ring = if (key != null && offerRef != null)
             sealPushContext(key, "elcim.call-reference.v1", offerRef.toByteArray(Charsets.UTF_8)) else null
         val outcome = withContext(Dispatchers.IO) {
-            sender.send(voip.token, hint, CALL_PUSH_TTL_MILLIS / 1000L, ring)
+            sender.send(voip.token, hint, VOIP_APNS_EXPIRATION_SECONDS, ring)
         }
         Metrics.apnsVoipPushes(outcome.name).increment()
         log.info("[APNs] VoIP cagri uyandirmasi; outcome={}; hint={}", outcome.name, hint != null)
@@ -540,6 +570,8 @@ class FcmPushSender private constructor(
         internal const val APNS_ALERT_TITLE = "ELÇİM"
         internal const val APNS_ALERT_BODY = "Yeni mesaj"
         private const val CALL_PUSH_TTL_MILLIS = 60_000L
+        /** Apple VoIP rehberi: yalniz APNs tesliminde saklanmasin (`apns-expiration: 0`). */
+        private const val VOIP_APNS_EXPIRATION_SECONDS = 0L
 
         private val CALL_SIGNAL_TYPES = setOf(
             "sdp_offer",

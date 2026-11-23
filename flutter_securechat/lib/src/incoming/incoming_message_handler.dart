@@ -419,6 +419,21 @@ class IncomingMessageHandler {
     );
   }
 
+  /// A transport ACK only proves receipt. Notification cleanup requires the
+  /// stored delivery to point to an incoming row marked read in this chat.
+  Future<bool> isReadDelivery(String conversationId, String token) async {
+    if (!_deliveryTokenPattern.hasMatch(token)) return false;
+    final receipt = await _processedDelivery(token);
+    final id = receipt?.messageId;
+    if (receipt == null || id == null) return false;
+    final message = await _database.messages.getById(id);
+    return message != null &&
+        !message.isOutgoing &&
+        message.senderId == receipt.senderId &&
+        message.conversationId == conversationId &&
+        message.status == StorageMessageStatus.read;
+  }
+
   Future<_ProcessedDelivery?> _processedDelivery(String token) async {
     final key = '$_processedDeliveryPrefix$token';
     final encoded = await _database.cryptoState.get(key);

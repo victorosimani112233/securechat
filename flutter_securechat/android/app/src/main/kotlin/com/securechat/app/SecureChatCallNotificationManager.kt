@@ -72,8 +72,39 @@ internal class SecureChatCallNotificationManager(
 
     fun showIncoming(info: NativeCallInfo) {
         ensureChannels()
-        val person = person(info)
-        val notification = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
+        val unlockedName = info.unlockedPeerName.takeIf { it.isNotBlank() } ?: info.peerName
+        val privateLockscreen = info.redactIdentity && unlockedName != info.peerName
+        val publicVersion = if (privateLockscreen) {
+            buildIncoming(
+                info = info,
+                displayName = info.peerName,
+                visibility = NotificationCompat.VISIBILITY_PUBLIC,
+                publicVersion = null
+            )
+        } else {
+            null
+        }
+        val notification = buildIncoming(
+            info = info,
+            displayName = if (privateLockscreen) unlockedName else info.peerName,
+            visibility = if (privateLockscreen) {
+                NotificationCompat.VISIBILITY_PRIVATE
+            } else {
+                NotificationCompat.VISIBILITY_PUBLIC
+            },
+            publicVersion = publicVersion
+        )
+        notify(info.callId, notification)
+    }
+
+    private fun buildIncoming(
+        info: NativeCallInfo,
+        displayName: String,
+        visibility: Int,
+        publicVersion: Notification?
+    ): Notification {
+        val person = person(displayName)
+        return NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
             .setStyle(
                 NotificationCompat.CallStyle.forIncomingCall(
                     person,
@@ -86,9 +117,12 @@ internal class SecureChatCallNotificationManager(
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(visibility)
+            .apply {
+                if (publicVersion != null) setPublicVersion(publicVersion)
+            }
             .setContentTitle(context.getString(R.string.incoming_call_title))
-            .setContentText(info.peerName)
+            .setContentText(displayName)
             .setContentIntent(actionPendingIntent(ACTION_OPEN, info.callId, 1203))
             .setFullScreenIntent(actionPendingIntent(ACTION_OPEN, info.callId, 1204), true)
             .setTimeoutAfter(60_000)
@@ -97,25 +131,63 @@ internal class SecureChatCallNotificationManager(
             .apply {
                 flags = flags or Notification.FLAG_INSISTENT
             }
-        notify(notification)
     }
 
     fun showConnecting(info: NativeCallInfo) {
+        dismissRing(info.callId)
         SecureChatCallService.start(context, info, connecting = true)
     }
 
     fun showEstablished(info: NativeCallInfo) {
+        dismissRing(info.callId)
         SecureChatCallService.start(context, info, connecting = false)
     }
 
-    fun cancel() {
-        SecureChatCallService.stop(context)
-        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    private fun dismissRing(callId: String) {
+        NotificationManagerCompat.from(context).cancel(callId, NOTIFICATION_ID)
+    }
+
+    fun cancel(callId: String) {
+        dismissRing(callId)
+        SecureChatCallService.stop(context, callId)
     }
 
     fun buildOngoing(info: NativeCallInfo, connecting: Boolean): android.app.Notification {
         ensureChannels()
-        val person = person(info)
+        val unlockedName = info.unlockedPeerName.takeIf { it.isNotBlank() } ?: info.peerName
+        val privateLockscreen = info.redactIdentity && unlockedName != info.peerName
+        val publicVersion = if (privateLockscreen) {
+            buildOngoingNotification(
+                info = info,
+                connecting = connecting,
+                displayName = info.peerName,
+                visibility = NotificationCompat.VISIBILITY_PUBLIC,
+                publicVersion = null
+            )
+        } else {
+            null
+        }
+        return buildOngoingNotification(
+            info = info,
+            connecting = connecting,
+            displayName = if (privateLockscreen) unlockedName else info.peerName,
+            visibility = if (privateLockscreen) {
+                NotificationCompat.VISIBILITY_PRIVATE
+            } else {
+                NotificationCompat.VISIBILITY_PUBLIC
+            },
+            publicVersion = publicVersion
+        )
+    }
+
+    private fun buildOngoingNotification(
+        info: NativeCallInfo,
+        connecting: Boolean,
+        displayName: String,
+        visibility: Int,
+        publicVersion: Notification?
+    ): android.app.Notification {
+        val person = person(displayName)
         return NotificationCompat.Builder(context, ONGOING_CHANNEL_ID)
             .setStyle(
                 NotificationCompat.CallStyle.forOngoingCall(
@@ -128,27 +200,31 @@ internal class SecureChatCallNotificationManager(
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(visibility)
+            .apply {
+                if (publicVersion != null) setPublicVersion(publicVersion)
+            }
             .setContentTitle(
                 context.getString(
                     if (connecting) R.string.call_connecting_title
                     else R.string.call_in_progress_title
                 )
             )
-            .setContentText(info.peerName)
+            .setContentText(displayName)
             .setContentIntent(actionPendingIntent(ACTION_OPEN, info.callId, 1206))
             .addPerson(person)
             .build()
     }
 
-    private fun person(info: NativeCallInfo) = Person.Builder()
-        .setName(info.peerName)
+    private fun person(displayName: String) = Person.Builder()
+        .setName(displayName)
         .setImportant(true)
         .build()
 
     private fun actionPendingIntent(action: String, callId: String, requestCode: Int): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             this.action = ACTION_NOTIFICATION
+            data = Uri.fromParts("securechat-call", callId, null)
             putExtra(EXTRA_ACTION, action)
             putExtra(EXTRA_CALL_ID, callId)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -163,13 +239,13 @@ internal class SecureChatCallNotificationManager(
         )
     }
 
-    private fun notify(notification: android.app.Notification) {
+    private fun notify(callId: String, notification: android.app.Notification) {
         try {
             val manager = NotificationManagerCompat.from(context)
             if (!manager.areNotificationsEnabled()) {
                 Log.w("SecureChatNativeCall", "call_notifications_disabled")
             }
-            manager.notify(NOTIFICATION_ID, notification)
+            manager.notify(callId, NOTIFICATION_ID, notification)
             Log.i("SecureChatNativeCall", "incoming_notification_posted")
         } catch (_: SecurityException) {
             // Telecom remains usable when notification permission is denied.

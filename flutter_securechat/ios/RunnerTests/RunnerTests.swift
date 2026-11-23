@@ -1,3 +1,4 @@
+import CryptoKit
 import Flutter
 import CallKit
 import Contacts
@@ -246,6 +247,19 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(endRequests, 2)
   }
 
+  func testReadReferenceAuthenticatesTheExactDelivery() throws {
+    let key = SymmetricKey(size: .bits256)
+    let tokenA = Data(repeating: 0, count: 32)
+    let tokenB = Data(repeating: 1, count: 32)
+    let first = try XCTUnwrap(AES.GCM.seal(tokenA, using: key).combined).base64EncodedString()
+    let second = try XCTUnwrap(AES.GCM.seal(tokenB, using: key).combined).base64EncodedString()
+    let read = try XCTUnwrap(SecureChatPushHintKeyStore.openReadReference(first, using: key))
+    XCTAssertEqual(read, String(repeating: "A", count: 43))
+    XCTAssertNotEqual(SecureChatPushHintKeyStore.openReadReference(second, using: key), read)
+    XCTAssertNil(SecureChatPushHintKeyStore.openReadReference(first, using: SymmetricKey(size: .bits256)))
+    XCTAssertNil(SecureChatPushHintKeyStore.openReadReference(nil, using: key))
+  }
+
   func testSoundChoicesForAuthenticatedSenderGroupAndMention() {
     let policy = SoundPolicy(global: "bell", peers: ["K9gGyX8OAK8aH8Myj6djqSaXI8jbj6xPk69x2xhtbpA=": "tap"],
                              groups: ["gnGh2w9vJ1yyabdCR0M2FT3A1tTeOzgTy3za1mfJS3Q=": "mute/flow"],
@@ -256,6 +270,39 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(policy.sound(for: "AwECAwQFBgcICQoLR7Mrq0GR88L/A08zkVkS29K3qR7FyuhV3UKE2PjxNpDFsc0OslGdVRZ48jwmar5Jm7COhqdM9Pvx4PaQ5b5wDhjhMTZQvrYqqwdKeQ6isJfN+A/BKlKtp4ZVsSk/g2gY0TuhW7OJJfBMxC/LZ/g/Pg=="), "silent")
     XCTAssertEqual(policy.sound(for: "invalid"), "silent")
     XCTAssertEqual(SoundPolicy(global: "bell", peers: [:], groups: [:], key: policy.key).sound(for: nil), "bell")
+
+    let blockedPolicy = SoundPolicy(
+      global: "bell",
+      peers: ["K9gGyX8OAK8aH8Myj6djqSaXI8jbj6xPk69x2xhtbpA=": "tap"],
+      groups: [:],
+      blockedPeers: ["K9gGyX8OAK8aH8Myj6djqSaXI8jbj6xPk69x2xhtbpA="],
+      key: policy.key
+    )
+    XCTAssertEqual(
+      blockedPolicy.decision(for: "AgECAwQFBgcICQoLTU34k8Ea0cc1MlOR54PkQiCOBajA6uzcTk+ILIeW1Vfo8J8B9guPiAdM9zgYYNjucN+xs6k2b2vM7zfIpztTU8/g8M6Ia90oTRyqBpzhQUsturRVw7Tvv6Ojjiv7Gw4Rhi1ya5j853it2yxtA7CRIg=="),
+      AlertDecision(sound: "silent", suppress: true)
+    )
+    XCTAssertEqual(blockedPolicy.decision(for: nil), AlertDecision(sound: "silent", suppress: false))
+
+
+  }
+
+  func testAlertReceiptRingBufferSanitizesAndBoundsEntries() {
+    var receipts: [AlertExtensionReceipt] = []
+    for index in 0..<(SoundPolicy.maxAlertReceipts + 4) {
+      let event = index == 0 ? "not-valid-event-id" : String(format: "event_%016d", index)
+      receipts = SoundPolicy.appendAlertReceipt(
+        to: receipts,
+        event: event,
+        choice: index.isMultiple(of: 2) ? "silent" : "bell",
+        timestamp: 1_700_000_000 + index
+      )
+    }
+    XCTAssertEqual(receipts.count, SoundPolicy.maxAlertReceipts)
+    XCTAssertEqual(receipts.first?.event, "event_0000000000000004")
+    XCTAssertEqual(receipts.first?.audible, false)
+    XCTAssertEqual(receipts.last?.audible, true)
+    XCTAssertEqual(SoundPolicy.sanitizedAlertEvent("bad/value"), "untagged")
   }
 
   @MainActor

@@ -1635,6 +1635,11 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       } else {
         await container.conversations.markConversationRead(conversationId);
       }
+      if (mounted) {
+        container.notificationRuntime?.coordinator.markConversationRead(
+          conversationId,
+        );
+      }
     } catch (_) {
       _markedRead = false;
       rethrow;

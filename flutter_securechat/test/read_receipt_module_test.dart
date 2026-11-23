@@ -90,6 +90,45 @@ void main() {
     },
   );
 
+  test(
+    'rechecks a chat opened again while its previous read is being sent',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.close);
+      final service = ReadReceiptService(
+        database: fixture.database,
+        session: SessionStore(userId: 'me', accessToken: 'test'),
+        signaling: fixture.signaling,
+        crypto: fixture.crypto,
+        deliveredVisibilityDelay: const Duration(milliseconds: 60),
+      );
+      await fixture.insertIncoming('first', senderId: 'alice');
+      // Await the unread count transition: the first read has taken its snapshot.
+      final seen = fixture.database.conversations.getAll().firstWhere(
+        (rows) => rows.any((row) => row.id == 'alice' && row.unreadCount == 0),
+      );
+      final first = service.markConversationRead('alice');
+      await seen;
+      await fixture.insertIncoming('next', senderId: 'alice');
+      final second = service.markConversationRead('alice');
+      await fixture.insertIncoming('not-seen', senderId: 'alice');
+      await fixture.database.conversations.incrementUnreadCount('alice');
+      await Future.wait([first, second]);
+      expect(
+        (await fixture.database.messages.getById('next'))?.status,
+        StorageMessageStatus.read,
+      );
+      expect(
+        (await fixture.database.messages.getById('not-seen'))?.status,
+        StorageMessageStatus.delivered,
+      );
+      expect(
+        (await fixture.database.conversations.getById('alice'))?.unreadCount,
+        1,
+      );
+    },
+  );
+
   // QA 2026-10-13 T7: yerel sistem satirina okundu bilgisi "SYSTEM" icin
   // oturum kurmaya calisiyordu.
   test('local system rows are read without a receipt', () async {

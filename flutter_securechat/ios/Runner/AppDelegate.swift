@@ -139,14 +139,56 @@ enum SecureChatContactsAccess {
     // calismaz hale gelir.
     let policyChannel = FlutterMethodChannel(name: "com.securechat/notification-policy", binaryMessenger: registrar.messenger())
     policyChannel.setMethodCallHandler { call, result in
-      guard call.method == "publishSoundPolicy",
-            let args = call.arguments as? [String: Any],
+      switch call.method {
+      case "readAlertReceipts":
+        result(SoundPolicy.readAlertReceipts().map { [
+          "event": $0.event,
+          "audible": $0.audible,
+          "timestamp": $0.timestamp,
+        ] })
+        return
+      case "clearAlertReceipts":
+        SoundPolicy.clearAlertReceipts()
+        result(nil)
+        return
+      case "getDeliveredMessageTokens", "removeReadMessageAlerts":
+        let listing = call.method == "getDeliveredMessageTokens"
+        let readTokens = Set(call.arguments as? [String] ?? [])
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+          var tokens = Set<String>()
+          var ids = [String]()
+          if let key = SecureChatPushHintKeyStore.readAlertKey() {
+            for item in delivered where item.request.trigger is UNPushNotificationTrigger {
+              guard let token = SecureChatPushHintKeyStore.openReadReference(
+                item.request.content.userInfo["er"], using: key
+              ) else { continue }
+              if listing {
+                tokens.insert(token)
+              } else if readTokens.contains(token) {
+                ids.append(item.request.identifier)
+              }
+            }
+          }
+          if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+          let response: [String]? = listing ? Array(tokens) : nil
+          DispatchQueue.main.async { result(response) }
+        }
+        return
+      case "publishSoundPolicy":
+        break
+      default:
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let args = call.arguments as? [String: Any],
             let global = args["global"] as? String,
             let peers = args["peers"] as? [String: String],
             let groups = args["groups"] as? [String: String] else {
         result(FlutterMethodNotImplemented)
         return
       }
+      let blockedPeers = args["blockedPeers"] as? [String] ?? []
       do {
         let encoded = try SecureChatPushHintKeyStore.getOrCreateEncoded()
         let base64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -154,7 +196,13 @@ enum SecureChatContactsAccess {
           throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecDecode))
         }
         let key = HMAC<SHA256>.authenticationCode(for: Data("elcim.notification-sound.v1".utf8), using: SymmetricKey(data: raw))
-        try SoundPolicy(global: global, peers: peers, groups: groups, key: Data(key)).save()
+        try SoundPolicy(
+          global: global,
+          peers: peers,
+          groups: groups,
+          blockedPeers: blockedPeers,
+          key: Data(key)
+        ).save()
         result(nil)
       } catch {
         result(FlutterError(code: "SOUND_POLICY_WRITE_FAILED", message: nil, details: nil))
@@ -840,6 +888,21 @@ enum SecureChatPushHintKeyStore {
           let ref = String(data: data, encoding: .utf8),
           ref.range(of: "^offer-[0-9a-f]{64}$", options: .regularExpression) != nil else { return nil }
     return ref
+  }
+
+  static func readAlertKey() -> SymmetricKey? {
+    guard let raw = try? read() else { return nil }
+    let key = HMAC<SHA256>.authenticationCode(
+      for: Data("elcim.read-alert.v1".utf8), using: SymmetricKey(data: raw)
+    )
+    return SymmetricKey(data: Data(key))
+  }
+
+  static func openReadReference(_ value: Any?, using key: SymmetricKey) -> String? {
+    guard let value = value as? String, let bytes = Data(base64Encoded: value),
+          bytes.count == 60, let box = try? AES.GCM.SealedBox(combined: bytes),
+          let token = try? AES.GCM.open(box, using: key), token.count == 32 else { return nil }
+    return encode(token)
   }
 
   private static func read() throws -> Data? {

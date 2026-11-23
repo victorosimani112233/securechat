@@ -124,6 +124,31 @@ void main() {
     expect(fixture.presenter.shown, isEmpty);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'opening a chat while its unread query is in flight prevents a bubble on top of that chat',
+    (tester) async {
+      final unreadGate = Completer<Map<String, int>>();
+      final fixture = await _Fixture.open(
+        tester,
+        unreadCounts: () => unreadGate.future,
+      );
+      await fixture.openChat('alice');
+
+      await fixture.arrive('bob', waitForCoordinator: false);
+      await fixture.openChat('bob');
+      unreadGate.complete({'bob': 1});
+      await fixture.coordinator.waitForIdle();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('foreground-message-bubble')),
+        findsNothing,
+      );
+      expect(fixture.presenter.shown, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _Fixture {
@@ -136,7 +161,10 @@ class _Fixture {
   late final MessageNotificationCoordinator coordinator;
   late final NavigatorState navigator;
 
-  static Future<_Fixture> open(WidgetTester tester) async {
+  static Future<_Fixture> open(
+    WidgetTester tester, {
+    Future<Map<String, int>> Function()? unreadCounts,
+  }) async {
     final fixture = _Fixture(tester);
     final base = createWidgetTestContainer();
     base.session.showNotificationContent = true;
@@ -144,6 +172,7 @@ class _Fixture {
       incomingMessages: fixture.incoming.stream,
       session: base.session,
       presenter: fixture.presenter,
+      unreadCounts: unreadCounts,
     );
     await fixture.coordinator.start();
     addTearDown(() async {
@@ -185,7 +214,11 @@ class _Fixture {
     await tester.pumpAndSettle();
   }
 
-  Future<void> arrive(String id, {bool outOfOrder = false}) async {
+  Future<void> arrive(
+    String id, {
+    bool outOfOrder = false,
+    bool waitForCoordinator = true,
+  }) async {
     final message = await repository.arrive(id, outOfOrder: outOfOrder);
     incoming.add(
       IncomingMessageEvent(
@@ -199,7 +232,7 @@ class _Fixture {
       ),
     );
     await tester.pumpAndSettle();
-    await coordinator.waitForIdle();
+    if (waitForCoordinator) await coordinator.waitForIdle();
   }
 }
 

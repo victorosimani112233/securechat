@@ -255,6 +255,38 @@ void main() {
 
       expect((await f.db.conversations.getById('stranger'))?.peerName, '~Beta');
     });
+
+    test(
+      'an unnamed phonebook contact also shows the shared name until named',
+      () async {
+        final f = await _Fixture.open();
+        addTearDown(f.close);
+        await f.db.contacts.insert(
+          const ContactEntity(
+            id: 'stranger',
+            phoneNumber: '0555 123 45 67',
+            phoneHash: 'h',
+            displayName: '0555 123 45 67',
+            isRegistered: true,
+          ),
+        );
+        await f.db.conversations.insert(
+          const ConversationEntity(
+            id: 'stranger',
+            peerId: 'stranger',
+            peerName: '0555 123 45 67',
+            peerPhone: '0555 123 45 67',
+          ),
+        );
+
+        await f.names.accept(_signal('Elif'));
+
+        expect(
+          (await f.db.conversations.getById('stranger'))?.peerName,
+          '~Elif',
+        );
+      },
+    );
   });
 }
 

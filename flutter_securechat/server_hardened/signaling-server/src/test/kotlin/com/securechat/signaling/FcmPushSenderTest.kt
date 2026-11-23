@@ -549,4 +549,49 @@ class FcmPushSenderTest {
 
         assertEquals(1, push.rateMapSizes().first)
     }
+
+    @Test
+    fun `visible APNs alert carries a single-use random event id and logs outcome without secrets`() = runBlocking {
+        val key = ByteArray(32) { (it + 5).toByte() }
+        val captured = mutableListOf<Message>()
+        val recipient = "synthetic-visible-trace-recipient"
+        val token = "synthetic-visible-trace-token"
+        TestLogCapture("FcmPushSender").use { logs ->
+            val push = FcmPushSender.forDeliveryTest(
+                { FcmTokenStore.DeviceRegistration(token, key) },
+                { captured.add(it) },
+            )
+            val readToken = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { it.toByte() })
+            val hint = NotificationSoundHint("sender", "A".repeat(43), "B".repeat(43), readToken)
+            assertTrue(push.sendWakeUpPush(recipient, "encrypted_message", false, hint))
+            assertTrue(push.sendWakeUpPush("synthetic-bg-trace-recipient", "call_control"))
+            assertEquals(2, captured.size)
+
+            val visiblePayload = apns(captured[0]).getValue("payload").jsonObject
+            val sealed = Base64.getDecoder().decode(visiblePayload.getValue("er").jsonPrimitive.content)
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+            val derived = mac.doFinal("elcim.read-alert.v1".toByteArray())
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(derived, "AES"),
+                javax.crypto.spec.GCMParameterSpec(128, sealed.copyOfRange(0, 12)))
+            assertEquals(readToken, Base64.getUrlEncoder().withoutPadding().encodeToString(
+                cipher.doFinal(sealed.copyOfRange(12, sealed.size))))
+            assertFalse(visiblePayload.toString().contains(readToken))
+            val eid = visiblePayload["eid"]?.jsonPrimitive?.content
+            assertNotNull(eid)
+            assertTrue(eid!!.matches(Regex("^[A-Za-z0-9_-]{22}$")), eid)
+            assertTrue(logs.events.any {
+                it.formattedMessage == "[FCM] Visible alert decision; event=$eid; hint=true"
+            })
+            assertTrue(logs.events.any {
+                it.formattedMessage == "[FCM] Visible alert provider accepted; event=$eid"
+            })
+
+            val backgroundPayload = apns(captured[1]).getValue("payload").jsonObject
+            assertFalse("eid" in backgroundPayload)
+            assertFalse("er" in backgroundPayload)
+            logs.assertNoSecrets(recipient, token, "sender", "A".repeat(43), "B".repeat(43))
+        }
+    }
 }

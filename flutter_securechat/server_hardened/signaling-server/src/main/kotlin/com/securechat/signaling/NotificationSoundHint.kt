@@ -14,6 +14,7 @@ internal class NotificationSoundHint(
     private val senderId: String,
     private val deliveryId: String?,
     private val groupTag: String?,
+    private val transportToken: String? = null,
 ) {
     val identifiesUserMessage: Boolean
         get() = deliveryId != null && groupTag != null && wireField.matches(deliveryId) && wireField.matches(groupTag)
@@ -25,6 +26,10 @@ internal class NotificationSoundHint(
         val context = sender + delivery + (field(groupTag) ?: ByteArray(32))
         return sealPushContext(deviceKey, "elcim.notification-sound.v1", context)
     }
+
+    // Only the main app can open this reference and check its committed read state.
+    fun sealReadReference(deviceKey: ByteArray): String? =
+        field(transportToken)?.let { sealPushContext(deviceKey, "elcim.read-alert.v1", it) }
 
     private fun field(encoded: String?): ByteArray? =
         encoded?.takeIf { wireField.matches(it) }?.let { Base64.getUrlDecoder().decode(it) }

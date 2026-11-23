@@ -64,7 +64,7 @@ void main() {
   );
 
   test(
-    'queued messages retain their arrival-time suppression decision',
+    'queued messages suppress the active chat at arrival and presentation',
     () async {
       final fixture = await _Fixture.start();
       fixture.send('alice');
@@ -79,17 +79,17 @@ void main() {
       fixture.presenter.release.complete();
       await fixture.coordinator.waitForIdle();
 
-      expect(fixture.presenter.completed.map((item) => item.count), [1, 2]);
-      expect(fixture.presenter.visible.single.body, '2 messages from 2 chats');
-      expect(fixture.presenter.operations, ['show:1', 'show:2', 'reconcile']);
+      expect(fixture.presenter.completed.map((item) => item.count), [1]);
+      expect(fixture.presenter.visible.single.body, '1 message from 1 chat');
+      expect(fixture.presenter.operations, ['show:1', 'reconcile']);
       fixture.coordinator.clearActiveConversation(Object());
       fixture.send('bob');
       await fixture.coordinator.waitForIdle();
-      expect(fixture.presenter.completed, hasLength(2));
+      expect(fixture.presenter.completed, hasLength(1));
       fixture.coordinator.clearActiveConversation(owner);
       fixture.send('bob');
       await fixture.coordinator.waitForIdle();
-      expect(fixture.presenter.completed.last.count, 3);
+      expect(fixture.presenter.completed.last.count, 2);
     },
   );
 

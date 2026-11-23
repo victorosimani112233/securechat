@@ -117,7 +117,8 @@ class MainActivity : FlutterFragmentActivity() {
                     "reportNativeCallFailed" -> updateNativeCall(call.arguments, false, result)
                     "endNativeCall" -> updateNativeCall(call.arguments, false, result)
                     "dismissIncomingCallHint" -> {
-                        if (NativeCallRegistry.dismissHint()) callNotifications.cancel()
+                        val expectedCallId = call.argument<String>("callId")
+                        NativeCallRegistry.dismissHint(expectedCallId)?.let(callNotifications::cancel)
                         result.success(null)
                     }
                     "startNativeCallRingback" -> result.success(callTones.startRingback())
@@ -447,13 +448,14 @@ class MainActivity : FlutterFragmentActivity() {
         try {
             val callId = data["callId"]?.toString().orEmpty()
             val peerName = data["peerName"]?.toString().orEmpty()
+            val unlockedPeerName = data["unlockedPeerName"]?.toString()?.takeIf { it.isNotBlank() } ?: peerName
             val peerId = data["peerId"]?.toString().orEmpty()
             val redactIdentity = data["redactIdentity"] as? Boolean ?: true
             val hasVideo = data["hasVideo"] as? Boolean ?: false
             require(callId.isNotBlank() && peerId.isNotBlank())
             SecureChatNativeCallController.reportIncoming(
                 applicationContext,
-                NativeCallInfo(callId, peerId, peerName, hasVideo, redactIdentity),
+                NativeCallInfo(callId, peerId, peerName, hasVideo, redactIdentity, unlockedPeerName),
                 fromPushHint = false
             )
             result.success(null)
@@ -469,13 +471,14 @@ class MainActivity : FlutterFragmentActivity() {
         try {
             val callId = data["callId"]?.toString().orEmpty()
             val peerName = data["peerName"]?.toString().orEmpty()
+            val unlockedPeerName = data["unlockedPeerName"]?.toString()?.takeIf { it.isNotBlank() } ?: peerName
             val peerId = data["peerId"]?.toString().orEmpty()
             val redactIdentity = data["redactIdentity"] as? Boolean ?: true
             val hasVideo = data["hasVideo"] as? Boolean ?: false
             require(callId.isNotBlank() && peerId.isNotBlank())
             SecureChatNativeCallController.reportOutgoing(
                 applicationContext,
-                NativeCallInfo(callId, peerId, peerName, hasVideo, redactIdentity)
+                NativeCallInfo(callId, peerId, peerName, hasVideo, redactIdentity, unlockedPeerName)
             )
             result.success(null)
         } catch (error: Exception) {
@@ -499,8 +502,8 @@ class MainActivity : FlutterFragmentActivity() {
             if (info != null) callNotifications.showEstablished(info)
         } else {
             NativeCallRegistry.end(callId)
-            callNotifications.cancel()
-            showOverLockScreen(false)
+            callNotifications.cancel(callId)
+            if (!NativeCallRegistry.hasOtherCall(callId)) showOverLockScreen(false)
         }
         result.success(null)
     }
@@ -555,9 +558,9 @@ class MainActivity : FlutterFragmentActivity() {
                 if (info != null) callNotifications.showConnecting(info)
             }
             SecureChatCallNotificationManager.ACTION_END -> {
-                showOverLockScreen(false)
+                if (!NativeCallRegistry.hasOtherCall(callId)) showOverLockScreen(false)
                 NativeCallRegistry.end(callId)
-                callNotifications.cancel()
+                callNotifications.cancel(callId)
             }
             SecureChatCallNotificationManager.ACTION_OPEN -> showOverLockScreen(true)
             else -> return

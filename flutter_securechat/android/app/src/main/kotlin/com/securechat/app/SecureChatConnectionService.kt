@@ -1,8 +1,11 @@
 package com.securechat.app
 
+import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.OutcomeReceiver
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
@@ -51,8 +54,13 @@ class SecureChatConnectionService : ConnectionService() {
 
     private fun createConnection(request: ConnectionRequest, incoming: Boolean): Connection {
         val extras = request.extras ?: Bundle.EMPTY
-        val remembered = NativeCallRegistry.findByCallId(request.address?.schemeSpecificPart)
-            ?: NativeCallRegistry.findByPeer(request.address?.schemeSpecificPart)
+        val explicitId = extras.getString(EXTRA_CALL_ID)
+        val requestedId = explicitId ?: request.address?.schemeSpecificPart
+        if (requestedId != null && NativeCallRegistry.isEndedOffer(requestedId)) {
+            return Connection.createCanceledConnection()
+        }
+        val remembered = NativeCallRegistry.findByCallId(requestedId)
+            ?: if (explicitId == null) NativeCallRegistry.findByPeer(request.address?.schemeSpecificPart) else null
         val callId = remembered?.callId ?: extras.getString(EXTRA_CALL_ID).orEmpty()
         val peerId = remembered?.peerId
             ?: extras.getString(EXTRA_PEER_ID)
@@ -62,13 +70,14 @@ class SecureChatConnectionService : ConnectionService() {
             ?: extras.getBoolean(EXTRA_HAS_VIDEO, false)
         val redactIdentity = remembered?.redactIdentity
             ?: extras.getBoolean(EXTRA_REDACT_IDENTITY, true)
+        val unlockedPeerName = remembered?.unlockedPeerName ?: peerName
         if (callId.isBlank()) {
             return Connection.createFailedConnection(
                 DisconnectCause(DisconnectCause.ERROR, "Missing SecureChat call id")
             )
         }
-        val info = NativeCallInfo(callId, peerId, peerName, hasVideo, redactIdentity)
-        NativeCallRegistry.remember(callId, peerId, peerName, hasVideo, redactIdentity)
+        val info = NativeCallInfo(callId, peerId, peerName, hasVideo, redactIdentity, unlockedPeerName)
+        NativeCallRegistry.remember(callId, peerId, peerName, hasVideo, redactIdentity, unlockedPeerName)
         val connection = SecureChatConnection(
             info, callNotifications, SecureChatProximityController.create(applicationContext)
         ).apply {
@@ -252,9 +261,10 @@ internal class SecureChatConnection(
 
     fun disconnect(cause: Int) {
         releaseProximity()
-        notifications.cancel()
+        notifications.cancel(info.callId)
         setDisconnected(DisconnectCause(cause))
         destroy()
+        NativeCallRegistry.markEndedOffer(info.callId)
         NativeCallRegistry.remove(info.callId)
     }
 }
@@ -264,12 +274,13 @@ internal data class NativeCallInfo(
     val peerId: String,
     val peerName: String,
     val hasVideo: Boolean,
-    val redactIdentity: Boolean
+    val redactIdentity: Boolean,
+    val unlockedPeerName: String = peerName
 )
 
 internal object NativeCallRegistry {
     private val pendingAnswers = ConcurrentHashMap.newKeySet<String>()
-    data class HintPromotion(val action: String?)
+    data class HintPromotion(val hintId: String, val action: String?)
 
     private data class PendingHint(val callId: String, val createdAt: Long)
 
@@ -277,7 +288,12 @@ internal object NativeCallRegistry {
     private val connections = ConcurrentHashMap<String, SecureChatConnection>()
     private val aliases = ConcurrentHashMap<String, String>()
     private val hintActions = ConcurrentHashMap<String, String>()
+    private val endedOffers = ConcurrentHashMap<String, Long>()
     private val pendingActions = ArrayDeque<Pair<String, String>>()
+    private val mainHandler by lazy {
+        runCatching { Looper.getMainLooper()?.let { Handler(it) } }.getOrNull()
+    }
+    private var hintExpiryTask: Runnable? = null
     @Volatile private var pendingHint: PendingHint? = null
     @Volatile private var emitter: ((String, String) -> Unit)? = null
 
@@ -296,9 +312,25 @@ internal object NativeCallRegistry {
     fun emit(action: String, callId: String) {
         if (pendingHint?.callId == callId) {
             if (action == "answer" || action == "end") hintActions[callId] = action
+            if (action == "end") markEndedOffer(callId)
+            // Bildirime dokunuldugunda veya cevaplandiginda Dart motoru hemen
+            // arama ekranina gecmeli ve teklifi cekmek icin baglanmalidir.
+            if (action == "open" || action == "answer") {
+                emitResolved("open", callId)
+                emitWake(callId)
+            }
             return
         }
         emitResolved(action, resolve(callId))
+    }
+
+    /**
+     * Arka planda yasayan ana Flutter motorunu gelen cagri teklifini cozmesi
+     * icin uyandirir. Motor calismiyorsa bayat wake olayi kuyruga birikmez.
+     */
+    fun emitWake(callId: String) {
+        val current = synchronized(this) { emitter }
+        current?.invoke("wake", callId)
     }
 
     fun emitResolved(action: String, callId: String) {
@@ -314,44 +346,128 @@ internal object NativeCallRegistry {
     }
 
     @Synchronized
-    fun rememberHint(info: NativeCallInfo): Boolean {
+    fun isEndedOffer(callId: String): Boolean {
+        if (!callId.startsWith(OFFER_PREFIX)) return false
+        pruneEndedOffersLocked()
+        return endedOffers.containsKey(callId)
+    }
+
+    @Synchronized
+    fun markEndedOffer(callId: String) {
+        if (!callId.startsWith(OFFER_PREFIX)) return
+        val now = System.currentTimeMillis()
+        pruneEndedOffersLocked(now)
+        endedOffers[callId] = now
+    }
+
+    private fun pruneEndedOffersLocked(now: Long = System.currentTimeMillis()) {
+        endedOffers.entries.removeIf { now - it.value >= HINT_LIFETIME_MS }
+    }
+
+    @Synchronized
+    fun rememberHint(info: NativeCallInfo, cancelReplaced: (String) -> Unit = {}): Boolean {
+        val now = System.currentTimeMillis()
+        pruneEndedOffersLocked(now)
+        if (info.callId.startsWith(OFFER_PREFIX) && endedOffers.containsKey(info.callId)) {
+            return false
+        }
         val current = pendingHint
-        if (current?.callId == info.callId) return false
+        if (calls.containsKey(info.callId) || current?.callId == info.callId) return false
+        // Older pushes lack an offer reference. Keep a resolved incoming call intact.
+        if (info.callId.startsWith("push:") && calls.keys.any { it.startsWith(OFFER_PREFIX) && it != current?.callId }) return false
+        cancelHintExpiryLocked()
         if (current != null) {
+            markEndedOffer(current.callId)
+            cancelReplaced(current.callId)
             calls.remove(current.callId)
             connections.remove(current.callId)?.disconnect(DisconnectCause.CANCELED)
             hintActions.remove(current.callId)
         }
-        pendingHint = PendingHint(info.callId, System.currentTimeMillis())
+        pendingHint = PendingHint(info.callId, now)
         calls[info.callId] = info
         return true
     }
 
     /**
-     * Push ile kimliksiz calmaya baslamis cagriyi, Dart arayanin engelli
-     * oldugunu gordugunde sessizce kapatir. Kullaniciya cevapsiz cagri
-     * olarak da yansimaz.
+     * Bildirim uzerindeki `setTimeoutAfter(60_000)` ile hizali olarak 60 sn
+     * sonunda terfi etmemis bekleyen arama kaydini ve Telecom oturumunu
+     * birlikte temizler.
      */
     @Synchronized
-    fun dismissHint(): Boolean {
-        val hint = pendingHint ?: return false
+    fun scheduleHintExpiry(
+        context: Context,
+        callId: String,
+        delayMs: Long = HINT_LIFETIME_MS
+    ) {
+        if (pendingHint?.callId != callId) return
+        cancelHintExpiryLocked()
+        val appContext = context.applicationContext
+        val task = Runnable { expireHintIfCurrent(appContext, callId) }
+        hintExpiryTask = task
+        mainHandler?.postDelayed(task, delayMs)
+    }
+
+    fun expireHintIfCurrent(context: Context, callId: String): Boolean {
+        val expired = synchronized(this) {
+            val hint = pendingHint ?: return false
+            if (hint.callId != callId) return false
+            cancelHintExpiryLocked()
+            pendingHint = null
+            calls.remove(hint.callId)
+            hintActions.remove(hint.callId)
+            markEndedOffer(hint.callId)
+            connections.remove(hint.callId)
+        }
+        expired?.disconnect(DisconnectCause.CANCELED)
+        SecureChatCallNotificationManager(context.applicationContext).cancel(callId)
+        return true
+    }
+
+    private fun cancelHintExpiryLocked() {
+        hintExpiryTask?.let { mainHandler?.removeCallbacks(it) }
+        hintExpiryTask = null
+    }
+
+    /**
+     * Push ile kimliksiz calmaya baslamis cagriyi yalniz eslesen arama
+     * referansi icin kapatir. A aramasinin gecikmis iptali once gelse bile
+     * kisa sure hatirlanir ve 5-6 sn sonra baslayan B aramasini susturamaz.
+     */
+    @Synchronized
+    fun dismissHint(expectedCallId: String?): String? {
+        val now = System.currentTimeMillis()
+        pruneEndedOffersLocked(now)
+        if (expectedCallId != null && expectedCallId.startsWith(OFFER_PREFIX)) {
+            endedOffers[expectedCallId] = now
+        }
+        val hint = pendingHint ?: return null
+        // A legacy/untagged cancellation cannot identify a newer ring.
+        if (hint.callId != expectedCallId) return null
+        cancelHintExpiryLocked()
         pendingHint = null
         calls.remove(hint.callId)
         hintActions.remove(hint.callId)
         connections.remove(hint.callId)?.disconnect(DisconnectCause.CANCELED)
-        return true
+        return hint.callId
     }
 
     @Synchronized
     fun promoteHint(info: NativeCallInfo): HintPromotion? {
+        val now = System.currentTimeMillis()
+        pruneEndedOffersLocked(now)
         val hint = pendingHint ?: return null
-        if (System.currentTimeMillis() - hint.createdAt > HINT_LIFETIME_MS) {
+        if (now - hint.createdAt > HINT_LIFETIME_MS) {
+            cancelHintExpiryLocked()
             pendingHint = null
             calls.remove(hint.callId)
             hintActions.remove(hint.callId)
             connections.remove(hint.callId)?.disconnect(DisconnectCause.CANCELED)
             return null
         }
+        if (hint.callId.startsWith(OFFER_PREFIX) && hint.callId != info.callId) {
+            return null
+        }
+        cancelHintExpiryLocked()
         pendingHint = null
         calls.remove(hint.callId)
         calls[info.callId] = info
@@ -360,20 +476,29 @@ internal object NativeCallRegistry {
             connection.promote(info)
             connections[info.callId] = connection
         }
-        return HintPromotion(hintActions.remove(hint.callId))
+        return HintPromotion(hint.callId, hintActions.remove(hint.callId))
     }
     fun remember(
         callId: String,
         peerId: String,
         peerName: String,
         hasVideo: Boolean,
-        redactIdentity: Boolean
+        redactIdentity: Boolean,
+        unlockedPeerName: String = peerName
     ) {
-        calls[callId] = NativeCallInfo(callId, peerId, peerName, hasVideo, redactIdentity)
+        calls[callId] = NativeCallInfo(
+            callId,
+            peerId,
+            peerName,
+            hasVideo,
+            redactIdentity,
+            unlockedPeerName
+        )
     }
     fun findByCallId(callId: String?): NativeCallInfo? = callId?.let {
         calls[resolve(it)]
     }
+    fun hasOtherCall(callId: String) = calls.keys.any { it != resolve(callId) }
     fun findByPeer(peerId: String?): NativeCallInfo? =
         calls.values.firstOrNull { it.peerId == peerId }
     fun bind(callId: String, connection: SecureChatConnection) {
@@ -400,7 +525,12 @@ internal object NativeCallRegistry {
         }
         connection.requestSpeaker(enabled, executor, completion)
     }
-    fun end(callId: String) { connections[resolve(callId)]?.disconnect(DisconnectCause.LOCAL) }
+    fun end(callId: String) {
+        val id = resolve(callId)
+        markEndedOffer(id)
+        val connection = connections[id]
+        if (connection != null) connection.disconnect(DisconnectCause.LOCAL) else remove(id)
+    }
     fun remove(callId: String) {
         val resolved = resolve(callId)
         pendingAnswers.remove(resolved)
@@ -412,4 +542,5 @@ internal object NativeCallRegistry {
     private fun resolve(callId: String): String = aliases[callId] ?: callId
 
     private const val HINT_LIFETIME_MS = 60_000L
+    private const val OFFER_PREFIX = "offer-"
 }

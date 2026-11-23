@@ -33,6 +33,8 @@ class CallRouteArguments {
 class CallScreen extends StatefulWidget {
   const CallScreen({super.key});
 
+  static const Duration pendingOfferTimeout = Duration(seconds: 12);
+
   @override
   State<CallScreen> createState() => _CallScreenState();
 }
@@ -41,6 +43,7 @@ class _CallScreenState extends State<CallScreen> {
   StreamSubscription<CallSession?>? _subscription;
   Timer? _ticker;
   Timer? _controlsTimer;
+  Timer? _pendingOfferTimer;
   bool _controlsVisible = true;
   bool _localExpanded = false;
 
@@ -87,7 +90,16 @@ class _CallScreenState extends State<CallScreen> {
     final args = ModalRoute.of(context)?.settings.arguments;
     var awaitingOutgoing =
         args is CallRouteArguments && (initial == null || initial.isTerminal);
-    _session = awaitingOutgoing ? null : initial;
+    var awaitingIncoming =
+        !awaitingOutgoing && (initial == null || initial.isTerminal);
+    _session = (awaitingOutgoing || awaitingIncoming) ? null : initial;
+    if (awaitingIncoming) {
+      _pendingOfferTimer = Timer(CallScreen.pendingOfferTimeout, () {
+        if (mounted && _session == null) {
+          _dismissCallScreen();
+        }
+      });
+    }
     _applyWindowPolicy(_session);
     _scheduleHide();
     _subscription = calls.sessions.listen((session) {
@@ -97,6 +109,12 @@ class _CallScreenState extends State<CallScreen> {
       if (awaitingOutgoing) {
         if (session == null || session.callId == initial?.callId) return;
         awaitingOutgoing = false;
+      }
+      if (awaitingIncoming) {
+        if (session == null || session.isTerminal) return;
+        awaitingIncoming = false;
+        _pendingOfferTimer?.cancel();
+        _pendingOfferTimer = null;
       }
       final changed =
           session?.callId != _session?.callId ||
@@ -156,6 +174,7 @@ class _CallScreenState extends State<CallScreen> {
     _subscription?.cancel();
     _ticker?.cancel();
     _controlsTimer?.cancel();
+    _pendingOfferTimer?.cancel();
     if (_portraitLocked) {
       // Uygulamanin varsayilan yon ayarina donulur.
       unawaited(SystemChrome.setPreferredOrientations(const []));

@@ -2382,6 +2382,7 @@ class CallManager {
 
   void _handleNativeAction(NativeCallAction action) {
     if (_disposed) return;
+    if (action.type == NativeCallActionType.wake) return;
     final session = _current;
     if (session == null || session.callId != action.callId) {
       // Rota olayi oturumdan once gelebilir; kaybolursa UI yanlis kalir.
@@ -2392,6 +2393,15 @@ class CallManager {
           action.type == NativeCallActionType.speakerOn,
         );
       }
+      // Kullanici push bildirimi henuz terfi etmeden bildirime dokunduysa
+      // sohbet listesini gostermeden hemen arama ekranina gecilir.
+      if (action.type == NativeCallActionType.open &&
+          (session == null ||
+              session.isTerminal ||
+              action.callId.startsWith('push:') ||
+              action.callId.startsWith('offer-'))) {
+        _requestCallOpen();
+      }
       // Kabul/reddet kimlige gore eslenemez: push tarafindaki arama kimligi
       // yerel uretiliyor ve Dart'in kimligiyle ayni degil. Karar bu yuzden
       // kisa bir pencerede saklanir ve ilk gelen arama oturumuna uygulanir.
@@ -2401,6 +2411,7 @@ class CallManager {
           (action.type == NativeCallActionType.answer ||
               action.type == NativeCallActionType.end)) {
         _earlyNativeDecision = (action.type, DateTime.now(), action.callId);
+        if (action.type == NativeCallActionType.answer) _requestCallOpen();
       }
       return;
     }
@@ -2429,6 +2440,8 @@ class CallManager {
         }
       case NativeCallActionType.open:
         _requestCallOpen();
+      case NativeCallActionType.wake:
+        break;
     }
   }
 

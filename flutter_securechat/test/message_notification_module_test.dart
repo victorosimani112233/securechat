@@ -549,6 +549,132 @@ void main() {
       expect(presenter.shown.last.body, '1 sohbetten 1 yeni mesaj');
     },
   );
+
+  test(
+    'opening target chat while unreadCounts is in flight suppresses bubble and notification',
+    () async {
+      final input = StreamController<IncomingMessageEvent>.broadcast();
+      final presenter = _FakePresenter();
+      final unreadGate = Completer<Map<String, int>>();
+      final bubbles = <LocalMessageNotification>[];
+      final dismissedBubbles = <String>[];
+      final coordinator = MessageNotificationCoordinator(
+        incomingMessages: input.stream,
+        session: SessionStore(showNotificationContent: true),
+        presenter: presenter,
+        unreadCounts: () => unreadGate.future,
+      );
+      coordinator.presentInApp = (notification) {
+        bubbles.add(notification);
+        return true;
+      };
+      coordinator.dismissInApp = dismissedBubbles.add;
+      addTearDown(() async {
+        await coordinator.close();
+        await input.close();
+      });
+      await coordinator.start();
+      coordinator.setAppForeground(true);
+      coordinator.setActiveConversation('alice');
+
+      // A sohbetindeyken B'den mesaj gelir; okunmamis sorgusu tamamlanmadan B acilir.
+      input.add(_event(conversationId: 'bob', preview: 'hello from bob'));
+      await Future<void>.delayed(Duration.zero);
+      coordinator.setActiveConversation('bob');
+      unreadGate.complete({'bob': 1});
+      await _drain(coordinator);
+
+      expect(bubbles, isEmpty);
+      expect(presenter.shown, isEmpty);
+      expect(dismissedBubbles, ['alice', 'bob']);
+      expect(
+        coordinator.recentTraces.map((e) => e.outcome),
+        contains(LocalNotificationOutcome.suppressedActiveChat),
+      );
+    },
+  );
+
+  test(
+    'opening target chat during private string load rolls back count and omits trace secrets',
+    () async {
+      final input = StreamController<IncomingMessageEvent>.broadcast();
+      final presenter = _FakePresenter();
+      final languageGate = Completer<String>();
+      final coordinator = MessageNotificationCoordinator(
+        incomingMessages: input.stream,
+        session: SessionStore(showNotificationContent: false),
+        presenter: presenter,
+        strings: ServiceStrings(languageCode: () => languageGate.future),
+      );
+      addTearDown(() async {
+        await coordinator.close();
+        await input.close();
+      });
+      await coordinator.start();
+      coordinator.setAppForeground(true);
+      coordinator.setActiveConversation('alice');
+
+      input.add(
+        _event(conversationId: 'bob', title: 'Bob', preview: 'private-text'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      coordinator.setActiveConversation('bob');
+      languageGate.complete('tr');
+      await _drain(coordinator);
+      expect(presenter.shown, isEmpty);
+
+      // Sonraki baska sohbet mesaji sayimda iptal edilen Bob mesajini tasimamali.
+      final fastCoordinator = MessageNotificationCoordinator(
+        incomingMessages: input.stream,
+        session: SessionStore(
+          showNotificationContent: false,
+          languagePreference: 'tr',
+        ),
+        presenter: presenter,
+      );
+      addTearDown(fastCoordinator.close);
+      input.add(_event(conversationId: 'carol', preview: 'second'));
+      await _drain(coordinator);
+      expect(presenter.shown.single.body, '1 sohbetten 1 yeni mesaj');
+      expect(presenter.shown.single.count, 1);
+      expect(
+        coordinator.recentTraces.toString(),
+        isNot(anyOf(contains('bob'), contains('carol'), contains('private'))),
+      );
+    },
+  );
+
+  test(
+    'reading chat A clears only chat A remote alerts without touching unsynced chat B',
+    () async {
+      final input = StreamController<IncomingMessageEvent>.broadcast();
+      final presenter = _FakePresenter();
+      final cleared = <String>[];
+      final coordinator = MessageNotificationCoordinator(
+        incomingMessages: input.stream,
+        session: SessionStore(),
+        presenter: presenter,
+        unreadCounts: () async => const {},
+        clearReadAlerts: (id) async => cleared.add(id),
+      );
+      addTearDown(() async {
+        await coordinator.close();
+        await input.close();
+      });
+      await coordinator.start();
+
+      // Yerel okunmamis sayisi sifir olsa bile on plana gecis tek basina
+      // henuz senkronize olmamis B uyarilarini silmez.
+      coordinator.setAppForeground(true);
+      await _drain(coordinator);
+      expect(cleared, isEmpty);
+
+      // Yalnizca kullanici A sohbetini okudugunda A'nin uyarisi hedeflenir.
+      coordinator.markConversationRead('alice');
+      await _drain(coordinator);
+      expect(cleared, ['alice']);
+    },
+  );
 }
 
 IncomingMessageEvent _event({

@@ -297,6 +297,11 @@ class PrivateContactDiscoveryApi implements ContactDiscoveryApi {
   /// Son indirilen liste. Sunucu liste degismediyse 304 doner; o zaman bu
   /// kopya kullanilir. Yalniz bellekte durur.
   _CachedSnapshot? _cachedSnapshot;
+  ({
+    String keyId,
+    String accessToken,
+    Future<List<_SnapshotEntry>> future,
+  })? _inFlightSnapshot;
 
   @override
   Future<List<RegisteredUserMatch>> checkUsers(
@@ -351,7 +356,11 @@ class PrivateContactDiscoveryApi implements ContactDiscoveryApi {
           accessToken: accessToken,
           expectedKeyId: config.keyId,
         );
-        snapshot = await _loadSnapshot(accessToken, config);
+        snapshot = await _loadSnapshot(
+          accessToken,
+          config,
+          forceRefresh: true,
+        );
         resolved = await _resolveSnapshot(tokensByHash, snapshot, config);
         if (resolved[normalizedOwnHash] != ownUserId) {
           throw const DirectoryOwnershipException();
@@ -602,6 +611,35 @@ class PrivateContactDiscoveryApi implements ContactDiscoveryApi {
   }
 
   Future<List<_SnapshotEntry>> _loadSnapshot(
+    String accessToken,
+    PrivateDirectoryConfig config, {
+    bool forceRefresh = false,
+  }) async {
+    if (forceRefresh) {
+      return _fetchSnapshot(accessToken, config);
+    }
+    final active = _inFlightSnapshot;
+    if (active != null &&
+        active.keyId == config.keyId &&
+        active.accessToken == accessToken) {
+      return active.future;
+    }
+    final tracked = (
+      keyId: config.keyId,
+      accessToken: accessToken,
+      future: _fetchSnapshot(accessToken, config),
+    );
+    _inFlightSnapshot = tracked;
+    try {
+      return await tracked.future;
+    } finally {
+      if (identical(_inFlightSnapshot, tracked)) {
+        _inFlightSnapshot = null;
+      }
+    }
+  }
+
+  Future<List<_SnapshotEntry>> _fetchSnapshot(
     String accessToken,
     PrivateDirectoryConfig config,
   ) async {

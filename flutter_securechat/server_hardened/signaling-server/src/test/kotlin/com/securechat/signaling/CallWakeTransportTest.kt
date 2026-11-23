@@ -95,6 +95,7 @@ class CallWakeTransportTest {
         val request = harness.recorder!!.requests.single()
         assertTrue(request.url.endsWith("/3/device/$voipToken"), request.url)
         assertEquals("voip", request.headers.getValue("apns-push-type"))
+        assertEquals("0", request.headers.getValue("apns-expiration"))
         // Ayni uyandirma iki kez gitmez; FCM arka plan push'u iOS'u zaten
         // caldiramaz ve ikinci push yalniz pil tuketir.
         assertTrue(harness.fcmMessages.isEmpty())
@@ -182,11 +183,32 @@ class CallWakeTransportTest {
     @Test
     fun `an Android recipient without a VoIP registration keeps using FCM`() = runBlocking {
         val harness = harness(voipToken = null, hintKey = hintKey)
+        val ref = "offer-" + "b".repeat(64)
 
-        assertTrue(harness.sender.sendWakeUpPush(user, "sdp_offer"))
+        assertTrue(harness.sender.sendWakeUpPush(user, "sdp_offer", false, null, ref))
 
         assertTrue(harness.recorder!!.requests.isEmpty())
         assertEquals(1, harness.fcmMessages.size)
+        val payload = kotlinx.serialization.json.Json.parseToJsonElement(
+            com.google.api.client.json.gson.GsonFactory.getDefaultInstance().toString(harness.fcmMessages.single()),
+        ) as kotlinx.serialization.json.JsonObject
+        val data = payload.getValue("data") as kotlinx.serialization.json.JsonObject
+        val encoded = (data.getValue("r") as kotlinx.serialization.json.JsonPrimitive).content
+        assertFalse(encoded.contains(ref))
+        val raw = java.util.Base64.getDecoder().decode(encoded)
+        val key = javax.crypto.Mac.getInstance("HmacSHA256").run {
+            init(javax.crypto.spec.SecretKeySpec(hintKey, "HmacSHA256"))
+            doFinal("elcim.call-reference.v1".toByteArray())
+        }
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.DECRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, raw.copyOfRange(0, 12)),
+        )
+        assertEquals(ref, cipher.doFinal(raw.copyOfRange(12, raw.size)).toString(Charsets.UTF_8))
+        val android = payload.getValue("android") as kotlinx.serialization.json.JsonObject
+        assertEquals("60s", (android.getValue("ttl") as kotlinx.serialization.json.JsonPrimitive).content)
     }
 
     @Test

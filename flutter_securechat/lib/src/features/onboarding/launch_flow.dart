@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
@@ -7,10 +8,19 @@ import '../../onboarding/permission_service.dart';
 import '../../services/app_container.dart';
 import '../auth/profile_completion_screen.dart';
 import '../../widgets/azure_backdrop.dart';
+import '../../widgets/main_shell.dart';
 import '../../theme/secure_chat_theme.dart';
 
 class LaunchScreen extends StatefulWidget {
-  const LaunchScreen({super.key});
+  const LaunchScreen({
+    super.key,
+    this.skipSplash,
+    this.onImmediateCallOpen,
+  });
+
+  final ValueListenable<bool>? skipSplash;
+  final VoidCallback? onImmediateCallOpen;
+
   @override
   State<LaunchScreen> createState() => _LaunchScreenState();
 }
@@ -18,6 +28,9 @@ class LaunchScreen extends StatefulWidget {
 class _LaunchScreenState extends State<LaunchScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulse;
+  Timer? _splashTimer;
+  final _splashDone = Completer<void>();
+
   @override
   void initState() {
     super.initState();
@@ -25,11 +38,31 @@ class _LaunchScreenState extends State<LaunchScreen>
       vsync: this,
       duration: const Duration(milliseconds: 800),
     )..repeat(reverse: true);
+    widget.skipSplash?.addListener(_onSkipSplashChanged);
+    if (widget.skipSplash?.value == true) {
+      _completeSplash();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _route());
   }
 
+  void _onSkipSplashChanged() {
+    if (widget.skipSplash?.value == true) _completeSplash();
+  }
+
+  void _completeSplash() {
+    _splashTimer?.cancel();
+    _splashTimer = null;
+    if (!_splashDone.isCompleted) _splashDone.complete();
+  }
+
   Future<void> _route() async {
-    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (!_splashDone.isCompleted) {
+      _splashTimer = Timer(
+        const Duration(milliseconds: 700),
+        _completeSplash,
+      );
+      await _splashDone.future;
+    }
     if (!mounted) return;
     _pulse.stop();
     final container = AppContainerScope.of(context);
@@ -45,11 +78,28 @@ class _LaunchScreenState extends State<LaunchScreen>
         : container.session.isLoggedIn
         ? homeRouteFor(container.session)
         : '/auth';
-    if (mounted) Navigator.pushReplacementNamed(context, route);
+    if (!mounted) return;
+    if (route == '/' && widget.skipSplash?.value == true) {
+      unawaited(
+        Navigator.of(context).pushReplacement<void, void>(
+          PageRouteBuilder<void>(
+            settings: const RouteSettings(name: '/'),
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+            pageBuilder: (_, _, _) => const MainShell(),
+          ),
+        ),
+      );
+      widget.onImmediateCallOpen?.call();
+      return;
+    }
+    Navigator.pushReplacementNamed(context, route);
   }
 
   @override
   void dispose() {
+    widget.skipSplash?.removeListener(_onSkipSplashChanged);
+    _completeSplash();
     _pulse.dispose();
     super.dispose();
   }

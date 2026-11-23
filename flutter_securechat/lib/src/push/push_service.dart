@@ -46,6 +46,17 @@ class FirebasePushTransport implements PushTransport {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp(options: options);
     }
+    if (!kIsWeb && Platform.isIOS) {
+      // On plandaki mesaj sunumunu WebSocket uzerinden Dart koordinatoru
+      // yonetir; gecikmeli gelen jenerik APNs "Yeni mesaj" uyarisini iOS'un
+      // gostermesi okundu/yaziyor sirasinda yanlis bildirim izlenimi verir.
+      await FirebaseMessaging.instance
+          .setForegroundNotificationPresentationOptions(
+            alert: false,
+            badge: false,
+            sound: false,
+          );
+    }
     FirebaseMessaging.onBackgroundMessage(firebasePushBackgroundHandler);
     return FirebasePushTransport(FirebaseMessaging.instance);
   }
@@ -162,6 +173,8 @@ class SecureChatFirebaseOptions {
   }
 }
 
+enum PushRegistrationOutcome { registered, transientFailure, rejected }
+
 class PushTokenApi {
   PushTokenApi({required this.baseUrl, HttpClient? client})
     : _client = client ?? HttpClient();
@@ -195,7 +208,23 @@ class PushTokenApi {
     required String accessToken,
     String? pushHintKey,
     Future<String?> Function()? onUnauthorized,
-  }) => _post(
+  }) async =>
+      await registerVoipOutcome(
+        userId: userId,
+        token: token,
+        accessToken: accessToken,
+        pushHintKey: pushHintKey,
+        onUnauthorized: onUnauthorized,
+      ) ==
+      PushRegistrationOutcome.registered;
+
+  Future<PushRegistrationOutcome> registerVoipOutcome({
+    required String userId,
+    required String token,
+    required String accessToken,
+    String? pushHintKey,
+    Future<String?> Function()? onUnauthorized,
+  }) => _postOutcome(
     '/api/v1/apns/voip/register',
     {
       'userId': userId,
@@ -216,6 +245,20 @@ class PushTokenApi {
     Map<String, Object?> body,
     String accessToken, {
     Future<String?> Function()? onUnauthorized,
+  }) async =>
+      await _postOutcome(
+        path,
+        body,
+        accessToken,
+        onUnauthorized: onUnauthorized,
+      ) ==
+      PushRegistrationOutcome.registered;
+
+  Future<PushRegistrationOutcome> _postOutcome(
+    String path,
+    Map<String, Object?> body,
+    String accessToken, {
+    Future<String?> Function()? onUnauthorized,
   }) async {
     final request = await _client
         .postUrl(Uri.parse('$baseUrl$path'))
@@ -229,10 +272,18 @@ class PushTokenApi {
     if (statusCode == HttpStatus.unauthorized && onUnauthorized != null) {
       final fresh = await onUnauthorized();
       if (fresh != null && fresh.isNotEmpty && fresh != accessToken) {
-        return _post(path, body, fresh);
+        return _postOutcome(path, body, fresh);
       }
     }
-    return statusCode >= 200 && statusCode < 300;
+    if (statusCode >= 200 && statusCode < 300) {
+      return PushRegistrationOutcome.registered;
+    }
+    if (statusCode == HttpStatus.requestTimeout ||
+        statusCode == HttpStatus.tooManyRequests ||
+        statusCode >= 500) {
+      return PushRegistrationOutcome.transientFailure;
+    }
+    return PushRegistrationOutcome.rejected;
   }
 }
 

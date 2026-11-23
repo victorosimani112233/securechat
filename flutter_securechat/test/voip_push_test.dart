@@ -66,6 +66,40 @@ void main() {
     });
   });
 
+  test(
+    'a late registration cannot overwrite a rotated token or cancel its retry',
+    () async {
+      final oldStarted = Completer<void>();
+      final releaseOld = Completer<void>();
+      final recovered = Completer<void>();
+      var attempts = 0;
+      final harness = await _Harness.start(
+        retryDelays: const [Duration(milliseconds: 5)],
+        statusForRequest: (request) async {
+          if (request.body['voipToken'] == 'voip-token-1') {
+            oldStarted.complete();
+            await releaseOld.future;
+            return HttpStatus.ok;
+          }
+          if (++attempts == 1) return HttpStatus.serviceUnavailable;
+          recovered.complete();
+          return HttpStatus.ok;
+        },
+      );
+      addTearDown(harness.close);
+      final starting = harness.coordinator.initialize();
+      await oldStarted.future;
+      harness.transport.emitToken('voip-token-2');
+      await pumpEventQueue();
+      final requestsWhileOldPending = harness.requests.length;
+      releaseOld.complete();
+      await starting;
+      await recovered.future.timeout(const Duration(seconds: 3));
+      expect(requestsWhileOldPending, 1);
+      expect(attempts, 2);
+    },
+  );
+
   test('the same token is not re-registered inside the window', () async {
     final harness = await _Harness.start();
     addTearDown(harness.close);
@@ -246,6 +280,182 @@ void main() {
 
     expect(harness.requests, isEmpty);
   });
+
+  test(
+    'transient 503 failure schedules increasing retries and recovers automatically',
+    () async {
+      var status = HttpStatus.serviceUnavailable;
+      final harness = await _Harness.start(
+        statusForRequest: (_) => status,
+        retryDelays: const [
+          Duration(milliseconds: 25),
+          Duration(milliseconds: 50),
+        ],
+      );
+      addTearDown(harness.close);
+
+      await harness.coordinator.initialize();
+      expect(harness.requests, hasLength(1));
+
+      // Sunucu ilk tekrar aninda hala 503 doner; ikinciden once duzelir.
+      await Future<void>.delayed(const Duration(milliseconds: 35));
+      expect(harness.requests, hasLength(2));
+
+      status = HttpStatus.ok;
+      await Future<void>.delayed(const Duration(milliseconds: 70));
+      expect(harness.requests, hasLength(3));
+
+      // Basarili kayittan sonra 24 saat penceresinde yeni istek cikmaz.
+      expect(await harness.coordinator.refreshRegistration(), isTrue);
+      expect(harness.requests, hasLength(3));
+    },
+  );
+
+  test(
+    'network error during registration reports failure, retries and succeeds',
+    () async {
+      final failures = <String>[];
+      var dropSocket = true;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final requests = <_Request>[];
+      server.listen((request) async {
+        if (dropSocket) {
+          final socket = await request.response.detachSocket(
+            writeHeaders: false,
+          );
+          socket.destroy();
+          return;
+        }
+        final body = await utf8.decoder.bind(request).join();
+        requests.add(
+          _Request(
+            request.uri.path,
+            request.headers.value(HttpHeaders.authorizationHeader),
+            jsonDecode(body) as Map<String, dynamic>,
+          ),
+        );
+        request.response.statusCode = HttpStatus.ok;
+        await request.response.close();
+      });
+      final transport = _FakeVoipTransport('voip-token-net');
+      final signaling = InMemorySignalingService();
+      final coordinator = VoipPushCoordinator(
+        hintKeys: _VoipHintKeys(),
+        transport: transport,
+        api: PushTokenApi(
+          baseUrl: 'http://${server.address.host}:${server.port}',
+        ),
+        session: SessionStore(userId: 'me', accessToken: 'access'),
+        signaling: signaling,
+        retryDelays: const [Duration(milliseconds: 25)],
+        onAsyncFailure: (op, _, _) async => failures.add(op),
+      );
+      addTearDown(() async {
+        await coordinator.close();
+        await transport.close();
+        await server.close(force: true);
+      });
+
+      await coordinator.initialize();
+      expect(failures, ['voip.register-token']);
+      expect(requests, isEmpty);
+
+      dropSocket = false;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(requests, hasLength(1));
+      expect(requests.single.body['voipToken'], 'voip-token-net');
+    },
+  );
+
+  test(
+    'permanent 401 rejection without refresh does not loop retries',
+    () async {
+      final harness = await _Harness.start(
+        statusForRequest: (_) => HttpStatus.unauthorized,
+        retryDelays: const [
+          Duration(milliseconds: 20),
+          Duration(milliseconds: 20),
+        ],
+      );
+      addTearDown(harness.close);
+
+      await harness.coordinator.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 70));
+
+      expect(harness.requests, hasLength(1));
+    },
+  );
+
+  test(
+    'signing out or invalidating token cancels scheduled registration retry',
+    () async {
+      final session = SessionStore(userId: 'me', accessToken: 'access');
+      var status = HttpStatus.serviceUnavailable;
+      final harness = await _Harness.start(
+        session: session,
+        statusForRequest: (_) => status,
+        retryDelays: const [Duration(milliseconds: 40)],
+      );
+      addTearDown(harness.close);
+
+      await harness.coordinator.initialize();
+      expect(harness.requests, hasLength(1));
+
+      session.userId = null;
+      session.accessToken = null;
+      status = HttpStatus.ok;
+      await Future<void>.delayed(const Duration(milliseconds: 70));
+
+      expect(harness.requests, hasLength(1));
+    },
+  );
+
+  test(
+    'signaling reconnect recovers VoIP registration after initial retries exhausted',
+    () async {
+      var status = HttpStatus.serviceUnavailable;
+      final socket = InMemorySignalingService()..setConnected(false);
+      final harness = await _Harness.start(
+        signaling: socket,
+        statusForRequest: (_) => status,
+        retryDelays: const [Duration(milliseconds: 15)],
+      );
+      addTearDown(harness.close);
+
+      await harness.coordinator.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(harness.requests, hasLength(2));
+
+      status = HttpStatus.ok;
+      socket.setConnected(true);
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(harness.requests, hasLength(3));
+    },
+  );
+
+  test(
+    'connected wake never dismisses a delayed incoming call prematurely',
+    () async {
+      var connectFailedCalled = 0;
+      final socket = InMemorySignalingService()..setConnected(false);
+      final harness = await _Harness.start(
+        signaling: socket,
+        hasIncomingCall: () => false,
+      );
+      addTearDown(harness.close);
+      harness.coordinator.onConnectFailed(() async => connectFailedCalled++);
+
+      await harness.coordinator.initialize();
+      harness.transport.emitWake(
+        const VoipCallWake(callId: 'offer-delayed-10s', hint: 'sealed'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(socket.currentStatus.isConnected, isTrue);
+      expect(connectFailedCalled, 0);
+    },
+  );
 }
 
 class _VoipHintKeys implements PushHintKeyProvider {
@@ -274,21 +484,23 @@ class _Harness {
     Future<String?> Function()? refresh,
     InMemorySignalingService? signaling,
     bool Function()? hasIncomingCall,
+    FutureOr<int> Function(_Request)? statusForRequest,
+    List<Duration>? retryDelays,
   }) async {
     final requests = <_Request>[];
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       final body = await utf8.decoder.bind(request).join();
-      requests.add(
-        _Request(
-          request.uri.path,
-          request.headers.value(HttpHeaders.authorizationHeader),
-          jsonDecode(body) as Map<String, dynamic>,
-        ),
+      final recorded = _Request(
+        request.uri.path,
+        request.headers.value(HttpHeaders.authorizationHeader),
+        jsonDecode(body) as Map<String, dynamic>,
       );
-      request.response.statusCode =
-          rejectAccess != null &&
-              requests.last.authorization == 'Bearer $rejectAccess'
+      requests.add(recorded);
+      request.response.statusCode = statusForRequest != null
+          ? await statusForRequest(recorded)
+          : rejectAccess != null &&
+                recorded.authorization == 'Bearer $rejectAccess'
           ? HttpStatus.unauthorized
           : HttpStatus.ok;
       await request.response.close();
@@ -305,6 +517,15 @@ class _Harness {
       signaling: socket,
       hasIncomingCall: hasIncomingCall,
       refreshToken: refresh,
+      retryDelays:
+          retryDelays ??
+          const [
+            Duration(seconds: 2),
+            Duration(seconds: 5),
+            Duration(seconds: 15),
+            Duration(seconds: 30),
+            Duration(minutes: 2),
+          ],
     );
     return _Harness(
       server: server,

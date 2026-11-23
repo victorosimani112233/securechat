@@ -50,6 +50,20 @@ class RateLimiterAtomicityIntegrationTest {
     private fun identity() = UUID.randomUUID().toString()
 
     @Test
+    fun `directory retry deadline covers the complete snapshot window`() {
+        val endpoint = "directory_snapshot"
+        val identifier = identity()
+        val start = System.currentTimeMillis()
+        val key = ServerPrivacy.rateLimitKey(endpoint, identifier)
+        RedisManager.use { it.zadd(key, start.toDouble(), "1:$start:test") }
+        val deadline = start + RateLimiter.LIMITS.getValue(endpoint).windowSeconds * 1000L
+        assertEquals(2L, RateLimiter.retryAfter(endpoint, identifier, deadline - 1001))
+        assertEquals(1L, RateLimiter.retryAfter(endpoint, identifier, deadline - 1000))
+        assertEquals(1L, RateLimiter.retryAfter(endpoint, identifier, deadline - 1))
+        assertEquals(0L, RateLimiter.retryAfter(endpoint, identifier, deadline))
+    }
+
+    @Test
     fun `sequential requests stop exactly at the configured limit`() {
         val endpoint = "ws_connect"
         val limit = RateLimiter.LIMITS.getValue(endpoint).maxRequests

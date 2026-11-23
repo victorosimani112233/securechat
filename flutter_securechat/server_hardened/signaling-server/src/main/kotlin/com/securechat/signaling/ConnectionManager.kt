@@ -3,6 +3,7 @@ package com.securechat.signaling
 import com.securechat.signaling.db.RedisManager
 import io.ktor.websocket.*
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -49,7 +50,10 @@ class ConnectionManager(
 
     // --- Presence State ---
     private val lastSeenMap = ConcurrentHashMap<String, Long>()
-    private val foregroundUsers = ConcurrentHashMap.newKeySet<String>()
+    private val foregroundSessions = ConcurrentHashMap<String, WebSocketSession>()
+    // Yalnızca devam eden yayınlar için tutulur. Bir hesabın yavaş izleyicisi diğer hesapları bekletmez.
+    private class PresenceDelivery(val lock: Mutex = Mutex(), var pending: Int = 0)
+    private val presenceDeliveries = ConcurrentHashMap<String, PresenceDelivery>()
     private val presenceSubscribers = ConcurrentHashMap<String, MutableSet<String>>()
     private val hideLastSeenUsers = ConcurrentHashMap.newKeySet<String>()
 
@@ -73,6 +77,7 @@ class ConnectionManager(
             session.close(CloseReason(CloseReason.Codes.GOING_AWAY, "Sunucu kapatiliyor"))
             return false
         }
+        var endedForeground = false
         var capableSessionActive = false
         val previous = mutex.withLock {
             val current = connections[userId]
@@ -84,7 +89,10 @@ class ConnectionManager(
             } else {
                 if (!callCapable) messageOnlySessions.add(session)
                 val existing = connections.put(userId, session)
-                if (existing != null && existing !== session) messageOnlySessions.remove(existing)
+                if (existing != null && existing !== session) {
+                    messageOnlySessions.remove(existing)
+                    endedForeground = endForeground(userId, existing)
+                }
                 log.info("[+] Kullanici baglandi (toplam: ${connections.size})")
                 existing to true
             }
@@ -98,6 +106,10 @@ class ConnectionManager(
             )
             log.info("[!] Connection admission refused")
             return false
+        }
+        if (endedForeground) {
+            // Yavaş bir izleyici, uyandırılan cihaza arama teklifinin teslimini bekletmemeli.
+            deliveryScope.launch(start = CoroutineStart.UNDISPATCHED) { publishPresence(userId) }
         }
         previous.first?.close(CloseReason(CloseReason.Codes.NORMAL, "Yeni baglanti"))
         Metrics.wsConnections.increment()
@@ -118,18 +130,13 @@ class ConnectionManager(
         var wasForeground = false
         var removedCallCapable = false
         val removed = mutex.withLock {
-            val disconnected = if (session == null) {
-                connections.remove(userId)?.let {
-                    removedCallCapable = !messageOnlySessions.remove(it)
-                    true
-                } ?: false
-            } else {
-                connections.remove(userId, session).also { removed ->
-                    if (removed) removedCallCapable = !messageOnlySessions.remove(session)
-                }
-            }
-            if (disconnected) wasForeground = foregroundUsers.remove(userId)
-            disconnected
+            val current = connections[userId] ?: return@withLock false
+            if (session != null && current !== session) return@withLock false
+            connections.remove(userId)
+            removedCallCapable = !messageOnlySessions.remove(current)
+            wasForeground = endForeground(userId, current)
+            cleanupSubscriptions(userId)
+            true
         }
         if (!removed) {
             // Yerini yeni bir baglanti almis; presence ve call temizligi
@@ -137,21 +144,8 @@ class ConnectionManager(
             log.info("[-] Eski baglanti kapandi, yeni baglanti korunuyor")
             return
         }
-        mutex.withLock {
-            log.info("[-] Kullanici ayrildi (toplam: ${connections.size})")
-        }
-        if (wasForeground) {
-            val now = System.currentTimeMillis()
-            lastSeenMap[userId] = now
-            val hideLastSeen = hideLastSeenUsers.contains(userId)
-            notifyPresenceChange(
-                userId,
-                isOnline = false,
-                lastSeen = if (hideLastSeen) 0 else now,
-                hideLastSeen = hideLastSeen,
-            )
-        }
-        cleanupSubscriptions(userId)
+        log.info("[-] Kullanici ayrildi (toplam: ${connections.size})")
+        if (wasForeground) publishPresence(userId)
         // Bu kullaniciya ait active call session'lari temizle — orphan call'i engelle.
         // Network drop sirasinda HANGUP gonderememisse server burada zorla temizler.
         if (removedCallCapable) clearAllCallSessionsFor(userId)
@@ -175,7 +169,7 @@ class ConnectionManager(
             return false
         }
         presenceSubscribers.getOrPut(targetUserId) { ConcurrentHashMap.newKeySet() }.add(subscriberId)
-        sendPresenceResponse(subscriberId, targetUserId)
+        publishPresence(targetUserId, requesterId = subscriberId)
         log.info("[S+] Presence aboneligi eklendi")
         return true
     }
@@ -197,49 +191,57 @@ class ConnectionManager(
         userId: String, isOnline: Boolean, hideLastSeen: Boolean = false, sourceSession: WebSocketSession? = null,
     ) {
         mutex.withLock {
-            if (sourceSession != null && (connections[userId] !== sourceSession || sourceSession in messageOnlySessions)) return
+            val current = connections[userId] ?: return
+            if ((sourceSession != null && current !== sourceSession) || current in messageOnlySessions) return
             if (hideLastSeen) hideLastSeenUsers.add(userId) else hideLastSeenUsers.remove(userId)
             if (isOnline) {
-                foregroundUsers.add(userId)
+                foregroundSessions[userId] = current
             } else {
-                foregroundUsers.remove(userId)
+                foregroundSessions.remove(userId)
                 lastSeenMap[userId] = System.currentTimeMillis()
             }
         }
-        if (hideLastSeen) {
-            // BUGFIX: hideLastSeen=true iken isOnline DA gizleniyordu (her zaman false set edilirdi).
-            // Bu yuzden kullanici "son gorulmeyi gizle" ayarini acinca cevrimici de kayboluyordu.
-            // Dogru davranis: sadece lastSeen=0 gizlenir, isOnline GERCEKçi yayilir.
-            notifyPresenceChange(userId, isOnline = isOnline, lastSeen = 0, hideLastSeen = true)
-            log.info("[P] Presence guncellendi: online=$isOnline (lastSeen GIZLI)")
-            return
-        }
-        val lastSeen = if (isOnline) System.currentTimeMillis() else (lastSeenMap[userId] ?: System.currentTimeMillis())
-        notifyPresenceChange(userId, isOnline, lastSeen)
+        publishPresence(userId)
         log.info("[P] Presence guncellendi: online=$isOnline (subscriber: ${presenceSubscribers[userId]?.size ?: 0})")
     }
 
-    private suspend fun sendPresenceResponse(requesterId: String, targetUserId: String) {
-        val session = connections[requesterId] ?: return
-        // BUGFIX: hideLastSeen kullanicilar icin de GERCEK isOnline doner — sadece lastSeen gizlenir.
-        val isOnline = foregroundUsers.contains(targetUserId)
-        if (hideLastSeenUsers.contains(targetUserId)) {
-            val json = buildPresenceJson(targetUserId, requesterId, isOnline = isOnline, lastSeen = 0, hideLastSeen = true)
-            try { session.send(Frame.Text(json)) } catch (_: Exception) { /* best-effort: kapali soket yut */ }
-            return
-        }
-        val lastSeen = if (isOnline) System.currentTimeMillis() else (lastSeenMap[targetUserId] ?: 0)
-        val json = buildPresenceJson(targetUserId, requesterId, isOnline, lastSeen)
-        try { session.send(Frame.Text(json)) } catch (_: Exception) { /* best-effort: kapali soket yut */ }
+    // Bağlantı kilidi altında çağrılır. Arka plandaki soketin kapanması son görülmeyi ilerletmez.
+    private fun endForeground(userId: String, session: WebSocketSession): Boolean {
+        if (!foregroundSessions.remove(userId, session)) return false
+        lastSeenMap[userId] = System.currentTimeMillis()
+        return true
     }
 
-    private suspend fun notifyPresenceChange(userId: String, isOnline: Boolean, lastSeen: Long, hideLastSeen: Boolean = false) {
+    private suspend fun publishPresence(userId: String, requesterId: String? = null) {
         val subscribers = presenceSubscribers[userId] ?: return
-        if (subscribers.isEmpty()) return
-        val json = buildPresenceJson(userId, "subscriber", isOnline, lastSeen, hideLastSeen)
-        for (subscriberId in subscribers) {
-            val session = connections[subscriberId] ?: continue
-            try { session.send(Frame.Text(json)) } catch (_: Exception) { /* best-effort: kapali soket yut */ }
+        val delivery = presenceDeliveries.compute(userId) { _, existing ->
+            (existing ?: PresenceDelivery()).also { it.pending++ }
+        }!!
+        try {
+            delivery.lock.withLock {
+                // Yayın sırası geldiğinde güncel oturumu oku. Ağ yazımı genel bağlantı kilidini tutmaz.
+                val json = mutex.withLock {
+                    val current = connections[userId]
+                    val online = current != null && foregroundSessions[userId] === current
+                    val hidden = userId in hideLastSeenUsers
+                    val lastSeen = when {
+                        hidden -> 0L
+                        online -> System.currentTimeMillis()
+                        else -> lastSeenMap[userId] ?: 0L
+                    }
+                    buildPresenceJson(userId, requesterId ?: "subscriber", online, lastSeen, hidden)
+                }
+                val recipients = if (requesterId == null) subscribers else listOf(requesterId)
+                for (recipient in recipients) {
+                    val session = connections[recipient] ?: continue
+                    try { session.send(Frame.Text(json)) } catch (_: Exception) { /* socket closed */ }
+                }
+            }
+        } finally {
+            presenceDeliveries.computeIfPresent(userId) { _, entry ->
+                entry.pending--
+                entry.takeIf { it.pending > 0 }
+            }
         }
     }
 
@@ -459,7 +461,7 @@ class ConnectionManager(
         log.info("[AL] admin_encrypted_log fanout (online:$onlineCount, offline:$offlineCount)")
     }
 
-    private val fcmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val deliveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deliveryRandom = SecureRandom()
 
     /**
@@ -636,7 +638,7 @@ class ConnectionManager(
 
     private fun notifyWakeUp(recipientId: String, messageType: String?, silent: Boolean = false, offerRef: String? = null) {
         if (fcmPushSender != null && messageType != null) {
-            fcmScope.launch {
+            deliveryScope.launch {
                 val ok = fcmPushSender.sendWakeUpPush(recipientId, messageType, silent, null, offerRef)
                 if (ok) Metrics.fcmPushes.increment() else Metrics.fcmPushFailures.increment()
             }
@@ -657,7 +659,7 @@ class ConnectionManager(
         val token = queued.token
         val soundHint = queued.soundHint
         if (waitForAck && !scheduledWakes.add(token)) return
-        fcmScope.launch {
+        deliveryScope.launch {
             val item = ServerPrivacy.queueItemKey("delivery", recipient, token)
             val meta = ServerPrivacy.queueMetaKey("delivery", recipient)
             val field = "wake:$token"
@@ -725,7 +727,11 @@ class ConnectionManager(
             val now = System.currentTimeMillis()
             val ttlMillis = ttlSeconds * 1000L
             val cutoff = now - ttlMillis
-            val hint = NotificationSoundHint(senderId, suppliedDeliveryId, (original["soundTag"] as? JsonPrimitive)?.contentOrNull)
+            val hint = NotificationSoundHint(
+                senderId, suppliedDeliveryId,
+                (original["soundTag"] as? JsonPrimitive)?.contentOrNull,
+                deliveryToken,
+            )
             val suppressed = original["suppressPush"] == JsonPrimitive(true)
             val background = original["silentPush"] == JsonPrimitive(true)
             // Only chat messages and complete attachment pointers from build 81+
@@ -1233,7 +1239,7 @@ class ConnectionManager(
     }
 
     fun forgetPresenceState(userId: String) {
-        foregroundUsers.remove(userId)
+        foregroundSessions.remove(userId)
         lastSeenMap.remove(userId)
         hideLastSeenUsers.remove(userId)
         presenceSubscribers.remove(userId)
@@ -1321,5 +1327,6 @@ class ConnectionManager(
         log.info("[SHUTDOWN] ${connections.size} baglanti kapatildi")
         connections.clear()
         messageOnlySessions.clear()
+        foregroundSessions.clear()
     }
 }

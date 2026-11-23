@@ -26,15 +26,20 @@ internal object SecureChatNativeCallController {
         val appContext = context.applicationContext
         val notifications = SecureChatCallNotificationManager(appContext)
         if (!fromPushHint) {
+            if (NativeCallRegistry.isEndedOffer(info.callId)) {
+                NativeCallRegistry.emitResolved("end", info.callId)
+                return
+            }
             val promotion = NativeCallRegistry.promoteHint(info)
             if (promotion != null) {
+                if (promotion.hintId != info.callId) notifications.cancel(promotion.hintId)
                 when (promotion.action) {
                     "answer" -> {
                         notifications.showConnecting(info)
                         NativeCallRegistry.emitResolved("answer", info.callId)
                     }
                     "end" -> {
-                        notifications.cancel()
+                        notifications.cancel(info.callId)
                         NativeCallRegistry.emitResolved("end", info.callId)
                     }
                     else -> notifications.showIncoming(info)
@@ -46,10 +51,13 @@ internal object SecureChatNativeCallController {
                 info.peerId,
                 info.peerName,
                 info.hasVideo,
-                info.redactIdentity
+                info.redactIdentity,
+                info.unlockedPeerName
             )
-        } else if (!NativeCallRegistry.rememberHint(info)) {
+        } else if (!NativeCallRegistry.rememberHint(info, notifications::cancel)) {
             return
+        } else {
+            NativeCallRegistry.scheduleHintExpiry(appContext, info.callId)
         }
 
         try {
@@ -72,7 +80,8 @@ internal object SecureChatNativeCallController {
             info.peerId,
             info.peerName,
             info.hasVideo,
-            info.redactIdentity
+            info.redactIdentity,
+            info.unlockedPeerName
         )
         appContext.getSystemService(TelecomManager::class.java).placeCall(
             Uri.fromParts("securechat", info.callId, null),

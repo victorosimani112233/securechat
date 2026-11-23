@@ -49,12 +49,14 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
   late ThemeMode _themeMode;
   Locale? _locale;
   OverlayEntry? _messageBubble;
+  String? _messageBubbleConversationId;
   Timer? _bubbleTimer;
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final _AppNavigatorObserver _navigatorObserver;
   String? _activeRoute;
   String? _pendingNotificationConversationId;
   bool _pendingCallOpen = false;
+  final _fastLaunchForCall = ValueNotifier<bool>(false);
   String? _pendingIncomingCallId;
   bool _isForeground = true;
   String? _notificationPermissionAccount;
@@ -85,11 +87,12 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
       _openNotificationConversation,
     );
     _callOpenSubscription = widget.container.mediaRuntime?.calls.openRequests
-        .listen((_) => _openCallScreen());
+        .listen((_) => _openCallScreen(immediate: true));
     final lifecycleState = WidgetsBinding.instance.lifecycleState;
     _isForeground = lifecycleState == AppLifecycleState.resumed;
     notifications?.setAppForeground(_isForeground);
     notifications?.presentInApp = _showMessageBubble;
+    notifications?.dismissInApp = _dismissMessageBubbleForConversation;
     _callSessionSubscription = widget.container.mediaRuntime?.calls.sessions
         .listen(_onCallSessionChanged);
     _credentialsExpiredSubscription = widget.container.auth?.credentialsExpired
@@ -167,9 +170,16 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
       ),
     );
     _messageBubble = entry;
+    _messageBubbleConversationId = message.payload ?? message.conversationId;
     overlay.insert(entry);
     _bubbleTimer = Timer(const Duration(seconds: 4), _dismissMessageBubble);
     return true;
+  }
+
+  void _dismissMessageBubbleForConversation(String conversationId) {
+    if (_messageBubbleConversationId == conversationId) {
+      _dismissMessageBubble();
+    }
   }
 
   void _dismissMessageBubble() {
@@ -177,17 +187,20 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
     _messageBubble?.remove();
     _messageBubble?.dispose();
     _messageBubble = null;
+    _messageBubbleConversationId = null;
   }
 
   @override
   void dispose() {
     _dismissMessageBubble();
     widget.container.notificationRuntime?.coordinator.presentInApp = null;
+    widget.container.notificationRuntime?.coordinator.dismissInApp = null;
     _settingsSubscription?.cancel();
     _notificationTapSubscription?.cancel();
     _callOpenSubscription?.cancel();
     _callSessionSubscription?.cancel();
     _credentialsExpiredSubscription?.cancel();
+    _fastLaunchForCall.dispose();
     _navigatorObserver.dispose();
     _runLifecycle(widget.container.dispose());
     WidgetsBinding.instance.removeObserver(this);
@@ -244,7 +257,10 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
           );
         },
         routes: {
-          '/launch': (_) => const LaunchScreen(),
+          '/launch': (_) => LaunchScreen(
+            skipSplash: _fastLaunchForCall,
+            onImmediateCallOpen: () => _openCallScreen(immediate: true),
+          ),
           '/onboarding': (_) => const OnboardingScreen(),
           '/permissions': (_) => const PermissionWalkthroughScreen(),
           '/auth': (_) => const AuthScreen(),
@@ -283,7 +299,10 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
         onGenerateInitialRoutes: (_) => [
           MaterialPageRoute<void>(
             settings: const RouteSettings(name: '/launch'),
-            builder: (_) => const LaunchScreen(),
+            builder: (_) => LaunchScreen(
+              skipSplash: _fastLaunchForCall,
+              onImmediateCallOpen: () => _openCallScreen(immediate: true),
+            ),
           ),
         ],
       ),
@@ -314,10 +333,24 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
     _navigatorKey.currentState?.pushNamed('/chat', arguments: selected);
   }
 
-  void _openCallScreen() {
+  void _openCallScreen({bool immediate = false}) {
     if (!mounted || _activeRoute == '/calls') return;
-    if (_activeRoute == null || _activeRoute == '/launch') {
+    if (_blocksIncomingCallRoute) {
       _pendingCallOpen = true;
+      if (immediate) _fastLaunchForCall.value = true;
+      return;
+    }
+    _pendingCallOpen = false;
+    _fastLaunchForCall.value = false;
+    if (immediate) {
+      _navigatorKey.currentState?.push<void>(
+        PageRouteBuilder<void>(
+          settings: const RouteSettings(name: '/calls'),
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: const Duration(milliseconds: 200),
+          pageBuilder: (_, _, _) => const CallScreen(),
+        ),
+      );
       return;
     }
     _navigatorKey.currentState?.pushNamed('/calls');
@@ -378,7 +411,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
       });
     }
     _scheduleIncomingCallOpen();
-    if (routeName == null || routeName == '/launch') return;
+    if (_blocksIncomingCallRoute) return;
     final pending = _pendingNotificationConversationId;
     final openCall = _pendingCallOpen;
     _pendingCallOpen = false;
@@ -387,7 +420,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (openCall) {
-        _openCallScreen();
+        _openCallScreen(immediate: true);
       } else if (pending != null) {
         unawaited(_openNotificationConversation(pending));
       }

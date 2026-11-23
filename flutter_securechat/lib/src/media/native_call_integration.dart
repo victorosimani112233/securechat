@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'call_models.dart';
@@ -12,6 +14,7 @@ enum NativeCallActionType {
   speakerOn,
   speakerOff,
   open,
+  wake,
 }
 
 class NativeCallAction {
@@ -70,16 +73,25 @@ class MethodChannelNativeCallIntegration implements NativeCallIntegration {
   Future<void> initialize() => _invoke('registerCallIntegration');
 
   @override
-  Future<void> reportIncoming(CallSession session) => _invoke(
-    'reportIncomingCall',
-    nativeCallArguments(session, redactIdentity: _redactIdentity()),
-  );
+  Future<void> reportIncoming(CallSession session) =>
+      _invoke('reportIncomingCall', _platformCallArguments(session));
 
   @override
-  Future<void> reportOutgoing(CallSession session) => _invoke(
-    'reportOutgoingCall',
-    nativeCallArguments(session, redactIdentity: _redactIdentity()),
-  );
+  Future<void> reportOutgoing(CallSession session) =>
+      _invoke('reportOutgoingCall', _platformCallArguments(session));
+
+  Map<String, Object?> _platformCallArguments(CallSession session) {
+    final arguments = nativeCallArguments(
+      session,
+      redactIdentity: _redactIdentity(),
+    );
+    // Android bildirimi VISIBILITY_PRIVATE + publicVersion ile kilit ekraninda
+    // jenerik kalirken ekran kilidi acikken gercek arayan adini gosterebilir.
+    if (!kIsWeb && Platform.isAndroid) {
+      arguments['unlockedPeerName'] = session.peerName;
+    }
+    return arguments;
+  }
 
   @override
   Future<void> setActive(String callId) =>
@@ -134,6 +146,7 @@ class MethodChannelNativeCallIntegration implements NativeCallIntegration {
       'speakeron' => NativeCallActionType.speakerOn,
       'speakeroff' => NativeCallActionType.speakerOff,
       'open' => NativeCallActionType.open,
+      'wake' => NativeCallActionType.wake,
       _ => null,
     };
     if (type == null) return;

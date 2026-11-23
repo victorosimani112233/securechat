@@ -182,11 +182,70 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'notification tap during cold start skips splash and opens CallScreen immediately',
+    (tester) async {
+      final calls = await mountApp(tester, initial: incoming);
+      calls.requestOpen();
+      // 700 ms splash suresini beklemeden, yalniz birkac kare ilerletilir.
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(CallScreen), findsOneWidget);
+      expect(find.text('Ayse Demir'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // Geri donulunce altta MainShell hazir bekler.
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(CallScreen), findsNothing);
+      expect(find.byKey(const ValueKey('ongoing-call-bar')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'early notification tap before offer opens CallScreen and populates on arrival',
+    (tester) async {
+      final calls = await mountApp(tester);
+      await settleLaunch(tester);
+
+      calls.requestOpen();
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(CallScreen), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      calls.emit(incoming);
+      await tester.pump();
+      expect(find.byType(CallScreen), findsOneWidget);
+      expect(find.text('Ayse Demir'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'early notification tap without arriving offer dismisses safely on timeout',
+    (tester) async {
+      final calls = await mountApp(tester);
+      await settleLaunch(tester);
+
+      calls.requestOpen();
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(CallScreen), findsOneWidget);
+
+      await tester.pump(CallScreen.pendingOfferTimeout);
+      await tester.pumpAndSettle();
+      expect(find.byType(CallScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _Calls implements CallManager {
   _Calls(this.currentSession);
   final updates = StreamController<CallSession?>.broadcast();
+  final _openRequests = StreamController<void>.broadcast();
   int answers = 0;
 
   @override
@@ -198,7 +257,7 @@ class _Calls implements CallManager {
   }
 
   @override
-  Stream<void> get openRequests => const Stream.empty();
+  Stream<void> get openRequests => _openRequests.stream;
   @override
   Duration get currentDuration => Duration.zero;
   @override
@@ -215,7 +274,12 @@ class _Calls implements CallManager {
     updates.add(session);
   }
 
-  Future<void> close() => updates.close();
+  void requestOpen() => _openRequests.add(null);
+
+  Future<void> close() async {
+    await updates.close();
+    await _openRequests.close();
+  }
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

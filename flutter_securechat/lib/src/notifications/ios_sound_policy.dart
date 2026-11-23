@@ -16,15 +16,46 @@ class IosSoundPolicy {
   String? _requested;
   Future<void> _pending = Future.value();
   List<ConversationEntity> _conversations = const [];
+  List<String> _blockedPeerIds = const [];
 
-  Future<void> updateConversations(List<ConversationEntity> value) {
+  Future<void> updateConversations(
+    List<ConversationEntity> value, {
+    List<String>? blockedPeerIds,
+  }) {
     _conversations = value;
+    if (blockedPeerIds != null) {
+      _blockedPeerIds = blockedPeerIds;
+    }
     return publish();
+  }
+
+  Future<void> updateBlockedPeers(List<String> value) {
+    _blockedPeerIds = value;
+    return publish();
+  }
+
+  Future<void> clearReadAlerts(
+    String conversationId,
+    Future<bool> Function(String conversationId, String token) isReadDelivery,
+  ) async {
+    final user = session.userId;
+    if (user == null) return;
+    final delivered = await channel.invokeListMethod<String>(
+      'getDeliveredMessageTokens',
+    );
+    final read = <String>[];
+    for (final token in delivered?.toSet() ?? const <String>{}) {
+      if (await isReadDelivery(conversationId, token)) read.add(token);
+    }
+    if (read.isNotEmpty && session.userId == user) {
+      await channel.invokeMethod<void>('removeReadMessageAlerts', read);
+    }
   }
 
   Future<void> publish() {
     final peers = <String, String>{};
     final groups = <String, String>{};
+    final blockedPeers = <String>[];
     final user = session.userId;
     for (final c in _conversations) {
       if (user == null) break;
@@ -41,12 +72,21 @@ class IosSoundPolicy {
             ).name;
       (c.isGroup ? groups : peers)[key] = c.isMuted ? 'mute/$sound' : sound;
     }
+    if (user != null) {
+      final hashes = {
+        for (final id in _blockedPeerIds)
+          if (id.isNotEmpty)
+            base64Encode(sha256.convert(utf8.encode(id)).bytes),
+      }.toList()..sort();
+      blockedPeers.addAll(hashes);
+    }
     final data = <String, Object>{
       'global': NotificationSoundPreference.fromStorage(
         session.notificationSound,
       ).name,
       'peers': peers,
       'groups': groups,
+      'blockedPeers': blockedPeers,
     };
     final fingerprint = jsonEncode([user, data]);
     if (_requested == fingerprint) return _pending;

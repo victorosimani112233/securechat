@@ -29,30 +29,41 @@ class ReadReceiptService {
   final Set<String> _reservedMessageIds = {};
   final Set<String> _markedConversationIds = {};
   final Map<String, Future<int>> _operations = {};
+  final Map<String, List<MessageEntity>> _pendingReads = {};
 
-  Future<int> markConversationRead(String conversationId) {
+  Future<int> markConversationRead(String conversationId) async {
+    // Capture the rows at the time of the user's read action. A later delivery
+    // must not become read merely because an earlier receipt is still sending.
+    _pendingReads[conversationId] = await _database.messages
+        .getMessagesImmediate(conversationId);
     final existing = _operations[conversationId];
     if (existing != null) return existing;
     final completer = Completer<int>();
     _operations[conversationId] = completer.future;
     unawaited(() async {
       try {
-        completer.complete(await _markConversationRead(conversationId));
+        var sent = 0;
+        do {
+          final messages = _pendingReads.remove(conversationId)!;
+          sent += await _markConversationRead(conversationId, messages);
+        } while (_pendingReads.containsKey(conversationId));
+        completer.complete(sent);
       } catch (error, stackTrace) {
         completer.completeError(error, stackTrace);
       } finally {
+        _pendingReads.remove(conversationId);
         _operations.remove(conversationId);
       }
     }());
     return completer.future;
   }
 
-  Future<int> _markConversationRead(String conversationId) async {
+  Future<int> _markConversationRead(
+    String conversationId,
+    List<MessageEntity> messages,
+  ) async {
     final userId = _session.userId;
     if (userId == null || userId.isEmpty) return 0;
-    final messages = await _database.messages.getMessagesImmediate(
-      conversationId,
-    );
     final unread = messages
         .where(
           (message) =>
@@ -63,7 +74,10 @@ class ReadReceiptService {
         .toList(growable: false);
     _reservedMessageIds.addAll(unread.map((message) => message.id));
     if (_markedConversationIds.add(conversationId) || unread.isNotEmpty) {
-      await _database.conversations.markAsRead(conversationId);
+      await _database.conversations.markAsRead(
+        conversationId,
+        seenIds: messages.map((row) => row.id).toSet(),
+      );
     }
     if (unread.isEmpty) return 0;
     final shareReceipts = _session.shareReadReceipts;

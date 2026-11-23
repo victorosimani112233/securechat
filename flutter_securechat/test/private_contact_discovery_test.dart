@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -180,6 +181,40 @@ void main() {
       expect(fixture.snapshotRequests, 0);
     },
   );
+
+  test(
+    'concurrent checkUsers calls coalesce into one in-flight snapshot download',
+    () async {
+      final fixture = await _PrivateDirectoryFixture.start();
+      addTearDown(fixture.close);
+      fixture.etag = '"v1"';
+      final snapshotGate = Completer<void>();
+      fixture.snapshotGate = snapshotGate.future;
+      final tokenCache = _MemoryTokenCache();
+      final aliceHash = await hashPhoneNumber('+905551234567');
+      final bobHash = await hashPhoneNumber('+905550000001');
+      await tokenCache.save(_keyId, {
+        aliceHash: fixture.tokenForHash(aliceHash),
+        bobHash: fixture.tokenForHash(bobHash),
+      });
+      final api = PrivateContactDiscoveryApi(
+        baseUrl: fixture.baseUrl,
+        client: HttpClient(),
+        random: Random(11),
+        tokenCache: tokenCache,
+      );
+
+      final first = api.checkUsers([aliceHash], 'access-token');
+      final second = api.checkUsers([bobHash], 'access-token');
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      snapshotGate.complete();
+      final results = await Future.wait([first, second]);
+
+      expect(fixture.snapshotRequests, 1);
+      expect(results[0].single.userId, _aliceUserId);
+      expect(results[1], isEmpty);
+    },
+  );
 }
 
 const _aliceUserId = '123e4567-e89b-42d3-a456-426614174000';
@@ -211,6 +246,7 @@ class _PrivateDirectoryFixture {
 
   /// Bos degilse liste bu ETag ile sunulur; ayni ETag sorulursa 304 doner.
   String? etag;
+  Future<void>? snapshotGate;
   int notModifiedResponses = 0;
   final ifNoneMatch = <String?>[];
 
@@ -277,6 +313,7 @@ class _PrivateDirectoryFixture {
           break;
         case 'GET /api/v1/directory/snapshot':
           snapshotRequests++;
+          if (snapshotGate != null) await snapshotGate;
           final asked = request.headers.value(HttpHeaders.ifNoneMatchHeader);
           ifNoneMatch.add(asked);
           final current = etag;

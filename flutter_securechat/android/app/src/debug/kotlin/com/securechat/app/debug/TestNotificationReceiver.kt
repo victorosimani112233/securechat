@@ -86,7 +86,7 @@ class TestNotificationReceiver : BroadcastReceiver() {
         when (intent.getStringExtra("state")?.lowercase()) {
             "connecting" -> notifications.showConnecting(info)
             "active" -> notifications.showEstablished(info)
-            "ended" -> notifications.cancel()
+            "ended" -> notifications.cancel(callId)
             else -> notifications.showIncoming(info)
         }
     }

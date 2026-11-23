@@ -476,6 +476,45 @@ void main() {
   );
 
   test(
+    'cleanup requires a stored read row for the exact chat and delivery',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.close);
+      final a1 = 'A' * 43;
+      final a2 = 'B' * 43;
+      Future<void> deliver(String id, String token) async {
+        fixture.signaling.addIncoming(
+          EncryptedSignalMessage(
+            senderId: 'alice',
+            recipientId: 'me',
+            timestamp: DateTime.now(),
+            envelope: await fixture.crypto.encryptDirect(
+              recipientId: 'me',
+              plaintext: 'MSGID:$id:hello',
+            ),
+            deliveryToken: token,
+          ),
+        );
+        await fixture.handler.waitForIdle();
+      }
+
+      await deliver('first', a1);
+      expect(await fixture.handler.isReadDelivery('alice', a1), isFalse);
+      await fixture.database.messages.updateStatus(
+        'first',
+        StorageMessageStatus.read,
+      );
+      expect(await fixture.handler.isReadDelivery('alice', a1), isTrue);
+      expect(await fixture.handler.isReadDelivery('other', a1), isFalse);
+      expect(await fixture.handler.isReadDelivery('alice', a2), isFalse);
+      await deliver('second', a2);
+      expect(await fixture.handler.isReadDelivery('alice', a2), isFalse);
+      await fixture.database.messages.delete('first');
+      expect(await fixture.handler.isReadDelivery('alice', a1), isFalse);
+    },
+  );
+
+  test(
     'failed receipt keeps processed token and retry completes without duplicate',
     () async {
       final fixture = await _Fixture.open();

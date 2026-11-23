@@ -62,6 +62,7 @@ import '../media/media_message_service.dart';
 import '../media/media_vault.dart';
 import '../media/native_call_integration.dart';
 import '../media/voice_note_service.dart';
+import '../push/android_call_wake.dart';
 import '../network/network_monitor.dart';
 import '../network/network_resilience.dart';
 import '../network/pinned_web_socket.dart';
@@ -810,6 +811,7 @@ class AppContainer {
         onFailure: reportAsyncFailure,
       );
       resources.register('encrypted-call-signaling', callSignaling.dispose);
+      final blockList = BlockList(database.cryptoState);
       callManager = CallManager(
         session: session,
         signaling: callSignaling,
@@ -837,7 +839,7 @@ class AppContainer {
         preparePrivateGroupCall: preparePrivateGroupCall,
         distributeCallMediaKey: distributeCallMediaKey,
         missedCalls: missedCalls,
-        isBlocked: BlockList(database.cryptoState).isBlockedNow,
+        isBlocked: blockList.isBlockedNow,
         onAsyncFailure: reportAsyncFailure,
       );
       resources.register('call-manager', callManager.dispose);
@@ -962,6 +964,23 @@ class AppContainer {
       // Arama dinleyicisi (CallManager) ve jeton yenileme artik hazir:
       // uyandirma buradan baslatilir.
       if (startVoipPush != null) unawaited(startVoipPush());
+      AndroidCallWakeCoordinator? androidCallWake;
+      if (!kIsWeb && Platform.isAndroid) {
+        androidCallWake = AndroidCallWakeCoordinator(
+          nativeCalls: nativeCalls,
+          session: session,
+          signaling: signaling,
+          refreshToken: authCoordinator.refreshAccessToken,
+          hasIncomingCall: () {
+            final call = callManager.currentSession;
+            return call != null &&
+                !call.isTerminal &&
+                call.direction == CallDirection.incoming;
+          },
+          onAsyncFailure: reportAsyncFailure,
+        )..start();
+        resources.register('android-call-wake', androidCallWake.close);
+      }
       final contacts = ContactService(
         deviceContacts: NativeDeviceContactsGateway(),
         api: privateDirectory,
@@ -997,6 +1016,7 @@ class AppContainer {
         mediaVault: mediaVault,
         onStepFailure: reportAsyncFailure,
       );
+      final iosSoundPolicy = Platform.isIOS ? IosSoundPolicy(session) : null;
       final messageNotifications = MessageNotificationCoordinator(
         incomingMessages: incomingMessages.acceptedMessages,
         mediaMessages: mediaMessages.acceptedMessages,
@@ -1004,6 +1024,12 @@ class AppContainer {
         presenter: notificationPresenter,
         unreadCounts: database.conversations.unreadCounts,
         isUnreadIncoming: database.messages.isUnreadIncoming,
+        clearReadAlerts: iosSoundPolicy == null
+            ? null
+            : (id) => iosSoundPolicy.clearReadAlerts(
+                id,
+                incomingMessages.isReadDelivery,
+              ),
         onAsyncFailure: reportAsyncFailure,
       );
       onStage?.call('message-notifications');
@@ -1020,13 +1046,23 @@ class AppContainer {
           await messageNotifications.waitForIdle();
         }
       });
-      final iosSoundPolicy = Platform.isIOS ? IosSoundPolicy(session) : null;
       if (iosSoundPolicy != null) {
-        Future<void> refreshPolicy() async =>
-            iosSoundPolicy.updateConversations(
-              database.conversations.notificationPreferences(),
-            );
+        Future<void> refreshPolicy() async {
+          final blockedPeerIds = await blockList.all();
+          await iosSoundPolicy.updateConversations(
+            database.conversations.notificationPreferences(),
+            blockedPeerIds: blockedPeerIds,
+          );
+        }
+
         database.conversations.onSoundPolicyChanged = refreshPolicy;
+        blockList.onChanged = refreshPolicy;
+        unawaited(
+          refreshPolicy().catchError(
+            (Object error, StackTrace stack) =>
+                reportAsyncFailure('notification.sound-policy', error, stack),
+          ),
+        );
         final subscription = database.conversations.changes
             .asyncMap((_) => refreshPolicy())
             .listen(
@@ -1039,6 +1075,7 @@ class AppContainer {
             );
         resources.register('notification-sound-policy', () async {
           database.conversations.onSoundPolicyChanged = null;
+          blockList.onChanged = null;
           await subscription.cancel();
         });
       }
@@ -1075,7 +1112,9 @@ class AppContainer {
         // Uyandirma ile arka planda acilan uygulama kendi soketini
         // kapatmasin: teklif o sokete bosaltiliyor ve sunucu onu kuyruktan
         // siliyor.
-        callWakePending: () => voipPushCoordinator?.wakePending ?? false,
+        callWakePending: () =>
+            (voipPushCoordinator?.wakePending ?? false) ||
+            (androidCallWake?.wakePending ?? false),
         foregroundMaintenance: backgroundRuntime.runForegroundMaintenance,
         publishCryptoKeys: preKeyPublisher.publishIfNeeded,
         refreshLocalState: database.refreshFromDisk,
@@ -1240,7 +1279,7 @@ class AppContainer {
         ),
         safety: AbuseReportService(
           submit: authCoordinator.submitAbuseReport,
-          blockList: BlockList(database.cryptoState),
+          blockList: blockList,
           localUserId: () => session.userId,
         ),
         resources: resources,

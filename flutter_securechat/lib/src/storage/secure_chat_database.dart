@@ -758,10 +758,26 @@ class ConversationDao {
     }
   });
   Future<void> update(ConversationEntity conversation) => insert(conversation);
-  Future<void> markAsRead(String conversationId) => _patch(
-    conversationId,
-    (c) => c.copyWith(unreadCount: 0, manuallyUnread: false),
-  );
+  Future<void> markAsRead(String conversationId, {Set<String>? seenIds}) =>
+      _db._write((s) {
+        final chat = s.conversations[conversationId];
+        if (chat == null) return;
+        final remaining = seenIds == null || chat.unreadCount == 0
+            ? 0
+            : s.messages
+                  .select(conversationId: conversationId)
+                  .where(
+                    (row) =>
+                        !row.isOutgoing &&
+                        row.status != StorageMessageStatus.read &&
+                        !seenIds.contains(row.id),
+                  )
+                  .length;
+        s.conversations[conversationId] = chat.copyWith(
+          unreadCount: remaining.clamp(0, chat.unreadCount),
+          manuallyUnread: false,
+        );
+      });
   Future<void> delete(String conversationId) => _db._write((s) {
     s.conversations.remove(conversationId);
     s.messages.removeWhere(conversationId: conversationId);

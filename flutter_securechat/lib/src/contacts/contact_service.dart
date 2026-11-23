@@ -67,19 +67,20 @@ class NativeDeviceContactsGateway implements DeviceContactsGateway {
   @override
   Future<List<DeviceContact>> getAllContacts() async {
     final records = await _bridge.readContacts();
-    return records
-        .map(
-          (record) => DeviceContact(
-            displayName: record['displayName']?.toString() ?? '',
-            phoneNumber: record['phoneNumber']?.toString() ?? '',
-            avatarUri: record['avatarUri']?.toString(),
-          ),
-        )
-        .where(
-          (contact) =>
-              contact.displayName.isNotEmpty && contact.phoneNumber.isNotEmpty,
-        )
-        .toList(growable: false);
+    final contacts = <DeviceContact>[];
+    for (final record in records) {
+      final phone = record['phoneNumber']?.toString().trim() ?? '';
+      if (phone.isEmpty) continue;
+      final name = record['displayName']?.toString().trim() ?? '';
+      contacts.add(
+        DeviceContact(
+          displayName: name.isEmpty ? phone : name,
+          phoneNumber: phone,
+          avatarUri: record['avatarUri']?.toString(),
+        ),
+      );
+    }
+    return contacts;
   }
 }
 
@@ -281,14 +282,21 @@ class ContactService {
   Future<Map<String, DeviceContact>> _readPhonebook() async {
     final ownPhone = _session.phoneNumber;
     final own = ownPhone == null ? '' : normalizePhoneDigits(ownPhone);
-    final byHash = <String, DeviceContact>{};
-    final seen = <String>{own};
+    final byNumber = <String, DeviceContact>{};
     for (final contact in await _deviceContacts.getAllContacts()) {
       final digits = normalizePhoneDigits(contact.phoneNumber);
-      if (digits.length < 8 || !seen.add(digits)) continue;
-      byHash[await hashPhoneNumber(digits)] = contact;
+      if (digits.length < 8 || digits == own) continue;
+      final existing = byNumber[digits];
+      if (existing == null ||
+          (existing.displayName == existing.phoneNumber &&
+              contact.displayName != contact.phoneNumber)) {
+        byNumber[digits] = contact;
+      }
     }
-    return byHash;
+    return {
+      for (final entry in byNumber.entries)
+        await hashPhoneNumber(entry.key): entry.value,
+    };
   }
 
   /// Read the current address book before displaying cached automatic matches.
@@ -325,6 +333,17 @@ class ContactService {
       throw const PrivateDirectoryException('Directory account changed.');
     }
     onPhonebookRead?.call(Map.unmodifiable(byHash));
+    // Bir başka ekrandan ya da uygulama yeniden açıldığında başlayan eşleme de aynı süreye uyar.
+    final retryKey = 'directory-sync-retry-until:$userId';
+    final retryAt = int.tryParse(_database.cryptoState.getNow(retryKey) ?? '');
+    final nowMs = _now().millisecondsSinceEpoch;
+    if (retryAt != null && retryAt > nowMs) {
+      throw PrivateDirectoryException(
+        'Private directory rate limited.',
+        statusCode: 429,
+        retryAfter: Duration(milliseconds: retryAt - nowMs),
+      );
+    }
     final hashes = byHash.keys.toSet();
     final last = _lastDiscoveryAt;
     final reuse =
@@ -355,7 +374,18 @@ class ContactService {
           RegisteredUserMatch(userId: c.id, phoneHash: c.phoneHash),
       ];
     } else {
-      matches = await _discover(byHash.keys.toList(), token, userId);
+      try {
+        matches = await _discover(byHash.keys.toList(), token, userId);
+      } on PrivateDirectoryException catch (error) {
+        final delay = error.retryAfter;
+        if (error.statusCode == 429 && delay != null) {
+          await _database.cryptoState.put(
+            retryKey,
+            _now().add(delay).millisecondsSinceEpoch.toString(),
+          );
+        }
+        rethrow;
+      }
     }
     final registered = [
       for (final match in matches)

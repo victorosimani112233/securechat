@@ -92,10 +92,12 @@ internal class ApnsVoipPushSender internal constructor(
      * calar, yalniz turu Dart baglanana kadar bilemez.
      */
     fun send(deviceToken: String, hint: String?, ttlSeconds: Long, ring: String? = null): Outcome {
-        require(ttlSeconds in 1..3600) { "VoIP push TTL out of range" }
-        val expiration = nowMillis() / 1000 + ttlSeconds
+        require(ttlSeconds in 0..3600) { "VoIP push TTL out of range" }
+        // Apple VoIP rehberi: apns-expiration=0 push'un hemen denenmesini ve
+        // cevrimdisi cihaza sonradan hayalet cagri olarak saklanmamasini saglar.
+        val expiration = if (ttlSeconds == 0L) 0L else nowMillis() / 1000 + ttlSeconds
         val first = attempt(deviceToken, hint, expiration, ring, renewToken = false)
-        if (!first.retry || nowMillis() / 1000 >= expiration) return first.outcome
+        if (!first.retry || (expiration > 0L && nowMillis() / 1000 >= expiration)) return first.outcome
         return attempt(deviceToken, hint, expiration, ring, renewToken = first.expiredToken).outcome
     }
 

@@ -45,10 +45,16 @@ class SecureChatFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
             MessageDigest.getInstance("SHA-256").digest(messageId.toByteArray(Charsets.UTF_8)),
             Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         )
+        val hintCallId = PushHintCipher.openCallReference(key, intent.getStringExtra("r"))
+            ?: "push:$opaqueId"
+        if (NativeCallRegistry.isEndedOffer(hintCallId)) {
+            Log.i(LOG_TAG, "wake_ended_offer_ignored")
+            return
+        }
         SecureChatNativeCallController.reportIncoming(
             context,
             NativeCallInfo(
-                callId = "push:$opaqueId",
+                callId = hintCallId,
                 peerId = "private",
                 peerName = "Elçim araması",
                 hasVideo = false,
@@ -56,6 +62,9 @@ class SecureChatFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
             ),
             fromPushHint = true
         )
+        // Ana Flutter motoru arka planda canliysa teklifi hemen cozup
+        // bildirimi gercek arayan adiyla guncellemesi icin uyandirilir.
+        NativeCallRegistry.emitWake(hintCallId)
     }
 
     private companion object {

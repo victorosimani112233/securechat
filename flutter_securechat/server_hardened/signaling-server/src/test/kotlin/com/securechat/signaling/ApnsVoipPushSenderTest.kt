@@ -87,6 +87,27 @@ class ApnsVoipPushSenderTest {
     }
 
     @Test
+    fun `ttlSeconds zero sends exact apns-expiration zero header and still retries transient error once`() {
+        var attempts = 0
+        val captured = mutableListOf<ApnsVoipPushSender.Request>()
+        val transport = ApnsVoipPushSender.Transport { request ->
+            captured.add(request)
+            attempts++
+            if (attempts == 1) throw java.io.IOException("GOAWAY")
+            ApnsVoipPushSender.Response(200, "")
+        }
+        val sender = ApnsVoipPushSender(config(), transport) { 1_800_000_000_000L }
+
+        assertEquals(
+            ApnsVoipPushSender.Outcome.DELIVERED,
+            sender.send("device-token-abc", "sealed-hint", ttlSeconds = 0),
+        )
+        assertEquals(2, attempts)
+        assertEquals("0", captured.first().headers.getValue("apns-expiration"))
+        assertEquals("0", captured.last().headers.getValue("apns-expiration"))
+    }
+
+    @Test
     fun `the provider token is a signed ES256 JWT with the key id and team`() {
         val recorder = Recorder(ok())
         val sender = ApnsVoipPushSender(config(), recorder)

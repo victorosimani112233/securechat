@@ -372,6 +372,27 @@ class PluginLocalNotificationPresenter
   }
 }
 
+enum LocalNotificationOutcome {
+  shownInApp,
+  shownPlatform,
+  suppressedSystemAlert,
+  suppressedActiveChat,
+  suppressedAlreadyRead,
+  suppressedExpired,
+}
+
+class LocalNotificationTraceEntry {
+  const LocalNotificationTraceEntry({
+    required this.outcome,
+    required this.timestampMs,
+    this.silent = false,
+  });
+
+  final LocalNotificationOutcome outcome;
+  final int timestampMs;
+  final bool silent;
+}
+
 class MessageNotificationCoordinator {
   MessageNotificationCoordinator({
     required Stream<IncomingMessageEvent> incomingMessages,
@@ -382,19 +403,24 @@ class MessageNotificationCoordinator {
     this.isUnreadIncoming,
     ServiceStrings? strings,
     Future<Map<String, int>> Function()? unreadCounts,
+    Future<void> Function(String conversationId)? clearReadAlerts,
     AsyncOperationFailureHandler? onAsyncFailure,
+    DateTime Function() now = DateTime.now,
   }) : _incomingMessages = incomingMessages,
        _mediaMessages = mediaMessages,
        _session = session,
        _presenter = presenter,
        _systemShowsMessageAlert = systemShowsMessageAlert,
        _unreadCounts = unreadCounts,
+       _clearReadAlerts = clearReadAlerts,
+       _now = now,
        _strings =
            strings ??
            ServiceStrings(languageCode: () async => session.languagePreference),
        _operations = AsyncOperationTracker(onFailure: onAsyncFailure);
 
   static const privacyNotificationId = 104729;
+  static const maxTraceEntries = 32;
 
   final Stream<IncomingMessageEvent> _incomingMessages;
   final Stream<IncomingMessageEvent>? _mediaMessages;
@@ -405,19 +431,41 @@ class MessageNotificationCoordinator {
   isUnreadIncoming;
   final ServiceStrings _strings;
   final Future<Map<String, int>> Function()? _unreadCounts;
+  final Future<void> Function(String conversationId)? _clearReadAlerts;
+  final DateTime Function() _now;
   final AsyncOperationTracker _operations;
   Future<void> _operationTail = Future<void>.value();
   final _counts = <String, int>{};
+  final _recentTraces = <LocalNotificationTraceEntry>[];
   StreamSubscription<IncomingMessageEvent>? _messageSubscription;
   StreamSubscription<IncomingMessageEvent>? _mediaSubscription;
   StreamSubscription<NotificationDismissal>? _dismissSubscription;
   bool _isForeground = true;
   bool Function(LocalMessageNotification)? presentInApp;
+  void Function(String conversationId)? dismissInApp;
   String? _activeConversationId;
   Object? _activeConversationOwner;
   bool _disposed = false;
 
   Stream<String> get taps => _presenter.taps;
+
+  /// Kisisel veri tasimayan son yerel sunum kararlari; APNs jenerik uyarisiyla
+  /// yerel bildirimi ayirt etmek icin tutulur.
+  List<LocalNotificationTraceEntry> get recentTraces =>
+      List.unmodifiable(_recentTraces);
+
+  void _recordTrace(LocalNotificationOutcome outcome, {bool silent = false}) {
+    if (_recentTraces.length >= maxTraceEntries) {
+      _recentTraces.removeAt(0);
+    }
+    _recentTraces.add(
+      LocalNotificationTraceEntry(
+        outcome: outcome,
+        timestampMs: _now().millisecondsSinceEpoch,
+        silent: silent,
+      ),
+    );
+  }
 
   Future<void> start() async {
     if (_disposed) {
@@ -433,9 +481,16 @@ class MessageNotificationCoordinator {
     if (_disposed) return;
     // An APNs message alert may wake a batch containing a private invitation.
     // Only this device can display that invitation after authenticating it.
-    if (_systemShowsMessageAlert && !event.isGroupInvitation) return;
-    // Visibility belongs to arrival time, not the time a queued show runs.
-    if (_isForeground && _activeConversationId == event.conversationId) return;
+    if (_systemShowsMessageAlert && !event.isGroupInvitation) {
+      _recordTrace(LocalNotificationOutcome.suppressedSystemAlert);
+      return;
+    }
+    // Visibility at arrival immediately drops messages already on screen; a
+    // second check before presentation also suppresses chats opened mid-flight.
+    if (_isForeground && _activeConversationId == event.conversationId) {
+      _recordTrace(LocalNotificationOutcome.suppressedActiveChat);
+      return;
+    }
     _enqueue('notification.present-message', () => _onMessage(event));
   }
 
@@ -449,9 +504,21 @@ class MessageNotificationCoordinator {
     }
   }
 
+  void markConversationRead(String conversationId) {
+    final clear = _clearReadAlerts;
+    if (_disposed || clear == null || conversationId.isEmpty) return;
+    _enqueue(
+      'notification.clear-read-remote-alerts',
+      () => clear(conversationId),
+    );
+  }
+
   void setActiveConversation(String? conversationId, {Object? owner}) {
     _activeConversationId = conversationId;
     _activeConversationOwner = owner;
+    if (conversationId != null && _isForeground) {
+      dismissInApp?.call(conversationId);
+    }
   }
 
   void clearActiveConversation(Object owner) {
@@ -461,16 +528,30 @@ class MessageNotificationCoordinator {
   }
 
   Future<void> _onMessage(IncomingMessageEvent event) async {
-    if (event.expired) return;
+    if (event.expired) {
+      _recordTrace(LocalNotificationOutcome.suppressedExpired);
+      return;
+    }
+    if (_isForeground && _activeConversationId == event.conversationId) {
+      _recordTrace(LocalNotificationOutcome.suppressedActiveChat);
+      return;
+    }
     final unreadCounts = _unreadCounts;
     if (unreadCounts != null) {
       // Background isolates are recreated between pushes; their counters cannot
       // be the source of truth for an aggregate across different conversations.
       final unread = await unreadCounts();
+      if (_isForeground && _activeConversationId == event.conversationId) {
+        _recordTrace(LocalNotificationOutcome.suppressedActiveChat);
+        return;
+      }
       _counts
         ..clear()
         ..addEntries(unread.entries.where((entry) => entry.value > 0));
-      if (!_counts.containsKey(event.conversationId)) return;
+      if (!_counts.containsKey(event.conversationId)) {
+        _recordTrace(LocalNotificationOutcome.suppressedAlreadyRead);
+        return;
+      }
     } else {
       _counts[event.conversationId] = (_counts[event.conversationId] ?? 0) + 1;
     }
@@ -490,12 +571,37 @@ class MessageNotificationCoordinator {
     final body = privacy
         ? (await _strings.load()).notification_private_summary(total, chatCount)
         : event.preview;
-    if (event.expired) return;
+    void rollbackInMemoryCount() {
+      if (unreadCounts != null) return;
+      final remaining = (_counts[event.conversationId] ?? 1) - 1;
+      if (remaining <= 0) {
+        _counts.remove(event.conversationId);
+      } else {
+        _counts[event.conversationId] = remaining;
+      }
+    }
+
+    if (event.expired) {
+      rollbackInMemoryCount();
+      _recordTrace(LocalNotificationOutcome.suppressedExpired);
+      return;
+    }
+    // Kullanici okunmamis sorgusu veya dil yuklemesi surerken bu sohbeti
+    // actiysa, zaten baktigi sohbetin ustune balon ya da bildirim cikarilmaz.
+    if (_isForeground && _activeConversationId == event.conversationId) {
+      rollbackInMemoryCount();
+      _recordTrace(LocalNotificationOutcome.suppressedActiveChat);
+      return;
+    }
     // Conversation totals may still include a newer message when this event
     // reaches the front of the presentation queue.
     if (!event.isGroupInvitation &&
-        isUnreadIncoming?.call(event.conversationId, event.messageId) == false)
+        isUnreadIncoming?.call(event.conversationId, event.messageId) ==
+            false) {
+      rollbackInMemoryCount();
+      _recordTrace(LocalNotificationOutcome.suppressedAlreadyRead);
       return;
+    }
     final notification = LocalMessageNotification(
       id: privacy ? privacyNotificationId : _stableId(event.conversationId),
       title: privacy ? 'Elçim' : event.title,
@@ -509,8 +615,12 @@ class MessageNotificationCoordinator {
       hideOnLockScreen: privacy,
       sound: preference.asset,
     );
-    if (_isForeground && presentInApp?.call(notification) == true) return;
+    if (_isForeground && presentInApp?.call(notification) == true) {
+      _recordTrace(LocalNotificationOutcome.shownInApp, silent: silent);
+      return;
+    }
     await _presenter.show(notification);
+    _recordTrace(LocalNotificationOutcome.shownPlatform, silent: silent);
   }
 
   Future<void> clear() async {

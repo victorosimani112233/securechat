@@ -11,9 +11,10 @@ import '../storage/secure_chat_database.dart';
 /// Kayit SQLCipher'li `cryptoState` alaninda durur; ana uygulama ve arka plan
 /// isolate'i ayni veritabanini okudugu icin iki tarafta da gecerlidir.
 class BlockList {
-  BlockList(this._state);
+  BlockList(this._state, {this.onChanged});
 
   final CryptoStateDao _state;
+  Future<void> Function()? onChanged;
 
   static const _prefix = 'blocked_user:';
 
@@ -24,10 +25,15 @@ class BlockList {
   bool isBlockedNow(String userId) =>
       userId.isNotEmpty && _state.getNow('$_prefix$userId') != null;
 
-  Future<void> block(String userId) =>
-      _state.put('$_prefix$userId', DateTime.now().toUtc().toIso8601String());
+  Future<void> block(String userId) async {
+    await _state.put('$_prefix$userId', DateTime.now().toUtc().toIso8601String());
+    await onChanged?.call();
+  }
 
-  Future<void> unblock(String userId) => _state.delete('$_prefix$userId');
+  Future<void> unblock(String userId) async {
+    await _state.delete('$_prefix$userId');
+    await onChanged?.call();
+  }
 
   /// Engellenen kullanici kimlikleri, en son engellenen basta.
   Future<List<String>> all() async {

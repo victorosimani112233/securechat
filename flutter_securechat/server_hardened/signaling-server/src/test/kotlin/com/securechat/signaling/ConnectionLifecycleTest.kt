@@ -4,10 +4,14 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketExtension
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
@@ -39,8 +43,12 @@ class ConnectionLifecycleTest {
         override val extensions: List<WebSocketExtension<*>> = emptyList()
         override var maxFrameSize: Long = Long.MAX_VALUE
         override var masking: Boolean = false
+        var pauseNextSend: CompletableDeferred<Unit>? = null
 
         override suspend fun send(frame: Frame) {
+            val pause = pauseNextSend
+            pauseNextSend = null
+            pause?.await()
             outgoing.trySend(frame)
         }
 
@@ -102,6 +110,73 @@ class ConnectionLifecycleTest {
         manager.removeConnection(user, session)
 
         assertFalse(manager.isOnline(user))
+    }
+
+    @Test
+    fun `replaced socket loses foreground presence until the new socket declares it`() = runBlocking {
+        val old = FakeSession()
+        val replacement = FakeSession()
+        val watcher = FakeSession()
+        val watcherId = UUID.randomUUID().toString()
+        fun nextOnline(): Boolean {
+            val frame = watcher.outgoing.tryReceive().getOrNull() as? Frame.Text
+            assertNotNull(frame, "An open chat must receive presence changes without resubscribing")
+            val state = Json.parseToJsonElement(requireNotNull(frame).readText()).jsonObject
+            assertEquals(0L, state.getValue("lastSeen").jsonPrimitive.long)
+            return state.getValue("isOnline").jsonPrimitive.boolean
+        }
+
+        manager.addConnection(user, old)
+        manager.addConnection(watcherId, watcher)
+        manager.handlePresenceUpdate(user, true, hideLastSeen = true, sourceSession = old)
+        manager.subscribePresence(watcherId, user)
+        assertTrue(nextOnline())
+
+        manager.addConnection(user, replacement)
+        assertFalse(nextOnline())
+        manager.handlePresenceUpdate(user, true, sourceSession = old)
+        manager.subscribePresence(watcherId, user)
+        assertFalse(nextOnline())
+
+        manager.handlePresenceUpdate(user, true, hideLastSeen = true, sourceSession = replacement)
+        assertTrue(nextOnline())
+        manager.removeConnection(user, old)
+        manager.subscribePresence(watcherId, user)
+        assertTrue(nextOnline())
+        assertTrue(watcher.outgoing.tryReceive().isFailure)
+    }
+
+    @Test
+    fun `a slow viewer neither blocks admission nor receives stale offline after new foreground`() = runBlocking {
+        withTimeout(5_000) {
+            val watcherId = UUID.randomUUID().toString()
+            val watcher = FakeSession()
+            val old = FakeSession()
+            val replacement = FakeSession()
+            manager.addConnection(watcherId, watcher)
+            manager.addConnection(user, old)
+            manager.handlePresenceUpdate(user, true, sourceSession = old)
+            manager.subscribePresence(watcherId, user)
+            watcher.outgoing.receive()
+
+            val release = CompletableDeferred<Unit>()
+            watcher.pauseNextSend = release
+            try {
+                assertTrue(manager.addConnection(user, replacement))
+                val visible = async(start = CoroutineStart.UNDISPATCHED) {
+                    manager.handlePresenceUpdate(user, true, sourceSession = replacement)
+                }
+                release.complete(Unit)
+                visible.await()
+                val updates = List(2) {
+                    val frame = watcher.outgoing.receive() as Frame.Text
+                    Json.parseToJsonElement(frame.readText()).jsonObject.getValue("isOnline").jsonPrimitive.boolean
+                }
+                assertEquals(listOf(false, true), updates)
+            } finally {
+                release.complete(Unit)
+            }
+        }
     }
 
     @Test

@@ -49,7 +49,6 @@ class _ContactsScreenState extends State<ContactsScreen>
   String? _userId;
   int _refresh = 0;
   Timer? _retry;
-  DateTime? _retryAt;
 
   @override
   void initState() {
@@ -65,7 +64,6 @@ class _ContactsScreenState extends State<ContactsScreen>
     if (_service == service && _userId == container.session.userId) return;
     _refresh++;
     _retry?.cancel();
-    _retryAt = null;
     _service = service;
     _userId = container.session.userId;
     _registered = service?.watchRegistered();
@@ -421,12 +419,10 @@ class _ContactsScreenState extends State<ContactsScreen>
   }
 
   /// Ekran acilisinda [force] yok: kisa surede ve rehber degismeden
-  /// tekrarlanan eslesme sunucuya gitmez. Yenile dugmesi her zaman gider.
+  /// tekrarlanan eslesme sunucuya gitmez. Elle yenileme de Retry-After'a uyar.
   Future<void> _syncContacts({bool force = false}) async {
     final service = _service;
     if (!widget.active || service == null || _syncing) return;
-    final retryAt = _retryAt;
-    if (retryAt != null && DateTime.now().isBefore(retryAt)) return;
     final refresh = ++_refresh;
     setState(() {
       _syncing = true;
@@ -447,10 +443,8 @@ class _ContactsScreenState extends State<ContactsScreen>
         setState(() => _failure = _presentFailure(error));
         if (error is PrivateDirectoryException && error.retryAfter != null) {
           final delay = error.retryAfter!;
-          _retryAt = DateTime.now().add(delay);
           _retry?.cancel();
           _retry = Timer(delay, () {
-            _retryAt = null;
             if (mounted &&
                 widget.active &&
                 WidgetsBinding.instance.lifecycleState ==

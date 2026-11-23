@@ -208,11 +208,11 @@ class ProfileNameSharingService {
     }
   }
 
-  /// Kullanicinin ad vermedigi, yalniz numarayla eklenmis kisi kaydi.
+  /// Kullanicinin ad vermedigi (numarayla eklenmis ya da rehberde adsiz
+  /// kaydedilmis) kisi kaydi.
   static bool isUnnamedContact(ContactEntity contact) =>
-      contact.addedManually &&
-      (contact.displayName.trim().isEmpty ||
-          contact.displayName.trim() == contact.phoneNumber.trim());
+      contact.displayName.trim().isEmpty ||
+      contact.displayName.trim() == contact.phoneNumber.trim();
 
   /// Kisi kaydi olmayan karsi taraf icin "~Ad" etiketi; yoksa null.
   ///

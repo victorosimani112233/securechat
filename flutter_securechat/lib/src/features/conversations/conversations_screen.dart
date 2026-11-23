@@ -1128,7 +1128,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
               onTap: () async {
                 Navigator.pop(sheetContext);
                 if (conversation.hasUnread) {
-                  await repo.markConversationRead(conversation.id);
+                  final container = AppContainerScope.of(context);
+                  final receipts = container.readReceiptRuntime?.service;
+                  if (receipts != null) {
+                    await receipts.markConversationRead(conversation.id);
+                  } else {
+                    await repo.markConversationRead(conversation.id);
+                  }
+                  container.notificationRuntime?.coordinator
+                      .markConversationRead(conversation.id);
                 } else {
                   await repo.setManuallyUnread(conversation.id, true);
                 }

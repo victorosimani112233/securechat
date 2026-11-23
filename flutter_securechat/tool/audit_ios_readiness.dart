@@ -13,6 +13,7 @@ const dartBridgeSources = [
   // kontrolunun disinda kaldi: iOS tarafinda metot hic yokken audit
   // "iOS method eslesmesi: 30/30" diyordu.
   'lib/src/push/push_service.dart',
+  'lib/src/notifications/ios_sound_policy.dart',
 ];
 
 const _androidOnlyMethods = {
@@ -24,6 +25,9 @@ const _androidOnlyMethods = {
 const _iosOnlyMethods = {
   'getVoipPushToken',
   'drainVoipPushes',
+  'publishSoundPolicy',
+  'getDeliveredMessageTokens',
+  'removeReadMessageAlerts',
   'acquireChatCaptureCover',
   'releaseChatCaptureCover',
 };
@@ -113,7 +117,9 @@ IosReadinessResult auditIosReadiness(Directory root) {
     r'^\s*"([^"]+)"\s*->',
     multiLine: true,
   ).allMatches(kotlin).map((match) => match[1]!).toSet();
-  final iosExpected = dartMethods.difference(_androidOnlyMethods);
+  // These two native diagnostic calls are also available to device test tools.
+  final iosExpected = dartMethods.difference(_androidOnlyMethods)
+    ..addAll({'readAlertReceipts', 'clearAlertReceipts'});
   final iosMissing = iosExpected.difference(swiftMethods);
   final iosUnexpected = swiftMethods.difference(iosExpected);
   final androidExpected = dartMethods.difference(_iosOnlyMethods);
@@ -130,9 +136,7 @@ IosReadinessResult auditIosReadiness(Directory root) {
   // CXProviderConfiguration.includesCallsInRecents varsayilani `true`:
   // aramalar iPhone Telefon > Son Aramalar'a duser ve iCloud'a senkronlanir,
   // yani cagri metadata'si cihazin disina cikar. Sessizce geri donmesin.
-  if (!RegExp(
-    r'includesCallsInRecents\s*=\s*false',
-  ).hasMatch(swift)) {
+  if (!RegExp(r'includesCallsInRecents\s*=\s*false').hasMatch(swift)) {
     failures.add(
       'CallKit aramalari iPhone Son Aramalar listesine ve iCloud\'a sizar: '
       'includesCallsInRecents = false eksik',

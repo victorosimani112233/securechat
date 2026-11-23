@@ -147,12 +147,20 @@ class VoipPushCoordinator {
     bool Function()? hasIncomingCall,
     AsyncOperationFailureHandler? onAsyncFailure,
     DateTime Function() now = DateTime.now,
+    this.retryDelays = const [
+      Duration(seconds: 2),
+      Duration(seconds: 5),
+      Duration(seconds: 15),
+      Duration(seconds: 30),
+      Duration(minutes: 2),
+    ],
   }) : _transport = transport,
        _api = api,
        _session = session,
        _signaling = signaling,
        _refreshToken = refreshToken,
        _hasIncomingCall = hasIncomingCall,
+       _onAsyncFailure = onAsyncFailure,
        _now = now,
        _operations = AsyncOperationTracker(onFailure: onAsyncFailure);
 
@@ -169,11 +177,28 @@ class VoipPushCoordinator {
   /// verilmezse sunucu 1008 ile kapattiginda jeton bir daha yenilenemez.
   final AccessTokenProvider? _refreshToken;
   final bool Function()? _hasIncomingCall;
+  final AsyncOperationFailureHandler? _onAsyncFailure;
   final DateTime Function() _now;
   final AsyncOperationTracker _operations;
+  final List<Duration> retryDelays;
 
   StreamSubscription<String>? _tokenSubscription;
   StreamSubscription<VoipCallWake>? _wakeSubscription;
+  StreamSubscription<SignalingStatus>? _statusSubscription;
+  bool _wasSignalingConnected = false;
+  Timer? _registrationRetry;
+  Future<void> _registrationTail = Future.value();
+  int _tokenGeneration = 0;
+
+  // The server has one registration per account. Finish an older write before
+  // sending its replacement, including unregister on token invalidation.
+  Future<bool> _queueRegistration(Future<bool> Function() operation) {
+    final next = _registrationTail.then((_) => operation());
+    _registrationTail = next.then<void>((_) {}, onError: (_, _) {});
+    return next;
+  }
+
+  int _attempt = 0;
   final PushHintKeyProvider hintKeys;
   (String, String, String?)? _registeredToken;
   DateTime? _registeredAt;
@@ -181,6 +206,8 @@ class VoipPushCoordinator {
 
   Future<void> initialize() async {
     if (_closed) throw StateError('VoIP push coordinator is closed');
+    _wasSignalingConnected = _signaling.currentStatus.isConnected;
+    _statusSubscription ??= _signaling.statuses.listen(_onSignalingStatus);
     _tokenSubscription ??= _transport.tokenUpdates.listen((token) {
       _operations.run('voip.token-update', _applyToken(token));
     });
@@ -198,6 +225,14 @@ class VoipPushCoordinator {
     await refreshRegistration();
   }
 
+  void _onSignalingStatus(SignalingStatus status) {
+    final reconnected = status.isConnected && !_wasSignalingConnected;
+    _wasSignalingConnected = status.isConnected;
+    if (!reconnected || _closed || !_session.isLoggedIn) return;
+    if (_registeredToken?.$1 == _session.userId) return;
+    _operations.run('voip.reconnect-refresh', refreshRegistration());
+  }
+
   Future<List<VoipCallWake>> _drainPendingWakes() async {
     try {
       return await _transport.drainPendingWakes();
@@ -206,81 +241,194 @@ class VoipPushCoordinator {
     }
   }
 
+  Future<String?> _readCurrentToken() async {
+    try {
+      return await _transport.currentToken();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Her acilista cagrilir: native tarafin elindeki token sunucuyla
   /// karsilastirilir. Token olayi yalniz degisiminde geldigi icin tek
   /// basina yeterli degil.
   Future<bool> refreshRegistration() async {
-    final token = await _transport.currentToken();
-    if (token == null || token.isEmpty) return false;
+    _cancelRetry();
+    _attempt = 0;
+    final generation = _tokenGeneration;
+    final token = await _readCurrentToken();
+    if (generation != _tokenGeneration || token == null || token.isEmpty)
+      return false;
     return registerToken(token);
   }
 
   Future<bool> registerToken(String token) async {
     final userId = _session.userId;
     final accessToken = _session.accessToken;
-    if (userId == null || accessToken == null || accessToken.isEmpty) {
+    if (_closed ||
+        userId == null ||
+        accessToken == null ||
+        accessToken.isEmpty) {
       return false;
     }
-    String? key;
+    final generation = _tokenGeneration;
+    bool isCurrent() =>
+        !_closed && _session.userId == userId && generation == _tokenGeneration;
+    return _queueRegistration(() async {
+      if (!isCurrent()) return false;
+      String? key;
+      try {
+        key = await hintKeys.getOrCreateKey();
+      } catch (_) {
+        // Register a reachable call token even before iOS unlocks the Keychain.
+      }
+      if (!isCurrent()) return false;
+      final device = (userId, token, key);
+      final last = _registeredAt;
+      if (_registeredToken == device &&
+          last != null &&
+          _now().difference(last) < registrationRefreshInterval) {
+        _cancelRetry();
+        _attempt = 0;
+        return true;
+      }
+      PushRegistrationOutcome outcome;
+      try {
+        outcome = await _api.registerVoipOutcome(
+          userId: userId,
+          token: token,
+          accessToken: accessToken,
+          pushHintKey: key,
+          onUnauthorized: () async {
+            if (!isCurrent()) return null;
+            final fresh = _session.accessToken != accessToken
+                ? _session.accessToken
+                : await _refreshToken?.call();
+            return await _readCurrentToken() == token && isCurrent()
+                ? fresh
+                : null;
+          },
+        );
+      } catch (error, stackTrace) {
+        await _reportFailure('voip.register-token', error, stackTrace);
+        outcome = PushRegistrationOutcome.transientFailure;
+      }
+      if (!isCurrent()) return false;
+      if (outcome == PushRegistrationOutcome.registered) {
+        _cancelRetry();
+        _attempt = 0;
+        _registeredToken = device;
+        _registeredAt = _now();
+        return true;
+      }
+      if (outcome == PushRegistrationOutcome.transientFailure) {
+        await _scheduleRetryIfCurrent(userId: userId, token: token);
+      }
+      return false;
+    });
+  }
+
+  Future<void> _scheduleRetryIfCurrent({
+    required String userId,
+    required String token,
+  }) async {
+    if (_closed ||
+        _registrationRetry != null ||
+        _attempt >= retryDelays.length ||
+        _session.userId != userId ||
+        _session.accessToken == null ||
+        _session.accessToken!.isEmpty) {
+      return;
+    }
+    final generation = _tokenGeneration;
+    final current = await _readCurrentToken();
+    if (generation != _tokenGeneration ||
+        _closed ||
+        _registrationRetry != null ||
+        _session.userId != userId ||
+        current != token) {
+      return;
+    }
+    final delay = retryDelays[_attempt++];
+    _trace('registration retry scheduled; attempt=$_attempt');
+    _registrationRetry = Timer(delay, () {
+      _registrationRetry = null;
+      if (_closed || _session.userId != userId) return;
+      _operations.run(
+        'voip.retry-registration',
+        _retryToken(userId: userId, token: token),
+      );
+    });
+  }
+
+  Future<void> _retryToken({
+    required String userId,
+    required String token,
+  }) async {
+    if (_closed || _session.userId != userId) return;
+    final generation = _tokenGeneration;
+    if (await _readCurrentToken() != token || generation != _tokenGeneration)
+      return;
+    await registerToken(token);
+  }
+
+  void _cancelRetry() {
+    _registrationRetry?.cancel();
+    _registrationRetry = null;
+  }
+
+  Future<void> _reportFailure(
+    String operation,
+    Object error,
+    StackTrace stackTrace,
+  ) async {
+    debugPrint('VOIP-FAIL [$operation]: ${error.runtimeType}');
+    final handler = _onAsyncFailure;
+    if (handler == null) return;
     try {
-      key = await hintKeys.getOrCreateKey();
+      await handler(operation, error, stackTrace);
     } catch (_) {
-      // Register a reachable call token even before iOS unlocks the Keychain.
+      // Diagnostics must never replace a recoverable registration failure.
     }
-    final device = (userId, token, key);
-    final last = _registeredAt;
-    if (_registeredToken == device &&
-        last != null &&
-        _now().difference(last) < registrationRefreshInterval) {
-      return true;
-    }
-    final registered = await _api.registerVoip(
-      userId: userId,
-      token: token,
-      accessToken: accessToken,
-      pushHintKey: key,
-      onUnauthorized: () async {
-        if (_closed || _session.userId != userId) return null;
-        final fresh = _session.accessToken != accessToken
-            ? _session.accessToken
-            : await _refreshToken?.call();
-        return !_closed &&
-                _session.userId == userId &&
-                await _transport.currentToken() == token
-            ? fresh
-            : null;
-      },
-    );
-    if (registered && _session.userId == userId) {
-      _registeredToken = device;
-      _registeredAt = _now();
-    }
-    return registered;
   }
 
   Future<bool> unregister() async {
+    ++_tokenGeneration;
+    _registeredToken = null;
+    _registeredAt = null;
+    _cancelRetry();
+    _attempt = 0;
     final userId = _session.userId;
     final accessToken = _session.accessToken;
     if (userId == null || accessToken == null || accessToken.isEmpty) {
       return false;
     }
-    final removed = await _api.unregisterVoip(
-      userId: userId,
-      accessToken: accessToken,
-    );
-    if (removed) {
-      _registeredToken = null;
-      _registeredAt = null;
-    }
-    return removed;
+    return _queueRegistration(() async {
+      try {
+        return await _api.unregisterVoip(
+          userId: userId,
+          accessToken: accessToken,
+        );
+      } catch (error, stackTrace) {
+        await _reportFailure('voip.unregister-token', error, stackTrace);
+        return false;
+      }
+    });
   }
 
   Future<void> _applyToken(String token) async {
+    _cancelRetry();
+    _attempt = 0;
     // Bos token native tarafin "kayit gecersizlesti" bildirimidir; olu bir
     // satiri birakmak her aramada bosa bir APNs istegi demek.
     if (token.isEmpty) {
       await unregister();
       return;
+    }
+    ++_tokenGeneration;
+    if (_registeredToken?.$2 != token) {
+      _registeredToken = null;
+      _registeredAt = null;
     }
     await registerToken(token);
   }
@@ -415,10 +563,14 @@ class VoipPushCoordinator {
 
   Future<void> close() async {
     _closed = true;
+    _cancelRetry();
+    await _statusSubscription?.cancel();
     await _tokenSubscription?.cancel();
     await _wakeSubscription?.cancel();
+    _statusSubscription = null;
     _tokenSubscription = null;
     _wakeSubscription = null;
     await _operations.close();
+    await _registrationTail;
   }
 }

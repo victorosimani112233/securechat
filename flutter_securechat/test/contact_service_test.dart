@@ -5,6 +5,7 @@ import 'package:flutter_securechat/src/auth/phone_privacy.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
 import 'package:flutter_securechat/src/groups/private_group_control.dart';
 import 'package:flutter_securechat/src/network/network_resilience.dart';
+import 'package:flutter_securechat/src/platform/native_bridge.dart';
 import 'package:flutter_securechat/src/services/signaling_service.dart';
 import 'package:flutter_securechat/src/contacts/contact_service.dart';
 import 'package:flutter_securechat/src/contacts/private_contact_discovery.dart';
@@ -15,6 +16,94 @@ import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'phone-only native contacts match locally and prefer a saved name',
+    () async {
+      final fixture = await _openFixture();
+      addTearDown(fixture.close);
+      final first = await hashPhoneNumber('05551234567');
+      final second = await hashPhoneNumber('05320000000');
+      final api = _FakeDiscoveryApi([
+        RegisteredUserMatch(userId: 'unnamed', phoneHash: first),
+        RegisteredUserMatch(userId: 'named', phoneHash: second),
+      ]);
+      final service = ContactService(
+        deviceContacts: NativeDeviceContactsGateway(bridge: _PhonebookBridge()),
+        api: api,
+        database: fixture.database,
+        session: SessionStore(userId: 'me', accessToken: 'access'),
+      );
+
+      final matches = await service.importAndDiscover();
+      expect(api.receivedHashes, unorderedEquals([first, second]));
+      expect(
+        {for (final c in matches) c.id: c.displayName},
+        {'unnamed': '0555 123 45 67', 'named': 'Ada'},
+      );
+      expect(await fixture.database.contacts.getRegisteredCount(), 2);
+    },
+  );
+
+  test(
+    'queued and forced syncs respect the account retry deadline but reread the phonebook',
+    () async {
+      final fixture = await _openFixture();
+      addTearDown(fixture.close);
+      final hash = await hashPhoneNumber('05551234567');
+      final api =
+          _FakeDiscoveryApi([
+              RegisteredUserMatch(userId: 'alice', phoneHash: hash),
+            ])
+            ..errorOnce = const PrivateDirectoryException(
+              'slow down',
+              statusCode: 429,
+              retryAfter: Duration(seconds: 10),
+            );
+      var now = DateTime.utc(2026, 1, 1);
+      final session = SessionStore(userId: 'me', accessToken: 'access');
+      ContactService createService() => ContactService(
+        deviceContacts: _FakeGateway(const [
+          DeviceContact(displayName: 'Alice', phoneNumber: '05551234567'),
+        ]),
+        api: api,
+        database: fixture.database,
+        session: session,
+        now: () => now,
+      );
+      var service = createService();
+      var localReads = 0;
+      Future<List<ContactEntity>> sync() => service.importAndDiscover(
+        force: true,
+        onPhonebookRead: (_) => localReads++,
+      );
+      Matcher limited(int seconds) => throwsA(
+        isA<PrivateDirectoryException>()
+            .having((e) => e.statusCode, 'status', 429)
+            .having(
+              (e) => e.retryAfter,
+              'remaining',
+              Duration(seconds: seconds),
+            ),
+      );
+
+      await Future.wait([
+        expectLater(sync(), limited(10)),
+        expectLater(sync(), limited(10)),
+      ]);
+      session.userId = 'other';
+      expect((await sync()).single.id, 'alice');
+      session.userId = 'me';
+      service = createService();
+      now = now.add(const Duration(seconds: 6));
+      await expectLater(sync(), limited(4));
+      expect(api.receivedTokens, hasLength(2));
+      now = now.add(const Duration(seconds: 4));
+      expect((await sync()).single.id, 'alice');
+      expect(localReads, 5);
+      expect(api.receivedTokens, hasLength(3));
+    },
+  );
+
   test('local contact boundary persists private-directory matches', () async {
     final fixture = await _openFixture();
     addTearDown(fixture.close);
@@ -773,6 +862,20 @@ class _UnreachableCrypto implements CryptoService {
   );
 }
 
+class _PhonebookBridge extends NativeBridge {
+  @override
+  Future<bool> requestContactsPermission() async => true;
+
+  @override
+  Future<List<Map<String, Object?>>> readContacts() async => [
+    {'displayName': '', 'phoneNumber': '0555 123 45 67'},
+    {'displayName': '  ', 'phoneNumber': '0555 123 45 67'},
+    {'phoneNumber': '0532 000 00 00'},
+    {'displayName': 'Ada', 'phoneNumber': '+90 532 000 00 00'},
+    {'displayName': 'No number'},
+  ];
+}
+
 class _FakeGateway implements DeviceContactsGateway {
   _FakeGateway(this.contacts, {this.permitted = true});
 
@@ -798,6 +901,7 @@ class _FakeDiscoveryApi implements ContactDiscoveryApi {
 
   final List<RegisteredUserMatch> matches;
   final String? expiredToken;
+  PrivateDirectoryException? errorOnce;
   final receivedTokens = <String>[];
   List<String> receivedHashes = const [];
   String? receivedOwnHash;
@@ -810,6 +914,9 @@ class _FakeDiscoveryApi implements ContactDiscoveryApi {
     String? ownUserId,
   }) async {
     receivedTokens.add(accessToken);
+    final error = errorOnce;
+    errorOnce = null;
+    if (error != null) throw error;
     if (accessToken == expiredToken) {
       throw const PrivateDirectoryException('Unauthorized.', statusCode: 401);
     }
