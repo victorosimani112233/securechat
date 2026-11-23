@@ -1070,7 +1070,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settings_screen_protection_desc =>
-      'يمنع Android التقاط الشاشة، ويغطي iOS المحتوى في مبدّل التطبيقات.';
+      'يمنع Android التقاط الشاشة. على iPhone يُحجب محتوى الدردشة في لقطات الشاشة.';
+
+  @override
+  String get chat_capture_unavailable =>
+      'تعذّر تفعيل حماية الشاشة. حاول مجددًا لعرض محتوى الدردشة.';
 
   @override
   String get group_not_found => 'المجموعة غير موجودة.';

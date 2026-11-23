@@ -20,10 +20,12 @@ const _androidOnlyMethods = {
   'archiveLegacyRoomDatabase',
 };
 
-/// PushKit yalniz iOS'ta var; Android cagri uyandirmasini FCM ile aliyor.
+/// Android uses FCM for calls and FLAG_SECURE for chat screens.
 const _iosOnlyMethods = {
   'getVoipPushToken',
   'drainVoipPushes',
+  'acquireChatCaptureCover',
+  'releaseChatCaptureCover',
 };
 
 const _requiredInfoPlistKeys = {
@@ -453,7 +455,7 @@ IosReadinessResult auditIosReadiness(Directory root) {
       '- App switcher goruntusu native opak overlay ile otomatik kapatilir.',
     )
     ..writeln(
-      '- iOS screenshot engellenemez; uygulama yalniz cihaz-ici uyari verir ve server audit olayi gondermez.',
+      '- iOS sohbet ve medya ekranları açılırken yerel yakalama maskesi kurulur. Kaydedilen görüntü fiziksel iPhone üzerinde doğrulanmalıdır.',
     )
     ..writeln(
       '- Rehberden yalniz ad ve telefon okunur; contact thumbnail alinmaz.',

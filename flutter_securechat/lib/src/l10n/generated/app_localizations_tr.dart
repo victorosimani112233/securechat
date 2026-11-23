@@ -1058,7 +1058,11 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get settings_screen_protection_desc =>
-      'Android ekran yakalamayı engeller; iOS uygulama değiştiricide içeriği örter.';
+      'Android ekran yakalamayı engeller. iPhone’da sohbet içeriği ekran görüntülerinde gizlenir.';
+
+  @override
+  String get chat_capture_unavailable =>
+      'Ekran koruması açılamadı. Sohbet içeriğini görmek için tekrar deneyin.';
 
   @override
   String get group_not_found => 'Grup bulunamadı.';

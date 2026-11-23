@@ -6,9 +6,9 @@ Linux uzerinde statik sozlesmeyi kanitlar; Xcode derlemesi yerine gecmez.
 ## Sonuc
 
 - Statik readiness: **PASS**
-- Dart native method sayisi: 35
-- iOS method eslesmesi: 33/33
-- Android method eslesmesi: 33/33
+- Dart native method sayisi: 39
+- iOS method eslesmesi: 37/37
+- Android method eslesmesi: 35/35
 - Kayitli iOS plugin sayisi: 13
 - Minimum deployment target: iOS 15.0
 
@@ -16,7 +16,7 @@ Linux uzerinde statik sozlesmeyi kanitlar; Xcode derlemesi yerine gecmez.
 
 - Yeni oturumda notification preview ve last-seen paylasimi kapali baslar.
 - App switcher goruntusu native opak overlay ile otomatik kapatilir.
-- iOS screenshot engellenemez; uygulama yalniz cihaz-ici uyari verir ve server audit olayi gondermez.
+- iOS sohbet ve medya ekranları açılırken yerel yakalama maskesi kurulur. Kaydedilen görüntü fiziksel iPhone üzerinde doğrulanmalıdır.
 - Rehberden yalniz ad ve telefon okunur; contact thumbnail alinmaz.
 - Native open/share yalniz `Application Support/media` ve `crash_logs` altindaki normal dosyalari kabul eder; symlink escape reddedilir.
 - CallKit/Telecom privacy modunda kisi adi ve account ID yerine generic etiket kullanir.

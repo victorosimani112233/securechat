@@ -6,13 +6,17 @@ import '../../services/app_container.dart';
 import '../../storage/storage_entities.dart';
 import '../../widgets/avatar.dart';
 import '../../widgets/azure_backdrop.dart';
+import '../../widgets/ios_chat_capture_protection.dart';
 import 'chat_screen.dart';
 
 class StarredMessagesScreen extends StatelessWidget {
   const StarredMessagesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      IosChatCaptureProtection(child: Builder(builder: _buildMessages));
+
+  Widget _buildMessages(BuildContext context) {
     final container = AppContainerScope.of(context);
     final service = container.chatInfoRuntime?.service;
     return AzureBackdrop(

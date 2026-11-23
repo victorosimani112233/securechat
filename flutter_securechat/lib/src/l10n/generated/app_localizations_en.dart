@@ -1068,7 +1068,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settings_screen_protection_desc =>
-      'Android blocks screen capture; iOS covers content in the app switcher.';
+      'Android blocks screen capture. On iPhone, chat content is masked in screenshots.';
+
+  @override
+  String get chat_capture_unavailable =>
+      'Screen protection is unavailable. Try again to open this chat content.';
 
   @override
   String get group_not_found => 'Group not found.';

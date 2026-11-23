@@ -1,6 +1,6 @@
 # Kotlin -> Flutter Platform Farklari
 
-Son güncelleme: 2026-08-19
+Son güncelleme 2026-11-23
 
 Bu belge Kotlin/Android uygulamasının Flutter ile Android ve iOS'a taşınırken
 platform zorunlulukları nedeniyle nerede farklılaştırıldığını ve nedenini tek
@@ -17,7 +17,7 @@ yoktur. Kaynak bazındaki 271/271 eşleme `SOURCE_AUDIT.md`, test durumu
 | Minimum işletim sistemi | Android `minSdk 26` sözleşmesi korunur | Android 8.0+ hedefi değişmedi | Minimum iOS 15.0. Flutter 3.44.9 ile çözülen `firebase_core` ve `firebase_messaging` Swift paketleri iOS 15 gerektirdiği için iOS 14 hedefi Xcode tarafından derlenemiyor. Ürün özelliği kaldırmak veya push katmanını zayıflatmak yerine destek tabanı yükseltildi. |
 | Güvenli anahtar | Android Keystore | `flutter_secure_storage` Keystore backend'i | Keychain backend'i. İşletim sistemlerinin donanım/erişim API'leri farklıdır; anahtar formatı uygulama dışına çıkarılmaz. |
 | Yerel şifreli veri | Room + SQLCipher | Authenticated encrypted snapshot database; Android'de tek seferlik Room/SQLCipher importer | Yeni kurulumda aynı encrypted snapshot database. Room yalnız Android legacy formatı olduğu için iOS'ta importer çalışmaz. |
-| Ekran gizliliği | `FLAG_SECURE` ekran görüntüsünü engeller | `MainActivity` release'te fail-closed `FLAG_SECURE` | iOS üçüncü taraf uygulamaya tam screenshot engelleme API'si vermez. App-switcher privacy overlay ve screenshot olayı/uyarısı kullanılır; engellendiği iddia edilmez. |
+| Ekran gizliliği | `FLAG_SECURE` ekran görüntüsünü engeller | `MainActivity` release'te `FLAG_SECURE` uygular | Birebir ve grup sohbetleri, yıldızlı mesajlar ve uygulama içi medya görüntüleyici yerel maskenin kurulmasını bekler. Maske, UIKit güvenli metin alanının belgelenmemiş çizim davranışına dayanır. Uygulama değiştirici ve ekran kaydı ayrıca opak bir katmanla örtülür. |
 | Sistem çağrısı | Self-managed Telecom `ConnectionService` | Telecom bridge + incoming/ongoing `CallStyle`; Android 14 için `phoneCall` foreground service | CallKit `CXProvider`/`CXCallController`. Android foreground service kavramı iOS'a taşınmaz. |
 | Devam eden çağrı UI | Compose `OngoingCallBar` | Global Flutter route bandı ve native notification open/answer route'u | Aynı Flutter bandı; uygulama dışı yüzey CallKit tarafından yönetilir. |
 | Kapalı uygulama VoIP | Android FCM/Telecom yolu | Generic metadata-only wake ve Telecom | Normal APNs yolu hazırdır. Terminated-state gerçek VoIP wake için Apple PushKit entitlement, `.voip` token ve server sender gerekir; bunlar Apple hesap/provisioning dış kapısıdır. |
@@ -98,6 +98,11 @@ Kod veya placeholder olmayan, bu Linux/Android ortamında üretilemeyen kapılar
    server gönderimi.
 4. Gerçek FCM/APNs provider credential ile killed-device wake turu.
 5. Final air-gapped paketin macOS Flutter/iOS engine ve SwiftPM supplement'i.
+6. Fiziksel iPhone’da birebir sohbeti, grup sohbetini ve tek görüntülemelik
+   fotoğrafı açın. Yan düğme ve ses açma düğmesine birlikte basın. Fotoğraflar’da
+   kaydedilen dosyada başlık, mesaj, taslak ve fotoğraf görünmemeli. Cihaz
+   ekranında bunlar okunabilir kalmalı. Klavye açıkken, medyadan sohbete
+   dönünce ve uygulama arka plandan gelince denemeyi tekrarlayın.
 
 Bu kapılar tamamlanana kadar iOS kaynak hazırlığı `PASS`, iOS cihaz/runtime
 kanıtı ise `EXTERNAL BLOCKER` olarak raporlanır.

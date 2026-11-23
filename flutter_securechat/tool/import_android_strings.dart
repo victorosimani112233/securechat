@@ -89,7 +89,9 @@ const _flutterAdditions = <String, Map<String, String>>{
     'settings_presence_immediate_desc':
         'Değişiklik çevrimiçi durum protokolüne hemen iletilir',
     'settings_screen_protection_desc':
-        'Android ekran yakalamayı engeller; iOS uygulama değiştiricide içeriği örter.',
+        'Android ekran yakalamayı engeller. iPhone’da sohbet içeriği ekran görüntülerinde gizlenir.',
+    'chat_capture_unavailable':
+        'Ekran koruması açılamadı. Sohbet içeriğini görmek için tekrar deneyin.',
     'group_not_found': 'Grup bulunamadı.',
     'group_admin_only': 'Sadece yöneticiler yazabilir',
     'group_announcement_desc': 'Grubu duyuru kanalı olarak kullan',
@@ -400,7 +402,9 @@ const _flutterAdditions = <String, Map<String, String>>{
     'settings_presence_immediate_desc':
         'Changes are sent to the online presence protocol immediately',
     'settings_screen_protection_desc':
-        'Android blocks screen capture; iOS covers content in the app switcher.',
+        'Android blocks screen capture. On iPhone, chat content is masked in screenshots.',
+    'chat_capture_unavailable':
+        'Screen protection is unavailable. Try again to open this chat content.',
     'group_not_found': 'Group not found.',
     'group_admin_only': 'Only admins can send messages',
     'group_announcement_desc': 'Use the group as an announcement channel',
@@ -713,7 +717,9 @@ const _flutterAdditions = <String, Map<String, String>>{
     'settings_presence_immediate_desc':
         'Änderungen werden sofort an das Anwesenheitsprotokoll gesendet',
     'settings_screen_protection_desc':
-        'Android blockiert Bildschirmaufnahmen; iOS verdeckt Inhalte im App-Umschalter.',
+        'Android blockiert Bildschirmaufnahmen. Auf dem iPhone werden Chatinhalte in Screenshots verdeckt.',
+    'chat_capture_unavailable':
+        'Der Bildschirmschutz ist nicht verfügbar. Versuche erneut, den Chatinhalt zu öffnen.',
   },
   'ar': {
     'conversations_title': 'الدردشات',
@@ -762,7 +768,9 @@ const _flutterAdditions = <String, Map<String, String>>{
     'settings_presence_immediate_desc':
         'تُرسل التغييرات فورًا إلى بروتوكول حالة الاتصال',
     'settings_screen_protection_desc':
-        'يمنع Android التقاط الشاشة، ويغطي iOS المحتوى في مبدّل التطبيقات.',
+        'يمنع Android التقاط الشاشة. على iPhone يُحجب محتوى الدردشة في لقطات الشاشة.',
+    'chat_capture_unavailable':
+        'تعذّر تفعيل حماية الشاشة. حاول مجددًا لعرض محتوى الدردشة.',
   },
 };
 

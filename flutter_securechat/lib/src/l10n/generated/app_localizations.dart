@@ -2007,8 +2007,14 @@ abstract class AppLocalizations {
   /// No description provided for @settings_screen_protection_desc.
   ///
   /// In en, this message translates to:
-  /// **'Android blocks screen capture; iOS covers content in the app switcher.'**
+  /// **'Android blocks screen capture. On iPhone, chat content is masked in screenshots.'**
   String get settings_screen_protection_desc;
+
+  /// No description provided for @chat_capture_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen protection is unavailable. Try again to open this chat content.'**
+  String get chat_capture_unavailable;
 
   /// No description provided for @group_not_found.
   ///

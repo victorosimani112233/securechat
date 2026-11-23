@@ -34,6 +34,7 @@ import '../../services/peer_activity_source.dart';
 import '../../widgets/avatar.dart';
 import '../../widgets/local_image_view.dart';
 import '../../widgets/local_video_thumbnail.dart';
+import '../../widgets/ios_chat_capture_protection.dart';
 import '../../widgets/view_once_screen_protection.dart';
 import '../../widgets/azure_backdrop.dart';
 import '../../widgets/azure_surface.dart';
@@ -52,7 +53,7 @@ part "chat_voice_widgets.part.dart";
 part "chat_message_details.part.dart";
 part "chat_chrome.part.dart";
 
-class ChatScreen extends StatefulWidget {
+class ChatScreen extends StatelessWidget {
   const ChatScreen({
     super.key,
     this.initialMessageId,
@@ -62,10 +63,27 @@ class ChatScreen extends StatefulWidget {
   final bool openStarred;
 
   @override
-  State<ChatScreen> createState() => _ChatScreenState();
+  Widget build(BuildContext context) => IosChatCaptureProtection(
+    child: _ChatContent(
+      initialMessageId: initialMessageId,
+      openStarred: openStarred,
+    ),
+  );
 }
 
-class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
+class _ChatContent extends StatefulWidget {
+  const _ChatContent({
+    required this.initialMessageId,
+    required this.openStarred,
+  });
+  final String? initialMessageId;
+  final bool openStarred;
+
+  @override
+  State<_ChatContent> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _search = TextEditingController();
   final _messageScroll = ScrollController();

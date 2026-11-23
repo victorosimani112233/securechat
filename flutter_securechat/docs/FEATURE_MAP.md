@@ -28,7 +28,7 @@
 | Offline queue/recovery | Hazir | Mesaj ciphertext'i gonderimden once encrypted local outbox'a yazilir ve E2EE receipt'e kadar korunur. Hardened server online/offline teslimi transport ACK'e kadar persistence-kapali Redis RAM'de kisa TTL ile tutar; retry idempotenttir, TTL yenilemez ve Signal sirasi korunur. FCM/APNs yalniz generic wake-up'tir. Ayrinti: `PRIVACY_FIRST_RELIABLE_DELIVERY.md`. |
 | Mesaj gonderim use case | Hazir | MSGID/reply/expiry/view-once/mention/poll prefix sirasi, tek encrypt, retry ve no-plaintext-fallback davranisi tasindi. |
 | Android screen protection | Native bridge hazir | `FLAG_SECURE` MainActivity icinde etkin. |
-| iOS privacy overlay | Native bridge hazir | Screenshot engelleme yerine app switcher mask + screenshot event uygulanir. |
+| iOS ekran gizliliği | Cihaz doğrulaması bekliyor | Sohbet içeriği için yerel ekran görüntüsü maskesi, uygulama değiştirici ve ekran kaydı için opak örtü kullanılır. |
 | Kilitli sohbet biyometrisi | Hazir | Android BiometricPrompt + cihaz credential ve iOS LAContext route-seviyesi fail-closed kapida; bildirim/deep route bypass edemez. |
 | Sifreli dosya transferi | Hazir | Kamera/galeri/belge picker, 128 KB encrypted chunk, retry/progress, disk tabanli out-of-order assembly, stale cleanup, path traversal korumasi, incoming/outgoing DAO persistence, thumbnail, app-ici goruntuleme, tek-gosterim ve kontrollu native open/share var. |
 | 1:1 WebRTC | Hazir | Dinamik ICE/TURN, audio/video capture, SDP/ICE signaling, renderer, reconnect ve medya kontrolleri var. |

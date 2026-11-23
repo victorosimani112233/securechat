@@ -7,6 +7,35 @@ import XCTest
 
 class RunnerTests: XCTestCase {
 
+  @MainActor
+  func testChatCoverKeepsTheOriginalSurfaceAndLastRouteOwnsItsRemoval() throws {
+    let owner = UIViewController()
+    let cover = ChatCaptureCover()
+    XCTAssertFalse(cover.acquire(on: owner))
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = owner
+    window.isHidden = false
+    defer { window.isHidden = true }
+    window.layoutIfNeeded()
+    let surface = try XCTUnwrap(owner.viewIfLoaded)
+    let button = UIButton(frame: surface.bounds)
+    surface.addSubview(button)
+    XCTAssertTrue(cover.acquire(on: owner))
+    XCTAssertTrue(cover.acquire(on: owner))
+    XCTAssertTrue(owner.view === surface)
+    let overlay = try XCTUnwrap(owner.children.first?.view)
+    XCTAssertEqual(owner.children.count, 1)
+    XCTAssertEqual(overlay.frame, surface.bounds)
+    XCTAssertTrue(surface.hitTest(CGPoint(x: 20, y: 20), with: nil) === button)
+    cover.release()
+    XCTAssertTrue(cover.isInstalled)
+    cover.release()
+    XCTAssertFalse(cover.isInstalled)
+    XCTAssertTrue(owner.children.isEmpty)
+    XCTAssertNil(overlay.superview)
+  }
+
   func testProximityFollowsVoiceAudioRouteAndEndsWithCall() {
     var receiver = true
     var transitions: [Bool] = []

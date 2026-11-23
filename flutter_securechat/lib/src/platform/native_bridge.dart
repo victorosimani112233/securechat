@@ -92,6 +92,20 @@ class NativeBridge {
     return _methods.invokeMethod<void>('enableScreenProtection');
   }
 
+  Future<bool> acquireChatCaptureCover() async {
+    try {
+      return await _methods.invokeMethod<bool>('acquireChatCaptureCover') ==
+          true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<void> releaseChatCaptureCover() =>
+      _optional(() => _methods.invokeMethod<void>('releaseChatCaptureCover'));
+
   /// Ekran korumasini debug istisnasina ragmen zorlar (tek gosterim
   /// ekranlari). Her cagri [releaseForcedScreenProtection] ile eslenir.
   Future<void> enableScreenProtectionForced() => _optional(

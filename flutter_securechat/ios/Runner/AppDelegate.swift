@@ -44,6 +44,7 @@ enum SecureChatContactsAccess {
     return queue
   }()
   private var privacyOverlay: UIView?
+  private let chatCaptureCover = ChatCaptureCover()
   private var privacyOverlayHooksInstalled = false
   private var documentController: UIDocumentInteractionController?
   private let callIntegration = SecureChatCallKitIntegration()
@@ -184,6 +185,11 @@ enum SecureChatContactsAccess {
     }
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
+      case "acquireChatCaptureCover":
+        result(self?.chatCaptureCover.acquire(on: registrar.viewController) ?? false)
+      case "releaseChatCaptureCover":
+        self?.chatCaptureCover.release()
+        result(nil)
       case "enableScreenProtection", "enableScreenProtectionForced":
         self?.installPrivacyOverlayHooks()
         result(nil)
@@ -725,7 +731,8 @@ enum SecureChatContactsAccess {
 
   @objc private func userDidTakeScreenshot() {
     DispatchQueue.main.async { [weak self] in
-      guard let presenter = self?.topViewController(),
+      guard let self, !self.chatCaptureCover.isInstalled,
+            let presenter = self.topViewController(),
             !(presenter.presentedViewController is UIAlertController) else { return }
       let warning = UIAlertController(
         title: "Ekran görüntüsü algılandı",

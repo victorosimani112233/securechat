@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../platform/native_bridge.dart';
+import 'ios_chat_capture_protection.dart';
 
-/// Tek gosterimlik icerigi gosteren ekranlari sarar: acikken ekran
-/// goruntusu/kaydi engeli (FLAG_SECURE) debug derlemesinin QA istisnasina
-/// ragmen zorlanir, kapaninca normal politikaya donulur.
+/// iOS'ta normal medya dahil görüntüleyicinin yakalama maskesini kurar.
+/// Android'de [enabled] tek gösterimlik içerik açıkken debug derlemesinde de
+/// FLAG_SECURE uygulanmasını sağlar.
 ///
 /// Onceden goruntuleyici "ekran korumali" yaziyordu ama korumayi kendisi
 /// zorlamiyordu; debug derlemede `screencap` icerigi yakaladi (QA 2026-10-12
@@ -47,5 +48,6 @@ class _ViewOnceScreenProtectionState extends State<ViewOnceScreenProtection> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) =>
+      IosChatCaptureProtection(child: widget.child);
 }
