@@ -1,6 +1,7 @@
 package com.securechat.signaling
 
 import com.auth0.jwt.JWT
+import java.net.http.HttpTimeoutException
 import java.security.KeyPairGenerator
 import java.security.interfaces.ECPrivateKey
 import java.security.spec.ECGenParameterSpec
@@ -166,6 +167,27 @@ class ApnsVoipPushSenderTest {
             ApnsVoipPushSender.Outcome.RATE_LIMITED,
             sender.send("device-token-abc", null, ttlSeconds = 30),
         )
+    }
+
+    @Test
+    fun `a stalled HTTP2 pool is replaced before retry and the healthy pool is reused`() {
+        val attempts = mutableListOf<Pair<Int, ApnsVoipPushSender.Request>>()
+        var pools = 0
+        val transport = ApnsVoipPushSender.PooledTransport {
+            val pool = ++pools
+            ApnsVoipPushSender.Transport { request ->
+                attempts += pool to request
+                if (pool == 1) throw HttpTimeoutException("no response on this connection")
+                ApnsVoipPushSender.Response(200, "")
+            }
+        }
+        val sender = ApnsVoipPushSender(config(), transport)
+        repeat(2) {
+            assertEquals(ApnsVoipPushSender.Outcome.DELIVERED, sender.send("device", "hint", 0, "ring"))
+        }
+        assertEquals(listOf(1, 2, 2), attempts.map { it.first })
+        assertEquals(attempts[0].second.body, attempts[1].second.body)
+        assertEquals(attempts[0].second.headers, attempts[1].second.headers)
     }
 
     @Test

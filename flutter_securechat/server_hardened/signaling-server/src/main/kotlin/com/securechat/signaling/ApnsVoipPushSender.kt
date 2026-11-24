@@ -2,6 +2,7 @@ package com.securechat.signaling
 
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
+import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -63,6 +64,24 @@ internal class ApnsVoipPushSender internal constructor(
 
     internal fun interface Transport {
         fun send(request: Request): Response
+    }
+
+    internal class PooledTransport(private val open: () -> Transport) : Transport {
+        @Volatile private var current = open()
+
+        override fun send(request: Request): Response {
+            val connection = current
+            try {
+                return connection.send(request)
+            } catch (error: IOException) {
+                // A timed-out HTTP/2 stream can leave an unusable TCP connection
+                // in the JDK pool. A late failure must not evict its replacement.
+                synchronized(this) {
+                    if (current === connection) current = open()
+                }
+                throw error
+            }
+        }
     }
 
     /** Cagiranin karar verebilmesi icin ayrilmis sonuclar. */
@@ -254,7 +273,7 @@ internal class ApnsVoipPushSender internal constructor(
                 "APNS_VOIP_TOPIC must end with .voip"
             }
             log.info("[APNs] VoIP gondericisi hazir; host={}", config.host)
-            return ApnsVoipPushSender(config, httpTransport())
+            return ApnsVoipPushSender(config, PooledTransport(::httpTransport))
         }
 
         /**
