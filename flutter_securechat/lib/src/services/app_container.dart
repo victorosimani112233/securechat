@@ -526,12 +526,21 @@ class AppContainer {
       // Dosya yoneticisi asagida kurulur; o ana kadar gelen isaretci
       // onaylanmaz ve sunucu yeniden teslim eder.
       FileTransferManager? blobReceiver;
+      final notificationPresenter = PluginLocalNotificationPresenter(
+        strings: serviceStrings,
+        showNotificationContent: () => session.showNotificationContent,
+      );
+      resources.register(
+        'local-notification-presenter',
+        notificationPresenter.dispose,
+      );
       final incomingMessages = IncomingMessageHandler(
         signaling: signaling,
         crypto: crypto,
         database: database,
         session: session,
         strings: serviceStrings,
+        onMissedCall: notificationPresenter.showRecoveredMissedCall,
         identityResolver: contactIdentityResolver,
         phoneSharing: phoneSharing,
         profileNames: profileNames,
@@ -695,12 +704,9 @@ class AppContainer {
       onStage?.call('native-calls');
       await nativeCalls.initialize();
       resources.register('native-call-integration', nativeCalls.dispose);
-      final notificationPresenter = PluginLocalNotificationPresenter();
-      resources.register(
-        'local-notification-presenter',
-        notificationPresenter.dispose,
-      );
       final missedCalls = MissedCallTracker(
+        callLogs: database.callLogs,
+        strings: serviceStrings,
         conversations: database.conversations,
         presenter: notificationPresenter,
         onCallback: (action) => callManager

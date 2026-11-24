@@ -9,6 +9,7 @@ import '../incoming/incoming_message_handler.dart';
 import '../media/call_models.dart';
 import '../services/session_store.dart';
 import '../settings/settings_service.dart';
+import '../storage/storage_entities.dart';
 import '../services/async_operation_tracker.dart';
 
 class LocalMessageNotification {
@@ -56,6 +57,14 @@ class MissedCallAction {
 }
 
 class MissedCallNotification {
+  static int idForCall(String callId) {
+    var hash = 0x811c9dc5;
+    for (final unit in callId.codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0x7fffffff;
+    }
+    return hash == 0 ? 1 : hash;
+  }
+
   const MissedCallNotification({
     required this.id,
     required this.callId,
@@ -102,6 +111,7 @@ class PluginLocalNotificationPresenter
   PluginLocalNotificationPresenter({
     FlutterLocalNotificationsPlugin? plugin,
     ServiceStrings? strings,
+    this.showNotificationContent,
     NotificationShowCallback? showNotification,
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
        // Bildirim metinleri servis katmaninda uretiliyor ve burada
@@ -113,6 +123,8 @@ class PluginLocalNotificationPresenter
   static const lowChannelId = 'elcim_messages_low_v1';
   static const groupKey = 'elcim_messages';
   static const quietMissedCallChannelId = 'missed_call_quiet_v1';
+  final bool Function()? showNotificationContent;
+  Future<void>? _initialization;
 
   /// Her ses icin AYRI kanal.
   ///
@@ -163,7 +175,15 @@ class PluginLocalNotificationPresenter
       _callbackController.stream;
 
   @override
-  Future<void> initialize() async {
+  Future<void> initialize() => _initialization ??= _initialize().catchError((
+    Object error,
+    StackTrace stack,
+  ) {
+    _initialization = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+
+  Future<void> _initialize() async {
     final settings = InitializationSettings(
       android: const AndroidInitializationSettings('notification_icon'),
       iOS: DarwinInitializationSettings(
@@ -284,20 +304,32 @@ class PluginLocalNotificationPresenter
     );
   }
 
+  Future<void> showRecoveredMissedCall(CallLogEntity entry) => showMissedCall(
+    MissedCallNotification(
+      id: MissedCallNotification.idForCall(entry.id),
+      callId: entry.id,
+      peerId: entry.peerId,
+      peerName: entry.peerName,
+      callType: entry.callType == 'VIDEO' ? CallType.video : CallType.voice,
+    ),
+  );
+
   @override
   Future<void> showMissedCall(MissedCallNotification notification) async {
+    if (_showNotificationOverride == null) await initialize();
     // Group calls cannot use the direct-call callback handler.
     final payload = notification.isGroupCall
         ? notification.peerId
         : _encodeMissedCall(notification);
     final l10n = await _strings.load();
     final showNotification = _showNotificationOverride ?? _plugin.show;
+    final revealCaller = showNotificationContent?.call() ?? false;
     await showNotification(
       id: notification.id,
       title: notification.callType == CallType.video
           ? l10n.missed_video_call
           : l10n.missed_voice_call,
-      body: l10n.missed_call_from(notification.peerName),
+      body: revealCaller ? l10n.missed_call_from(notification.peerName) : null,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           notification.silent
@@ -306,17 +338,16 @@ class PluginLocalNotificationPresenter
           l10n.missed_calls_channel,
           channelDescription: l10n.missed_calls_channel_desc,
           icon: 'notification_icon',
-          importance: notification.silent
-              ? Importance.low
-              : Importance.defaultImportance,
-          priority: notification.silent
-              ? Priority.low
-              : Priority.defaultPriority,
+          importance: notification.silent ? Importance.low : Importance.high,
+          priority: notification.silent ? Priority.low : Priority.high,
           playSound: !notification.silent,
           enableVibration: !notification.silent,
           silent: notification.silent,
           category: AndroidNotificationCategory.missedCall,
-          visibility: NotificationVisibility.secret,
+          visibility: revealCaller
+              ? NotificationVisibility.private
+              : NotificationVisibility.public,
+          onlyAlertOnce: true,
           actions: notification.isGroupCall
               ? const []
               : const [
@@ -332,6 +363,8 @@ class PluginLocalNotificationPresenter
               ? 'securechat_message'
               : 'securechat_missed_call',
           presentAlert: true,
+          presentBanner: true,
+          presentList: true,
           presentSound: !notification.silent,
         ),
       ),

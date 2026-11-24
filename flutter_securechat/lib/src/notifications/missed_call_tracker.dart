@@ -21,7 +21,8 @@ class MissedCallTracker implements MissedCallLifecycle {
     required ConversationDao conversations,
     required MissedCallNotificationPresenter presenter,
     required MissedCallCallback onCallback,
-    this.timeout = const Duration(seconds: 30),
+    this.callLogs,
+    this.timeout,
     AsyncOperationFailureHandler? onAsyncFailure,
     ServiceStrings? strings,
   }) : _conversations = conversations,
@@ -39,9 +40,11 @@ class MissedCallTracker implements MissedCallLifecycle {
   final ConversationDao _conversations;
   final MissedCallNotificationPresenter _presenter;
   final MissedCallCallback _onCallback;
+  final CallLogDao? callLogs;
   final AsyncOperationTracker _operations;
   final ServiceStrings _strings;
-  final Duration timeout;
+  // CallManager owns the ringing deadline and reports the terminal outcome.
+  final Duration? timeout;
   final Map<String, Timer> _timers = {};
   final Set<String> _recorded = {};
   final Set<String> _notified = {};
@@ -54,7 +57,9 @@ class MissedCallTracker implements MissedCallLifecycle {
   void start(CallSession session) {
     if (_closed) return;
     cancel(session.callId);
-    _timers[session.callId] = Timer(timeout, () {
+    final deadline = timeout;
+    if (deadline == null) return;
+    _timers[session.callId] = Timer(deadline, () {
       if (!_closed) {
         _operations.run('missed-call.timeout', triggerNow(session));
       }
@@ -95,9 +100,9 @@ class MissedCallTracker implements MissedCallLifecycle {
     }
     // A presentation failure may retry, but must not increment unread again.
     _recorded.add(session.callId);
-    await _presenter.showMissedCall(
+    Future<void> show() => _presenter.showMissedCall(
       MissedCallNotification(
-        id: _stableNotificationId(targetId),
+        id: MissedCallNotification.idForCall(session.callId),
         callId: session.callId,
         peerId: targetId,
         peerName: session.isGroupCall
@@ -108,6 +113,12 @@ class MissedCallTracker implements MissedCallLifecycle {
         isGroupCall: session.isGroupCall,
       ),
     );
+    final logs = callLogs;
+    if (logs == null) {
+      await show();
+    } else {
+      await logs.notifyMissedOnce(session.callId, show);
+    }
     _notified.add(session.callId);
   }
 
@@ -129,13 +140,4 @@ class MissedCallTracker implements MissedCallLifecycle {
     await _callbackSubscription.cancel();
     await _operations.close();
   }
-}
-
-int _stableNotificationId(String value) {
-  var hash = 0x811c9dc5;
-  for (final codeUnit in value.codeUnits) {
-    hash ^= codeUnit;
-    hash = (hash * 0x01000193) & 0x7fffffff;
-  }
-  return 3000 + (hash == 0 ? 1 : hash);
 }

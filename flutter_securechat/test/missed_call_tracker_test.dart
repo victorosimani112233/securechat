@@ -11,6 +11,74 @@ import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'live and recovered missed calls share a claim, and a failed alert can retry',
+    () async {
+      final fixture = await _fixture();
+      addTearDown(fixture.close);
+      final logs = fixture.database.callLogs;
+      const entry = CallLogEntity(
+        id: 'call',
+        peerId: 'peer',
+        peerName: 'Alice',
+        callType: 'VOICE',
+        direction: 'INCOMING',
+        status: 'MISSED',
+        timestamp: 10,
+      );
+      await expectLater(
+        logs.notifyMissedOnce(
+          entry.id,
+          () async => throw StateError('presenter'),
+          recovered: entry,
+        ),
+        throwsStateError,
+      );
+      final started = Completer<void>();
+      final finish = Completer<void>();
+      var presentations = 0;
+      final live = logs.notifyMissedOnce(entry.id, () async {
+        presentations++;
+        started.complete();
+        await finish.future;
+      });
+      await started.future;
+      Future<void> replay() => logs.notifyMissedOnce(entry.id, () async {
+        presentations++;
+      }, recovered: entry);
+      await replay();
+      finish.complete();
+      await live;
+      await replay();
+      expect(presentations, 1);
+      expect((await logs.getAll().first).single.id, entry.id);
+    },
+  );
+
+  test('a late missed notice preserves an answered or declined call', () async {
+    final fixture = await _fixture();
+    addTearDown(fixture.close);
+    final logs = fixture.database.callLogs;
+    for (final status in ['ANSWERED', 'REJECTED']) {
+      final entry = CallLogEntity(
+        id: status,
+        peerId: 'peer',
+        peerName: 'Alice',
+        callType: 'VOICE',
+        direction: 'INCOMING',
+        status: status,
+        timestamp: 10,
+      );
+      await logs.insert(entry);
+      await logs.notifyMissedOnce(
+        entry.id,
+        () async => fail('unexpected alert'),
+        recovered: entry,
+      );
+      expect((await logs.getById(entry.id))!.status, status);
+    }
+  });
+
   for (final databaseFailure in [false, true]) {
     test(
       'retransmission retries failed ${databaseFailure ? 'write' : 'notification'} without double unread',

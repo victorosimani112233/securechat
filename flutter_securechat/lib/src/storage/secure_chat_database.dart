@@ -466,7 +466,9 @@ class SecureChatDatabase {
     snapshot.scheduledMessageHistory.clear();
     snapshot.cryptoState.removeWhere(
       (key, _) =>
-          key.startsWith('scheduled-claim:') || key.startsWith('blocked_user:'),
+          key.startsWith('scheduled-claim:') ||
+          key.startsWith('blocked_user:') ||
+          key.startsWith(CallLogDao._alertPrefix),
     );
     snapshot.exportLogs.clear();
     snapshot.pendingTimerUpdates.clear();
@@ -1824,6 +1826,7 @@ class ContactDao {
 }
 
 class CallLogDao {
+  static const _alertPrefix = 'missed-call-alert:';
   CallLogDao._(this._db);
   final SecureChatDatabase _db;
   Stream<List<CallLogEntity>> getAll() =>
@@ -1838,9 +1841,52 @@ class CallLogDao {
   Future<void> insertIfAbsent(CallLogEntity callLog) =>
       _db._write((s) => s.callLogs.putIfAbsent(callLog.id, () => callLog));
   Future<CallLogEntity?> getById(String id) async => _db._snapshot.callLogs[id];
-  Future<void> deleteById(String id) =>
-      _db._write((s) => s.callLogs.remove(id));
-  Future<void> deleteAll() => _db._write((s) => s.callLogs.clear());
+
+  /// The live call and a replayed encrypted notice can arrive in different
+  /// isolates. Claim presentation under the same writer lock as the history.
+  Future<void> notifyMissedOnce(
+    String id,
+    Future<void> Function() show, {
+    CallLogEntity? recovered,
+  }) async {
+    final key = '$_alertPrefix$id';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lease = (now + const Duration(minutes: 1).inMilliseconds).toString();
+    var claimed = false;
+    await _db._write((s) {
+      final log = s.callLogs[id];
+      final state = s.cryptoState[key];
+      if (log != null &&
+          (log.direction != 'INCOMING' ||
+              !{'MISSED', 'BUSY'}.contains(log.status)))
+        return;
+      if (recovered != null && log != null && state == null) return;
+      if (recovered != null && log == null) s.callLogs[id] = recovered;
+      if (state == 'shown' || (int.tryParse(state ?? '') ?? 0) > now) return;
+      s.cryptoState[key] = lease;
+      claimed = true;
+    });
+    if (!claimed) return;
+    var shown = false;
+    try {
+      await show();
+      shown = true;
+    } finally {
+      await _db._write((s) {
+        if (s.cryptoState[key] == lease)
+          s.cryptoState[key] = shown ? 'shown' : 'retry';
+      });
+    }
+  }
+
+  Future<void> deleteById(String id) => _db._write((s) {
+    s.callLogs.remove(id);
+    s.cryptoState.remove('$_alertPrefix$id');
+  });
+  Future<void> deleteAll() => _db._write((s) {
+    s.callLogs.clear();
+    s.cryptoState.removeWhere((key, _) => key.startsWith(_alertPrefix));
+  });
 }
 
 class ScheduledMessageDao {

@@ -92,9 +92,12 @@ void main() {
   );
 
   test(
-    'an offline missed call is recorded once without a chat message',
+    'only a verified offline missed call is recorded and notified once',
     () async {
-      final fixture = await _Fixture.open();
+      final notices = <CallLogEntity>[];
+      final fixture = await _Fixture.open(
+        onMissedCall: (entry) async => notices.add(entry),
+      );
       addTearDown(fixture.close);
       final control = MissedCallSignal(
         senderId: 'alice',
@@ -121,6 +124,8 @@ void main() {
       expect(log.direction, 'INCOMING');
       expect(log.peerId, 'alice');
       expect(log.timestamp, control.timestamp.millisecondsSinceEpoch);
+      expect(notices.single.id, log.id);
+      expect(notices.single.callType, 'VOICE');
     },
   );
 
@@ -989,7 +994,10 @@ class _Fixture {
   final IncomingMessageHandler handler;
   final List<(String, String)> receivedMediaKeys;
 
-  static Future<_Fixture> open({bool shareReadReceipts = true}) async {
+  static Future<_Fixture> open({
+    bool shareReadReceipts = true,
+    Future<void> Function(CallLogEntity)? onMissedCall,
+  }) async {
     final directory = await Directory.systemTemp.createTemp('incoming_test_');
     final crypto = LocalAeadCryptoService(
       SecretKey(List.generate(32, (index) => index + 3)),
@@ -1014,6 +1022,7 @@ class _Fixture {
         accessToken: 'token',
         shareReadReceipts: shareReadReceipts,
       ),
+      onMissedCall: onMissedCall,
       applyCallMediaKey:
           ({required String senderId, required String payload}) async {
             mediaKeys.add((senderId, payload));

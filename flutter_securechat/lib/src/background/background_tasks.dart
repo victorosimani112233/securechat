@@ -247,12 +247,21 @@ class SecureChatBackgroundRuntime {
       );
       // Medya alicisi asagida kurulur; o ana kadar gelen isaretci onaylanmaz.
       FileTransferManager? blobReceiver;
+      final notificationPresenter = PluginLocalNotificationPresenter(
+        strings: serviceStrings,
+        showNotificationContent: () => session.showNotificationContent,
+      );
+      resources.register(
+        'background-notification-presenter',
+        notificationPresenter.dispose,
+      );
       final incomingMessages = IncomingMessageHandler(
         signaling: signaling,
         crypto: crypto,
         database: database,
         session: session,
         strings: serviceStrings,
+        onMissedCall: notificationPresenter.showRecoveredMissedCall,
         identityResolver: contactIdentityResolver,
         phoneSharing: phoneSharing,
         profileNames: profileNames,
@@ -301,11 +310,6 @@ class SecureChatBackgroundRuntime {
       );
       blobReceiver = mediaReceiver.transfers;
       resources.register('background-media-receiver', mediaReceiver.close);
-      final notificationPresenter = PluginLocalNotificationPresenter();
-      resources.register(
-        'background-notification-presenter',
-        notificationPresenter.dispose,
-      );
       final notifications = MessageNotificationCoordinator(
         incomingMessages: incomingMessages.acceptedMessages,
         mediaMessages: mediaReceiver.messages.acceptedMessages,

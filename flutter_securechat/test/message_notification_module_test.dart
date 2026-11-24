@@ -16,6 +16,7 @@ void main() {
         final payloads = <String?>[];
         final presenter = PluginLocalNotificationPresenter(
           strings: ServiceStrings.fixed('en'),
+          showNotificationContent: () => group,
           showNotification:
               ({
                 required int id,
@@ -25,6 +26,7 @@ void main() {
                 String? payload,
               }) async {
                 expect(id, 42);
+                expect(body, group ? contains("Group") : isNull);
                 details.add(notificationDetails!);
                 payloads.add(payload);
               },
@@ -51,15 +53,17 @@ void main() {
         expect(android.playSound, !silent);
         expect(android.enableVibration, !silent);
         expect(android.silent, silent);
+        expect(android.importance, silent ? Importance.low : Importance.high);
+        expect(android.priority, silent ? Priority.low : Priority.high);
         expect(
-          android.importance,
-          silent ? Importance.low : Importance.defaultImportance,
+          android.visibility,
+          group
+              ? NotificationVisibility.private
+              : NotificationVisibility.public,
         );
-        expect(
-          android.priority,
-          silent ? Priority.low : Priority.defaultPriority,
-        );
-        expect(android.visibility, NotificationVisibility.secret);
+        expect(android.onlyAlertOnce, isTrue);
+        expect(details.single.iOS!.presentBanner, isTrue);
+        expect(details.single.iOS!.presentList, isTrue);
         expect(android.category, AndroidNotificationCategory.missedCall);
         expect(
           android.actions!.map((action) => action.id),

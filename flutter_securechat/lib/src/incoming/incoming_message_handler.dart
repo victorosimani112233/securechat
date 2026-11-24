@@ -117,6 +117,7 @@ class IncomingMessageHandler {
     ProfileNameSharingService? profileNames,
     ServiceStrings? strings,
     CallMediaKeyReceiver? applyCallMediaKey,
+    this.onMissedCall,
     BlobPointerReceiver? acceptBlobPointer,
     AsyncOperationFailureHandler? onAsyncFailure,
     Future<void> Function(String conversationId)? onUndecryptableMessage,
@@ -143,6 +144,7 @@ class IncomingMessageHandler {
   final PhoneNumberSharingService? _phoneSharing;
   final ProfileNameSharingService? _profileNames;
   final CallMediaKeyReceiver? _applyCallMediaKey;
+  final Future<void> Function(CallLogEntity)? onMissedCall;
   final BlobPointerReceiver? _acceptBlobPointer;
   final Future<void> Function(String conversationId)? _onUndecryptableMessage;
   final BlockList _blockList;
@@ -1137,19 +1139,27 @@ class IncomingMessageHandler {
       return;
     }
     final now = DateTime.now();
-    await _database.callLogs.insertIfAbsent(
-      CallLogEntity(
-        id: logId,
-        peerId: signal.senderId,
-        peerName: await _memberName(signal.senderId),
-        callType: signal.callType,
-        direction: 'INCOMING',
-        status: 'MISSED',
-        timestamp: (signal.timestamp.isAfter(now) ? now : signal.timestamp)
-            .millisecondsSinceEpoch,
-        duration: 0,
-      ),
+    final entry = CallLogEntity(
+      id: logId,
+      peerId: signal.senderId,
+      peerName: await _memberName(signal.senderId),
+      callType: signal.callType,
+      direction: 'INCOMING',
+      status: 'MISSED',
+      timestamp: (signal.timestamp.isAfter(now) ? now : signal.timestamp)
+          .millisecondsSinceEpoch,
+      duration: 0,
     );
+    final notify = onMissedCall;
+    if (notify == null) {
+      await _database.callLogs.insertIfAbsent(entry);
+    } else {
+      await _database.callLogs.notifyMissedOnce(
+        logId,
+        () => notify(entry),
+        recovered: entry,
+      );
+    }
   }
 
   Future<void> _typingIfAllowed(TypingIndicatorSignal signal) async {
