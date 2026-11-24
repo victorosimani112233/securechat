@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_securechat/src/features/contacts/contacts_screen.dart';
 import 'package:flutter_securechat/src/core/models.dart';
 import 'package:flutter_securechat/src/features/conversations/conversations_screen.dart';
 import 'package:flutter_securechat/src/l10n/generated/app_localizations.dart';
@@ -15,6 +16,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/test_app_container.dart';
 
 void main() {
+  testWidgets(
+    'empty chat list starts the first direct chat from the contact picker',
+    (tester) async {
+      final base = createWidgetTestContainer();
+      final container = AppContainer.testing(
+        session: base.session,
+        crypto: base.crypto,
+        signaling: base.signaling,
+        conversations: InMemoryConversationRepository(
+          conversations: [],
+          messages: {},
+        ),
+        chatAccessRuntime: base.chatAccessRuntime,
+        callReadinessRuntime: base.callReadinessRuntime,
+      );
+      await tester.pumpWidget(
+        AppContainerScope(
+          container: container,
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: ConversationsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final action = find.byKey(const ValueKey('start-first-chat'));
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ContactsScreen>(find.byType(ContactsScreen)).newChat,
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final language in ['tr', 'en']) {
     testWidgets(
       'poll previews hide stored JSON and retain icons in $language',

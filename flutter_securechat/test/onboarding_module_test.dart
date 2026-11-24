@@ -37,13 +37,17 @@ void main() {
     });
     final service = OnboardingService(database);
     expect(await service.isIntroSeen(), isFalse);
+    expect(service.hasSeenPhoneSharingTip, isFalse);
     expect(await service.isPermissionWalkthroughSeen(), isFalse);
     await service.markIntroSeen();
+    await service.markPhoneSharingTipSeen();
+    expect(OnboardingService(database).hasSeenPhoneSharingTip, isTrue);
     await service.markPermissionWalkthroughSeen();
     expect(await service.isIntroSeen(), isTrue);
     expect(await service.isPermissionWalkthroughSeen(), isTrue);
     final disk = await storageAtRest(file);
     expect(disk, isNot(contains('onboarding_intro_seen')));
+    expect(disk, isNot(contains('phone_sharing_tip_seen')));
     expect(disk, isNot(contains('permission_walkthrough_seen')));
   });
 }

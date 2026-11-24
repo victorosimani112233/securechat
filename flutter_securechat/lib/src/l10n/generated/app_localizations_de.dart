@@ -1040,6 +1040,46 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ein: Ändert sich die Sicherheitsnummer einer Person, pausiert die Unterhaltung, bis du die neue Identität bestätigst. Aus: Das gilt nur für Personen, deren Fingerprint du selbst geprüft hast; bei allen anderen läuft die Unterhaltung weiter und der Wechsel erscheint als Hinweis im Chat.';
 
   @override
+  String get settings_guide => 'Einstellungen entdecken';
+
+  @override
+  String get settings_guide_summary =>
+      'Datenschutz, Töne, Anrufe und Kontowiederherstellung kennenlernen.';
+
+  @override
+  String get guide_privacy =>
+      'Lege fest, ob Personen, denen du direkt schreibst, deine Telefonnummer sehen können. Hier kannst du auch wählen, ob Nachrichteninhalte auf dem Sperrbildschirm erscheinen.';
+
+  @override
+  String get guide_sounds =>
+      'Tippe auf die Wiedergabetaste neben einem Ton, um ihn anzuhören. Tippe auf seinen Namen, um ihn auszuwählen.';
+
+  @override
+  String get guide_calls =>
+      'Klingelt dein gesperrtes Telefon bei Anrufen nicht, prüfe hier die Anrufeinstellungen. Sprachanrufe benötigen das Mikrofon, Videoanrufe zusätzlich die Kamera.';
+
+  @override
+  String get guide_recovery =>
+      'Hinterlege und bestätige eine erreichbare E-Mail-Adresse, damit du dich wieder bei deinem Konto anmelden kannst.';
+
+  @override
+  String get guide_backup =>
+      'Erstelle eine verschlüsselte Sicherung deines Chatverlaufs. Zum Wiederherstellen brauchst du die Sicherungsdatei und das zugehörige Passwort.';
+
+  @override
+  String get guide_open_setting => 'Einstellung öffnen';
+
+  @override
+  String get guide_first_chat => 'Ersten Chat starten';
+
+  @override
+  String get guide_phone_sharing =>
+      'Wenn du dieser Person eine Direktnachricht sendest, kann sie deine Telefonnummer sehen.';
+
+  @override
+  String get guide_stop_sharing => 'Nummernfreigabe ausschalten';
+
+  @override
   String get settings_privacy => 'Datenschutz';
 
   @override

@@ -1938,6 +1938,72 @@ abstract class AppLocalizations {
   /// **'On: when the security number of a contact changes, the conversation stops until you verify the new identity. Off: it only stops for people whose fingerprint you verified yourself; for everyone else the conversation continues and the change appears as a notice in the chat.'**
   String get settings_block_identity_changes_desc;
 
+  /// No description provided for @settings_guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings guide'**
+  String get settings_guide;
+
+  /// No description provided for @settings_guide_summary.
+  ///
+  /// In en, this message translates to:
+  /// **'Explore privacy, sounds, calls, and account recovery.'**
+  String get settings_guide_summary;
+
+  /// No description provided for @guide_privacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose whether people you message directly can see your phone number. You can also choose whether message content appears on your lock screen.'**
+  String get guide_privacy;
+
+  /// No description provided for @guide_sounds.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the play button beside a sound to listen. Tap its name to use it.'**
+  String get guide_sounds;
+
+  /// No description provided for @guide_calls.
+  ///
+  /// In en, this message translates to:
+  /// **'If calls do not ring while your phone is locked, check your device’s call settings here. Voice calls use the microphone. Video calls use the microphone and camera.'**
+  String get guide_calls;
+
+  /// No description provided for @guide_recovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Add and verify an email address you can access so you can sign in to your account again.'**
+  String get guide_recovery;
+
+  /// No description provided for @guide_backup.
+  ///
+  /// In en, this message translates to:
+  /// **'Create an encrypted backup to keep a copy of your chat history. You will need the backup file and its password to restore it.'**
+  String get guide_backup;
+
+  /// No description provided for @guide_open_setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Open this setting'**
+  String get guide_open_setting;
+
+  /// No description provided for @guide_first_chat.
+  ///
+  /// In en, this message translates to:
+  /// **'Start your first chat'**
+  String get guide_first_chat;
+
+  /// No description provided for @guide_phone_sharing.
+  ///
+  /// In en, this message translates to:
+  /// **'When you send this person a direct message, they can see your phone number.'**
+  String get guide_phone_sharing;
+
+  /// No description provided for @guide_stop_sharing.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off number sharing'**
+  String get guide_stop_sharing;
+
   /// No description provided for @settings_privacy.
   ///
   /// In en, this message translates to:

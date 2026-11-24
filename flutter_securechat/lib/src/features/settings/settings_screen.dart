@@ -19,6 +19,8 @@ import '../../auth/account_recovery_coordinator.dart';
 import '../safety/safety_ui.dart';
 import 'registration_lock_screen.dart';
 
+part 'settings_guide.dart';
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, this.embedded = false});
 
@@ -96,6 +98,16 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             const Divider(),
+            _tile(
+              Icons.help_outline,
+              l10n.settings_guide,
+              l10n.settings_guide_summary,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const _SettingsGuideScreen(),
+                ),
+              ),
+            ),
             _tile(
               Icons.language_outlined,
               l10n.settings_language,

@@ -290,6 +290,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     ],
                     if (filtered.isEmpty && _globalResults.isEmpty)
                       _emptyState(
+                        firstChat:
+                            all.isEmpty &&
+                            !_showArchived &&
+                            !_searchVisible &&
+                            _filter == ConversationFilter.none,
                         searching:
                             _query.isNotEmpty ||
                             _filter != ConversationFilter.none,
@@ -450,16 +455,27 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     ),
   );
 
-  Widget _emptyState({required bool searching}) => AzureEmptyState(
-    icon: searching ? Icons.search_off : Icons.forum_outlined,
-    title: searching
-        ? context.l10n.conversations_no_results
-        : context.l10n.no_chats_yet,
-    message: searching
-        ? context.l10n.conversations_no_results_body
-        : context.l10n.conversations_empty_body,
-    topPadding: 88,
-  );
+  Widget _emptyState({required bool searching, required bool firstChat}) =>
+      AzureEmptyState(
+        icon: searching ? Icons.search_off : Icons.forum_outlined,
+        title: searching
+            ? context.l10n.conversations_no_results
+            : context.l10n.no_chats_yet,
+        message: searching
+            ? context.l10n.conversations_no_results_body
+            : firstChat
+            ? null
+            : context.l10n.conversations_empty_body,
+        action: firstChat
+            ? FilledButton.icon(
+                key: const ValueKey('start-first-chat'),
+                onPressed: () => _handleMenu(_ConversationMenuAction.newChat),
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(context.l10n.guide_first_chat),
+              )
+            : null,
+        topPadding: 88,
+      );
 
   Widget _conversationCard(
     ConversationRepository repo,

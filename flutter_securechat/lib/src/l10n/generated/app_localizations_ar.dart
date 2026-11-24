@@ -1033,6 +1033,46 @@ class AppLocalizationsAr extends AppLocalizations {
       'عند التشغيل: إذا تغيّر رقم الأمان لشخص ما، تتوقف المحادثة حتى تتحقق من الهوية الجديدة. عند الإيقاف: تتوقف فقط مع الأشخاص الذين تحققت من بصمتهم بنفسك، ويستمر الحديث مع الآخرين ويظهر التغيّر كتنبيه في المحادثة.';
 
   @override
+  String get settings_guide => 'دليل الإعدادات';
+
+  @override
+  String get settings_guide_summary =>
+      'تعرّف على إعدادات الخصوصية والأصوات والمكالمات واسترداد الحساب.';
+
+  @override
+  String get guide_privacy =>
+      'اختر ما إذا كان من تراسلهم مباشرة يستطيعون رؤية رقم هاتفك. يمكنك أيضًا اختيار ما إذا كان محتوى الرسائل يظهر على شاشة القفل.';
+
+  @override
+  String get guide_sounds =>
+      'اضغط على زر التشغيل بجانب النغمة لسماعها، ثم اضغط على اسمها لاختيارها.';
+
+  @override
+  String get guide_calls =>
+      'إذا لم يرنّ هاتفك عند قفل الشاشة، فتحقّق هنا من إعدادات المكالمات على جهازك. تستخدم المكالمات الصوتية الميكروفون، وتستخدم مكالمات الفيديو الميكروفون والكاميرا.';
+
+  @override
+  String get guide_recovery =>
+      'أضف عنوان بريد إلكتروني يمكنك الوصول إليه وأكّده لتتمكن من تسجيل الدخول مجددًا.';
+
+  @override
+  String get guide_backup =>
+      'أنشئ نسخة احتياطية مشفّرة للاحتفاظ بسجل محادثاتك. ستحتاج إلى ملف النسخة وكلمة المرور لاستعادتها.';
+
+  @override
+  String get guide_open_setting => 'فتح هذا الإعداد';
+
+  @override
+  String get guide_first_chat => 'ابدأ محادثتك الأولى';
+
+  @override
+  String get guide_phone_sharing =>
+      'عندما ترسل رسالة مباشرة إلى هذا الشخص، يمكنه رؤية رقم هاتفك.';
+
+  @override
+  String get guide_stop_sharing => 'إيقاف مشاركة رقمي';
+
+  @override
   String get settings_privacy => 'الخصوصية';
 
   @override

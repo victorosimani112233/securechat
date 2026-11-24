@@ -5,6 +5,8 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_securechat/src/onboarding/onboarding_service.dart';
+import 'package:flutter_securechat/src/features/chat/phone_sharing_tip.dart';
 import 'package:flutter_securechat/src/features/scheduled/scheduled_messages_screen.dart';
 import 'package:flutter_securechat/src/features/settings/settings_screen.dart';
 import 'package:flutter_securechat/src/features/auth/recovery_enrollment_screen.dart';
@@ -33,6 +35,90 @@ import 'package:flutter_securechat/src/widgets/azure_surface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('phone guide runs once and disabling it stops phone sharing', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final fixture = (await tester.runAsync(_SettingsFixture.open))!;
+    addTearDown(fixture.close);
+    final onboarding = _TipOnboarding();
+    Future<void> enter() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('tr'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: PhoneSharingTip(
+              settings: fixture.settings,
+              onboarding: onboarding,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await enter();
+    expect(onboarding.hasSeenPhoneSharingTip, isTrue);
+    final disable = find.text('Numaramı paylaşmayı kapat');
+    expect(disable, findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(disable);
+      await fixture.settings.states.firstWhere(
+        (state) => !state.sharePhoneNumber,
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(fixture.session.sharePhoneNumber, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => fixture.settings.setSharePhoneNumber(true));
+    await enter();
+    expect(disable, findsNothing);
+    expect(fixture.session.sharePhoneNumber, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'settings guide can be closed, replayed and open the actual privacy controls',
+    (tester) async {
+      final fixture = await _pumpSettingsForSemantics(tester);
+      Future<void> tap(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Ayarlar rehberi');
+      await tap('Bu ayarı aç');
+      expect(
+        find.byKey(const ValueKey('settings-share-phone-number')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap('Devam et');
+      expect(find.text('Bildirim Sesi'), findsOneWidget);
+      await tap('Geri');
+      expect(find.text('Gizlilik'), findsOneWidget);
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      await tap('Ayarlar rehberi');
+      expect(find.text('Gizlilik'), findsOneWidget);
+      for (final title in [
+        'Bildirim Sesi',
+        'Arama hazırlığı',
+        'Kurtarma e-postası',
+        'Yedekleme',
+      ]) {
+        await tap('Devam et');
+        expect(find.text(title), findsOneWidget);
+      }
+      await tap('Kapat');
+      expect(find.byKey(const ValueKey('settings-list')), findsOneWidget);
+      expect(fixture.settings.current.sharePhoneNumber, isTrue);
+    },
+  );
   test(
     'privacy switches persist independently and immediately publish hidden presence',
     () async {
@@ -159,7 +245,11 @@ void main() {
         tester.element(find.byType(SettingsScreen)),
       );
       expect(groups.sublist(1, 6), [
-        [l10n.settings_language, l10n.settings_notification_sound],
+        [
+          l10n.settings_guide,
+          l10n.settings_language,
+          l10n.settings_notification_sound,
+        ],
         [
           l10n.settings_chat_theme,
           l10n.settings_backdrop,
@@ -1057,4 +1147,11 @@ class _FakeFullscreenController implements FullscreenController {
 
   @override
   Future<void> setEnabled(bool enabled) async => values.add(enabled);
+}
+
+class _TipOnboarding extends Fake implements OnboardingService {
+  @override
+  bool hasSeenPhoneSharingTip = false;
+  @override
+  Future<void> markPhoneSharingTipSeen() async => hasSeenPhoneSharingTip = true;
 }

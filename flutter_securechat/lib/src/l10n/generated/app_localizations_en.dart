@@ -1031,6 +1031,46 @@ class AppLocalizationsEn extends AppLocalizations {
       'On: when the security number of a contact changes, the conversation stops until you verify the new identity. Off: it only stops for people whose fingerprint you verified yourself; for everyone else the conversation continues and the change appears as a notice in the chat.';
 
   @override
+  String get settings_guide => 'Settings guide';
+
+  @override
+  String get settings_guide_summary =>
+      'Explore privacy, sounds, calls, and account recovery.';
+
+  @override
+  String get guide_privacy =>
+      'Choose whether people you message directly can see your phone number. You can also choose whether message content appears on your lock screen.';
+
+  @override
+  String get guide_sounds =>
+      'Tap the play button beside a sound to listen. Tap its name to use it.';
+
+  @override
+  String get guide_calls =>
+      'If calls do not ring while your phone is locked, check your device’s call settings here. Voice calls use the microphone. Video calls use the microphone and camera.';
+
+  @override
+  String get guide_recovery =>
+      'Add and verify an email address you can access so you can sign in to your account again.';
+
+  @override
+  String get guide_backup =>
+      'Create an encrypted backup to keep a copy of your chat history. You will need the backup file and its password to restore it.';
+
+  @override
+  String get guide_open_setting => 'Open this setting';
+
+  @override
+  String get guide_first_chat => 'Start your first chat';
+
+  @override
+  String get guide_phone_sharing =>
+      'When you send this person a direct message, they can see your phone number.';
+
+  @override
+  String get guide_stop_sharing => 'Turn off number sharing';
+
+  @override
   String get settings_privacy => 'Privacy';
 
   @override

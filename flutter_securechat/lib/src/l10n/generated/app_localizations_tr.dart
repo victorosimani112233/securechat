@@ -1021,6 +1021,46 @@ class AppLocalizationsTr extends AppLocalizations {
       'Açık: bir kişinin güvenlik numarası değiştiğinde sohbet, sen yeni kimliği doğrulayana kadar durur. Kapalı: yalnız parmak izini bizzat doğruladığın kişilerde durur; diğerlerinde sohbet devam eder ve değişiklik sohbette uyarı olarak görünür.';
 
   @override
+  String get settings_guide => 'Ayarlar rehberi';
+
+  @override
+  String get settings_guide_summary =>
+      'Gizlilik, ses, aramalar ve hesap kurtarma ayarlarını keşfet.';
+
+  @override
+  String get guide_privacy =>
+      'Birebir mesaj gönderdiğin kişilerin telefon numaranı görüp göremeyeceğini buradan seçebilirsin. Kilit ekranında mesaj içeriğinin görünüp görünmeyeceğini de seçebilirsin.';
+
+  @override
+  String get guide_sounds =>
+      'Bir sesi dinlemek için yanındaki oynat düğmesine, kullanmak için sesin adına dokun.';
+
+  @override
+  String get guide_calls =>
+      'Telefonun kilitliyken aramalar çalmıyorsa bu ekranda cihazındaki arama ayarlarını kontrol edebilirsin. Sesli aramalar mikrofonu, görüntülü aramalar mikrofonu ve kamerayı kullanır.';
+
+  @override
+  String get guide_recovery =>
+      'Hesabına yeniden giriş yapabilmek için erişebildiğin bir e-posta adresini ekle ve doğrula.';
+
+  @override
+  String get guide_backup =>
+      'Sohbet geçmişini saklamak için şifreli bir yedek oluştur. Geri yüklerken yedek dosyana ve parolana ihtiyacın olacak.';
+
+  @override
+  String get guide_open_setting => 'Bu ayarı aç';
+
+  @override
+  String get guide_first_chat => 'İlk sohbetini başlat';
+
+  @override
+  String get guide_phone_sharing =>
+      'Bu kişiye birebir mesaj gönderdiğinde telefon numaranı görebilir.';
+
+  @override
+  String get guide_stop_sharing => 'Numaramı paylaşmayı kapat';
+
+  @override
   String get settings_privacy => 'Gizlilik';
 
   @override

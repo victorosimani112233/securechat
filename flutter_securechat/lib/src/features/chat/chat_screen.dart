@@ -45,6 +45,7 @@ import '../../widgets/chat_lock_dialog.dart';
 import '../calls/call_screen.dart';
 import '../safety/safety_ui.dart';
 import 'chat_info_screen.dart';
+import 'phone_sharing_tip.dart';
 import 'media_preview_screen.dart';
 import 'media_viewer_screen.dart';
 
@@ -737,6 +738,19 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                   },
                 ),
               ),
+            if (!conversation.isGroup &&
+                conversation.peerId != container.session.userId &&
+                container.session.phoneNumber?.trim().isNotEmpty == true &&
+                !_readOnlyForLocalUser(container, conversation) &&
+                _forwardSelection.isEmpty &&
+                ModalRoute.isCurrentOf(context) == true)
+              if (container.settingsRuntime?.service case final settings?)
+                if (container.onboardingRuntime?.service case final onboarding?)
+                  PhoneSharingTip(
+                    key: ObjectKey(onboarding),
+                    settings: settings,
+                    onboarding: onboarding,
+                  ),
             if (_forwardSelection.isEmpty &&
                 !_peerBlocked &&
                 !conversation.hasLeftGroup(container.session.userId))
