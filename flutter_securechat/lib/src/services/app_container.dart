@@ -1127,7 +1127,7 @@ class AppContainer {
         refreshPushRegistration: () async {
           await Future.wait([
             if (voipPushCoordinator != null)
-              voipPushCoordinator.refreshRegistration(),
+              voipPushCoordinator.refreshRegistration(verifyWithServer: true),
             if (pushCoordinator != null) pushCoordinator.refreshRegistration(),
           ]);
         },

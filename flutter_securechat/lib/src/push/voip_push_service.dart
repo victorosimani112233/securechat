@@ -249,16 +249,19 @@ class VoipPushCoordinator {
     }
   }
 
-  /// Her acilista cagrilir: native tarafin elindeki token sunucuyla
-  /// karsilastirilir. Token olayi yalniz degisiminde geldigi icin tek
-  /// basina yeterli degil.
-  Future<bool> refreshRegistration() async {
+  Future<bool> refreshRegistration({bool verifyWithServer = false}) async {
     _cancelRetry();
     _attempt = 0;
     final generation = _tokenGeneration;
     final token = await _readCurrentToken();
     if (generation != _tokenGeneration || token == null || token.isEmpty)
       return false;
+    if (verifyWithServer) {
+      // APNs may have invalidated the server's row while the app was away.
+      // No local success can satisfy this check or a retry after it fails.
+      _registeredToken = null;
+      _registeredAt = null;
+    }
     return registerToken(token);
   }
 

@@ -58,11 +58,20 @@ void main() {
   });
 
   test('incomplete receive eventually releases activity', () async {
-    final fixture = await _fixture(staleAge: const Duration(milliseconds: 200));
+    const staleAge = Duration(milliseconds: 200);
+    final fixture = await _fixture(staleAge: staleAge);
     final chunks = await _chunks(fixture);
+    // Part-file I/O may take longer than the short test deadline on a busy
+    // host. Observe both transitions from before the first chunk arrives.
+    final watch = Stopwatch()..start();
+    final transitions = fixture.manager.activity
+        .map((active) => (active, watch.elapsed))
+        .take(2)
+        .toList();
     await fixture.manager.receiveChunk(chunks.first);
-    expect(fixture.manager.hasActiveTransfers, isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final states = await transitions.timeout(const Duration(seconds: 5));
+    expect(states.map((state) => state.$1), [true, false]);
+    expect(states.last.$2, greaterThanOrEqualTo(staleAge));
     expect(fixture.manager.hasActiveTransfers, isFalse);
   });
 

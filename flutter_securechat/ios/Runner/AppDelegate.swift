@@ -48,6 +48,7 @@ enum SecureChatContactsAccess {
   private var privacyOverlayHooksInstalled = false
   private var documentController: UIDocumentInteractionController?
   private let callIntegration = SecureChatCallKitIntegration()
+  private var nativeChannel: FlutterMethodChannel?
   private let callTones = SecureChatCallTonePlayer()
   /// PushKit kaydi guclu bir referansta tutulmali. Yerel degiskende
   /// birakilirsa serbest kalir ve cihaz tokeni HIC gelmez — kayit sessizce
@@ -130,9 +131,8 @@ enum SecureChatContactsAccess {
       name: channelName,
       binaryMessenger: registrar.messenger()
     )
-    callIntegration.onAction = { action, callId in
-      channel.invokeMethod("nativeCallAction", arguments: ["action": action, "callId": callId])
-    }
+    nativeChannel = channel
+    callIntegration.onAction = nil
     // VoIP ayri bir kanalda durur. `com.securechat/native` kanalinin Dart
     // tarafinda tek bir handler'i var (`native_call_integration.dart`) ve
     // ikinci bir handler onu sessizce degistirirdi; CallKit eylemleri o anda
@@ -251,6 +251,12 @@ enum SecureChatContactsAccess {
         result(nil)
       case "registerCallIntegration":
         self?.callIntegration.initialize()
+        // Dart has now installed its method handler and can buffer actions
+        // until CallManager subscribes.
+        self?.callIntegration.onAction = { [weak self] action, callId in
+          guard let channel = self?.nativeChannel else { return }
+          channel.invokeMethod("nativeCallAction", arguments: ["action": action, "callId": callId])
+        }
         result(nil)
       case "reportIncomingCall":
         self?.handleCallKitReport(call.arguments, incoming: true, result: result)
@@ -1199,7 +1205,15 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   typealias CallUpdater = (UUID, CXCallUpdate) -> Void
   typealias CallEndReporter = (UUID, CXCallEndedReason) -> Void
 
-  var onAction: ((String, String) -> Void)?
+  var onAction: ((String, String) -> Void)? {
+    didSet {
+      guard oldValue == nil, let onAction else { return }
+      // Only live, unanswered CallKit actions survive until Dart is ready.
+      for uuid in Array(pendingAnswerActions.keys) {
+        if let callId = callIdByUuid[uuid] { onAction("answer", callId) }
+      }
+    }
+  }
   var onAudioActive: ((Bool) -> Void)?
   private var provider: CXProvider?
   private let requestTransaction: TransactionRequester
@@ -1661,19 +1675,16 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   }
 
   func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
+    guard let callId = callIdByUuid[action.callUUID] else {
+      action.fail()
+      return
+    }
     guard configureCallAudio() else {
       action.fail()
-      completeAnswer(uuid: action.callUUID, error: answerUnavailable())
+      endFailedSystemAnswer(action.callUUID, callId: callId)
       return
     }
     proximity.start(action.callUUID, hasVideo: videoByUuid[action.callUUID] ?? true)
-    guard let callId = callIdByUuid[action.callUUID] else {
-      // Dart henuz bu aramayi tanimiyor; eylemi tutmanin anlami yok, cunku
-      // sonucu bildirecek kimse yok.
-      action.fulfill()
-      completeAnswer(uuid: action.callUUID, error: nil)
-      return
-    }
     if answerCompletions[action.callUUID] != nil {
       // Kabul uygulama icinden geldi: Dart'in oturumu zaten var.
       onAction?("answer", callId)
@@ -1687,32 +1698,8 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     pendingAnswerActions[action.callUUID] = action
     Self.trace("answer parked until the call connects")
     onAction?("answer", callId)
-    // Dart hic cevap vermeyebilir: teklif kuyruktan dusmusse oturum
-    // kurulmaz ve kabul sonsuza kadar asili kalir. Park edilen eylem bu
-    // yuzden kendi sure sinirina sahip; dolarsa arama "basarisiz" kapanir,
-    // arayan taraf da calmayi birakir.
-    let parked = action.callUUID
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.parkedAnswerTimeout) {
-      [weak self] in
-      guard let self, self.pendingAnswerActions[parked] != nil else { return }
-      Self.trace("parked answer timed out")
-      self.pendingAnswerActions.removeValue(forKey: parked)?.fail()
-      self.completeAnswer(uuid: parked, error: self.answerUnavailable())
-      self.reportCallEnded(parked, reason: .failed)
-      // Dart tarafi da bitirilmeli: ekrani kapatmak karsi tarafa kapatma
-      // sinyali gondermez ve Dart'in sakladigi erken kabul karari oldugu
-      // yerde kalir. Ayrica bitis isaretlenir, yoksa 9. saniyede gelen
-      // teklif YENI bir CallKit aramasi acip o karari ona uygulardi.
-      if let callId = self.callIdByUuid[parked] { self.onAction?("end", callId) }
-      if self.callIdByUuid[parked]?.hasPrefix("offer-") != true { self.pendingPushEndedAt = Date() }
-      self.forget(uuid: parked)
-    }
+    // CallKit owns the deadline and calls timedOutPerforming if it expires.
   }
-
-  /// CallKit eylemlerin kendi zaman asimina sahip, ama suresi belgelenmemis
-  /// ve surume gore degisiyor. Kendi sinirimiz daha kisa olmali ki kullanici
-  /// "baglaniyor" ekraninda asili kalmasin.
-  static let parkedAnswerTimeout: TimeInterval = 8
 
   /// Dart oturumu hic olusmazsa calmayi kendiliginden kapatir.
   ///
@@ -1779,12 +1766,24 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   }
 
   func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
-    if let answer = action as? CXAnswerCallAction {
-      pendingAnswerActions.removeValue(forKey: answer.callUUID)
-      completeAnswer(uuid: answer.callUUID, error: answerUnavailable())
-      reportCallEnded(answer.callUUID, reason: .failed)
-      forget(uuid: answer.callUUID)
+    guard let answer = action as? CXAnswerCallAction,
+          let callId = callIdByUuid[answer.callUUID] else { return }
+    if let pending = pendingAnswerActions[answer.callUUID] {
+      guard pending.uuid == answer.uuid else { return }
+    } else if answerCompletions[answer.callUUID] == nil { return }
+    Self.trace("CallKit answer timed out")
+    pendingAnswerActions.removeValue(forKey: answer.callUUID)
+    endFailedSystemAnswer(answer.callUUID, callId: callId)
+  }
+
+  private func endFailedSystemAnswer(_ uuid: UUID, callId: String) {
+    if uuid == pendingPushUuid && !callId.hasPrefix("offer-") {
+      pendingPushEndedAt = Date()
     }
+    completeAnswer(uuid: uuid, error: answerUnavailable())
+    reportCallEnded(uuid, reason: .failed)
+    onAction?("end", callId)
+    forget(uuid: uuid)
   }
 
   private func answerUnavailable() -> Error {

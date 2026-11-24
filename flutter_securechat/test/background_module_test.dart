@@ -35,7 +35,14 @@ void main() {
       contains('final MessageNotificationCoordinator notifications;'),
     );
     expect(source, contains('required this.notifications'));
-    expect(source, contains('PluginLocalNotificationPresenter()'));
+    expect(source, contains('PluginLocalNotificationPresenter('));
+    expect(
+      source,
+      contains(
+        'showNotificationContent: () => session.showNotificationContent',
+      ),
+    );
+    expect(source, contains('presenter: notificationPresenter'));
     expect(source, contains('callCapable: false'));
     expect(source, contains("'BG-INCOMING'"));
     expect(source, contains("'BG-NOTIF'"));

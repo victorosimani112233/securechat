@@ -53,6 +53,13 @@ void main() {
     );
     await tester.pumpWidget(f.app(const ChatScreen(), repository: repo));
     await tester.pumpAndSettle();
+    final callButtons = [
+      find.widgetWithIcon(IconButton, Icons.call_outlined),
+      find.widgetWithIcon(IconButton, Icons.videocam_outlined),
+    ];
+    for (final button in callButtons) {
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+    }
     expect(find.byType(TextField), findsOneWidget);
     conversations[0] = _group.copyWith(
       groupMembers: [_saved, _shared, _unknown],
@@ -64,15 +71,9 @@ void main() {
       find.text('You are no longer a member of this group.'),
       findsOneWidget,
     );
-    await tester.tap(find.byType(PopupMenuButton<String>).first);
-    await tester.pumpAndSettle();
-    final calls = tester
-        .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
-        .where(
-          (item) => item.value == 'voice_call' || item.value == 'video_call',
-        );
-    expect(calls, hasLength(2));
-    expect(calls.every((item) => !item.enabled), isTrue);
+    for (final button in callButtons) {
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+    }
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

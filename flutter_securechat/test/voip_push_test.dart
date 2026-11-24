@@ -113,6 +113,41 @@ void main() {
   });
 
   test(
+    'foreground repairs a lost server registration even after a cached success',
+    () async {
+      var serverHasRegistration = false;
+      var unavailable = false;
+      var registrationLost = false;
+      final restored = Completer<void>();
+      final harness = await _Harness.start(
+        retryDelays: const [Duration(milliseconds: 10)],
+        statusForRequest: (_) {
+          if (unavailable) {
+            unavailable = false;
+            return HttpStatus.serviceUnavailable;
+          }
+          serverHasRegistration = true;
+          if (registrationLost && !restored.isCompleted) restored.complete();
+          return HttpStatus.ok;
+        },
+      );
+      addTearDown(harness.close);
+      await harness.coordinator.initialize();
+      expect(serverHasRegistration, isTrue);
+      serverHasRegistration = false;
+      registrationLost = true;
+      unavailable = true;
+      expect(
+        await harness.coordinator.refreshRegistration(verifyWithServer: true),
+        isFalse,
+      );
+      await restored.future.timeout(const Duration(seconds: 3));
+      expect(serverHasRegistration, isTrue);
+      expect(harness.requests, hasLength(3));
+    },
+  );
+
+  test(
     'an invalidated token unregisters so no dead row is pushed to',
     () async {
       final harness = await _Harness.start();

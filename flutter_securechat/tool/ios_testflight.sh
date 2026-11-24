@@ -30,12 +30,8 @@
 #   ./tool/ios_testflight.sh --no-upload   # yalniz IPA uret
 #   ./tool/ios_testflight.sh --upload-only # elde duran IPA'yi yeniden yukle
 #
-# SUNUCU UYARISI: TestFlight derlemesi PRODUCTION APNs kullanir. Canli
-# sunucuda `APNS_VOIP_HOST=api.sandbox.push.apple.com` satiri DURDUGU SURECE
-# aramalar `BadDeviceToken` alir ve telefon hic calmaz. Yuklemeden sonra o
-# satir silinip sunucu yeniden baslatilmali; cihaza Xcode'dan kurulan
-# gelistirme derlemesi ise tam tersini, sandbox'i gerektirir. Ikisi ayni
-# anda calismaz.
+# TestFlight production APNs kullanir. Sunucuda APNS_VOIP_HOST varsayilani
+# api.push.apple.com'dur. Sandbox yalniz gelistirme ortami icindir.
 set -euo pipefail
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
@@ -238,7 +234,7 @@ cat <<'INFO'
          istisnasi. Ilk build'de bir kez sorulur.
       3. Dahili test (kendi ekibin) incelemesizdir. HARICI test icin Beta App
          Review gerekiyor.
-      4. SUNUCU: `APNS_VOIP_HOST` satirini dev.env'den SIL ve sunucuyu
-         yeniden baslat. TestFlight derlemesi production APNs kullanir;
-         sandbox satiri kalirsa aramalar BadDeviceToken alir.
+      4. TestFlight cihazinda ekran kilitliyken gelen aramayi cevaplayip
+         iki yonlu sesi dogrula. TestFlight icin VoIP sunucu adresi
+         api.push.apple.com'dur (varsayilan).
 INFO

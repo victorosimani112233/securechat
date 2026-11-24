@@ -306,6 +306,76 @@ class RunnerTests: XCTestCase {
   }
 
   @MainActor
+  func testColdAnswerReachesDartOnceWhenARealOfferArrivesLate() async throws {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    let ref = "offer-" + String(repeating: "a", count: 64)
+    calls.reportIncoming(callId: ref, peerName: "Generic", hasVideo: false, fromPush: true) { XCTAssertNil($0) }
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Test"))
+    let answer = CXAnswerCallAction(call: recorder.requests[0].uuid)
+    calls.provider(provider, perform: answer)
+    var actions: [String] = []
+    let handler: (String, String) -> Void = { actions.append("\($0):\($1)") }
+    calls.onAction = handler
+    calls.onAction = handler
+    XCTAssertEqual(actions, ["answer:\(ref)"])
+    calls.provider(provider, timedOutPerforming: CXAnswerCallAction(call: answer.callUUID))
+
+    // The previous app timer ended this call eight seconds after the tap.
+    try await Task.sleep(nanoseconds: 8_500_000_000)
+    XCTAssertFalse(answer.isComplete)
+    calls.reportIncoming(callId: ref, peerName: "Test caller", hasVideo: false) { XCTAssertNil($0) }
+    calls.settleAnswer(callId: ref, connected: true)
+    calls.provider(provider, timedOutPerforming: answer)
+    XCTAssertTrue(answer.isComplete)
+    XCTAssertTrue(recorder.ends.isEmpty)
+    XCTAssertEqual(actions, ["answer:\(ref)"])
+  }
+
+  @MainActor
+  func testExpiredColdAnswerCannotBeReplayedWhenDartStarts() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    let ref = "offer-" + String(repeating: "b", count: 64)
+    calls.reportIncoming(callId: ref, peerName: "Generic", hasVideo: false, fromPush: true) { XCTAssertNil($0) }
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Test"))
+    let answer = CXAnswerCallAction(call: recorder.requests[0].uuid)
+    calls.provider(provider, perform: answer)
+    calls.provider(provider, timedOutPerforming: answer)
+    XCTAssertEqual(recorder.ends.map { $0.1 }, [.failed])
+    var actions: [String] = []
+    calls.onAction = { actions.append("\($0):\($1)") }
+    XCTAssertTrue(actions.isEmpty)
+    calls.reportIncoming(callId: ref, peerName: "Late offer", hasVideo: false) { XCTAssertNil($0) }
+    XCTAssertEqual(actions, ["end:\(ref)"])
+    XCTAssertEqual(recorder.requests.count, 1)
+  }
+
+  @MainActor
+  func testSystemTimeoutEndsThePendingCallOnDartOnce() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    let ref = "offer-" + String(repeating: "c", count: 64)
+    var actions: [String] = []
+    calls.onAction = { actions.append("\($0):\($1)") }
+    calls.reportIncoming(callId: ref, peerName: "Generic", hasVideo: false, fromPush: true) { XCTAssertNil($0) }
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Test"))
+    let answer = CXAnswerCallAction(call: recorder.requests[0].uuid)
+    calls.provider(provider, perform: answer)
+    calls.provider(provider, timedOutPerforming: answer)
+    calls.provider(provider, timedOutPerforming: answer)
+    calls.settleAnswer(callId: ref, connected: true)
+    XCTAssertEqual(actions, ["answer:\(ref)", "end:\(ref)"])
+    XCTAssertEqual(recorder.ends.map { $0.1 }, [.failed])
+  }
+
+  @MainActor
   func testEndingFirstScopedCallCannotDismissOrRejectSecond() async {
     let recorder = IncomingCallRecorder()
     let calls = recorder.makeCalls()
