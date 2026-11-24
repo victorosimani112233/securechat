@@ -51,6 +51,7 @@ internal class SecureChatCallNotificationManager(
                     setSound(ringtone, ringtoneAttributes)
                     enableLights(true)
                     enableVibration(true)
+                    setShowBadge(false)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 }
             )
@@ -64,6 +65,7 @@ internal class SecureChatCallNotificationManager(
                 ).apply {
                     setSound(null, null)
                     enableVibration(false)
+                    setShowBadge(false)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 }
             )

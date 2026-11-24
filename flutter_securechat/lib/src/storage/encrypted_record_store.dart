@@ -63,7 +63,17 @@ class EncryptedRecordStore {
   /// cikarmak 14 koleksiyon icin sutun sutun esleme demekti ve bu gecisin
   /// riskini gereksiz yere buyuturdu. Yazma maliyetini dusuren sey satir
   /// basina yazabilmek; sutunlarin tipli olmasi degil.
-  static const _schema = '''
+  static const badgeUnreadPredicate =
+      "json_extract(data, '\$.isOutgoing') = 0 AND "
+      "json_extract(data, '\$.status') != 'read' AND "
+      "json_extract(data, '\$.contentType') NOT IN ('system', 'deleted')";
+  static const receiptExpiry =
+      "json_extract(json_extract(data, '\$.value'), '\$.expiresAt')";
+  static const receiptPredicate =
+      "collection = 'cryptoState' AND id GLOB 'processed-delivery:*' AND json_valid(json_extract(data, '\$.value'))";
+
+  static const _schema =
+      '''
 CREATE TABLE IF NOT EXISTS records (
   collection TEXT NOT NULL,
   id         TEXT NOT NULL,
@@ -75,6 +85,12 @@ CREATE INDEX IF NOT EXISTS records_message_timeline ON records (
   json_extract(data, '\$.conversationId'),
   json_extract(data, '\$.timestamp')
 ) WHERE collection = 'messages';
+CREATE INDEX IF NOT EXISTS records_badge_unread ON records (
+  json_extract(data, '\$.conversationId'), json_extract(data, '\$.expiresAt')
+) WHERE collection = 'messages' AND $badgeUnreadPredicate;
+CREATE INDEX IF NOT EXISTS records_badge_receipts ON records (
+  $receiptExpiry
+) WHERE $receiptPredicate;
 ''';
 
   /// Mesaj indeksinin ifadeleri; sorgular bunlari BIREBIR kullanmali ve

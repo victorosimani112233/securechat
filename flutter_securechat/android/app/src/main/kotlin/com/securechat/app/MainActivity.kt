@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.provider.MediaStore
+import android.telecom.DisconnectCause
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
@@ -56,6 +57,29 @@ class MainActivity : FlutterFragmentActivity() {
         handleCallNotificationIntent(intent)
     }
 
+    private fun updateReadMessageBadge(arguments: Any?) {
+        val args = arguments as? Map<*, *> ?: return
+        val manager = getSystemService(NotificationManager::class.java)
+        val counts = mapOf(args["chatId"] to args["unread"], args["summaryId"] to args["total"])
+        val asOf = (args["asOf"] as? Number)?.toLong() ?: return
+        for (row in manager.activeNotifications) {
+            val n = counts[row.id] as? Int ?: continue
+            val posted = row.notification
+            if (row.postTime > asOf || posted.category != android.app.Notification.CATEGORY_MESSAGE ||
+                !posted.channelId.startsWith("elcim_messages") || posted.channelId.contains("_invitation")) continue
+            if (n == 0) {
+                manager.cancel(row.tag, row.id)
+            } else if (posted.number != n) {
+                val builder = android.app.Notification.Builder.recoverBuilder(this, posted)
+                    .setNumber(n).setOnlyAlertOnce(true)
+                if (row.id == args["summaryId"]) {
+                    (args["summary"] as? String)?.let { builder.setContentText(it) }
+                }
+                manager.notify(row.tag, row.id, builder.build())
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -90,6 +114,10 @@ class MainActivity : FlutterFragmentActivity() {
                         } else {
                             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         }
+                        result.success(null)
+                    }
+                    "updateReadMessageBadge" -> {
+                        updateReadMessageBadge(call.arguments)
                         result.success(null)
                     }
                     "registerCallIntegration" -> registerCallIntegration(result)
@@ -502,7 +530,12 @@ class MainActivity : FlutterFragmentActivity() {
             NativeCallRegistry.setActive(callId)
             if (info != null) callNotifications.showEstablished(info)
         } else {
-            NativeCallRegistry.end(callId, missed = arguments["missed"] == true)
+            val cause = when {
+                arguments["rejected"] == true -> DisconnectCause.REJECTED
+                arguments["missed"] == true -> DisconnectCause.MISSED
+                else -> DisconnectCause.LOCAL
+            }
+            NativeCallRegistry.end(callId, cause)
             callNotifications.cancel(callId)
             if (!NativeCallRegistry.hasOtherCall(callId)) showOverLockScreen(false)
         }
@@ -559,9 +592,13 @@ class MainActivity : FlutterFragmentActivity() {
                 if (info != null) callNotifications.showConnecting(info)
             }
             SecureChatCallNotificationManager.ACTION_END -> {
-                if (!NativeCallRegistry.hasOtherCall(callId)) showOverLockScreen(false)
-                NativeCallRegistry.end(callId)
-                callNotifications.cancel(callId)
+                // ACTION_END on the incoming CallStyle is its Decline button.
+                // Ongoing calls use a separate service hangup action.
+                if (NativeCallRegistry.declineFromNotification(callId)) {
+                    if (!NativeCallRegistry.hasOtherCall(callId)) showOverLockScreen(false)
+                    callNotifications.cancel(callId)
+                }
+                return
             }
             SecureChatCallNotificationManager.ACTION_OPEN -> showOverLockScreen(true)
             else -> return

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/media/call_models.dart';
@@ -11,6 +12,103 @@ import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'icon counts unread messages and each unseen missed call exactly once',
+    () async {
+      final fixture = await _fixture();
+      addTearDown(fixture.close);
+      final db = fixture.database;
+      for (final (id, type, outgoing, status) in [
+        (
+          'm1',
+          StorageMessageContentType.text,
+          false,
+          StorageMessageStatus.delivered,
+        ),
+        (
+          'm2',
+          StorageMessageContentType.image,
+          false,
+          StorageMessageStatus.delivered,
+        ),
+        (
+          'control',
+          StorageMessageContentType.system,
+          false,
+          StorageMessageStatus.delivered,
+        ),
+        (
+          'deleted',
+          StorageMessageContentType.deleted,
+          false,
+          StorageMessageStatus.delivered,
+        ),
+        (
+          'sent',
+          StorageMessageContentType.text,
+          true,
+          StorageMessageStatus.sent,
+        ),
+        (
+          'seen',
+          StorageMessageContentType.text,
+          false,
+          StorageMessageStatus.read,
+        ),
+        (
+          'expired',
+          StorageMessageContentType.text,
+          false,
+          StorageMessageStatus.delivered,
+        ),
+      ]) {
+        await db.messages.insert(
+          MessageEntity(
+            id: id,
+            conversationId: 'peer',
+            senderId: outgoing ? 'me' : 'peer',
+            content: '',
+            contentType: type,
+            timestamp: 10,
+            status: status,
+            isOutgoing: outgoing,
+            expiresAt: id == 'expired' ? 1 : null,
+          ),
+        );
+      }
+      final chat = (await db.conversations.getById('peer'))!;
+      await db.conversations.update(chat.copyWith(unreadCount: 2));
+      await db.conversations.recordMissedCall('peer', 'call', 11);
+      await db.callLogs.notifyMissedOnce('call1', () async {});
+      await db.callLogs.notifyMissedOnce('call1', () async {});
+      await db.cryptoState.put(
+        'processed-delivery:transport',
+        jsonEncode({
+          'expiresAt': DateTime.now()
+              .add(SecureChatDatabase.processedDeliveryRetention)
+              .millisecondsSinceEpoch,
+        }),
+      );
+      expect(db.badgeMessageCounts(), {'peer': 2});
+      expect(db.iosBadgeSnapshot().count, 3);
+      expect(db.iosBadgeSnapshot().receipts, ['transport']);
+      await db.messages.updateStatus('m1', StorageMessageStatus.read);
+      expect(db.iosBadgeSnapshot().count, 2);
+      await db.callLogs.markMissedSeen(['call1']);
+      await db.callLogs.notifyMissedOnce(
+        'call1',
+        () async => fail('duplicate'),
+      );
+      expect(db.iosBadgeSnapshot().count, 1);
+      await db.conversations.markAsRead('peer');
+      expect(db.iosBadgeSnapshot().count, 0);
+      await db.callLogs.notifyMissedOnce('call2', () async {});
+      expect(db.iosBadgeSnapshot().count, 1);
+      await db.clearAccountContent();
+      expect(db.iosBadgeSnapshot().count, 0);
+    },
+  );
+
   test(
     'live and recovered missed calls share a claim, and a failed alert can retry',
     () async {

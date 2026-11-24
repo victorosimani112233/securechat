@@ -2079,6 +2079,13 @@ class CallManager {
         finalState != CallState.rejected &&
         finalState != CallState.busy;
     if (!missed) _missedCalls?.cancel(session.callId);
+    final rejectedHere =
+        action == 'REJECT' && isUnansweredIncomingCall(session);
+    final nativeEndReason = missed
+        ? NativeCallEndReason.missed
+        : rejectedHere
+        ? NativeCallEndReason.rejected
+        : NativeCallEndReason.local;
 
     // Start local teardown and reliable delivery in the same turn. Redial
     // waits for both so an old retry or media cleanup cannot hit the next call.
@@ -2088,7 +2095,9 @@ class CallManager {
           Future.sync(() => _groupMedia?.close())
         else
           _closeDirectMedia(),
-        Future.sync(() => _nativeCalls?.end(session.callId, missed: missed)),
+        Future.sync(
+          () => _nativeCalls?.end(session.callId, reason: nativeEndReason),
+        ),
         if (notifyPeer)
           _notifyCallEnded(
             session,

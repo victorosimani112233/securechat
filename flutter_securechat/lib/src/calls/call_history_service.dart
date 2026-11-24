@@ -29,7 +29,14 @@ class CallHistoryEntry {
 }
 
 class CallHistoryService {
-  const CallHistoryService(this._callLogs);
+  const CallHistoryService(this._callLogs, {this.clearSeenAlerts});
+
+  final Future<void> Function(List<String> ids)? clearSeenAlerts;
+
+  Future<void> markSeen(Iterable<String> ids) async {
+    final removed = await _callLogs.markMissedSeen(ids);
+    if (removed.isNotEmpty) await clearSeenAlerts?.call(removed);
+  }
 
   final CallLogDao _callLogs;
 
@@ -38,7 +45,10 @@ class CallHistoryService {
   Stream<List<CallHistoryEntry>> watchPeer(String peerId) =>
       _callLogs.getByPeerId(peerId).map(_entries);
 
-  Future<void> delete(String callId) => _callLogs.deleteById(callId);
+  Future<void> delete(String callId) async {
+    await _callLogs.deleteById(callId);
+    await clearSeenAlerts?.call([callId]);
+  }
 
   static List<CallHistoryEntry> _entries(List<CallLogEntity> entries) =>
       entries.map(_entry).toList(growable: false);

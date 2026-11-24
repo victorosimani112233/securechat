@@ -1728,8 +1728,10 @@ class _FakeNativeCalls implements NativeCallIntegration {
   }
 
   @override
-  Future<void> end(String callId, {bool missed = false}) async =>
-      ended.add(callId);
+  Future<void> end(
+    String callId, {
+    NativeCallEndReason reason = NativeCallEndReason.local,
+  }) async => ended.add(callId);
 
   @override
   Future<void> confirmAnswered(String callId) async => answersConfirmed++;

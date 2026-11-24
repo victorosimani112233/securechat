@@ -30,6 +30,7 @@ import '../domain/send_message_use_case.dart';
 import '../groups/private_group_call_routes.dart';
 import '../incoming/incoming_message_handler.dart';
 import '../l10n/service_strings.dart';
+import '../notifications/ios_sound_policy.dart';
 import '../media/file_transfer_manager.dart';
 import '../media/media_message_service.dart';
 import '../media/media_vault.dart';
@@ -248,9 +249,20 @@ class SecureChatBackgroundRuntime {
       // Medya alicisi asagida kurulur; o ana kadar gelen isaretci onaylanmaz.
       FileTransferManager? blobReceiver;
       final notificationPresenter = PluginLocalNotificationPresenter(
+        badgeMessageCounts: Platform.isAndroid
+            ? database.badgeMessageCounts
+            : null,
         strings: serviceStrings,
         showNotificationContent: () => session.showNotificationContent,
       );
+      if (Platform.isIOS) {
+        final policy = IosSoundPolicy(session);
+        // Resources close in reverse order, after the incoming queues have drained.
+        resources.register(
+          'background-icon-badge',
+          () => policy.syncBadge(database.iosBadgeSnapshot()),
+        );
+      }
       resources.register(
         'background-notification-presenter',
         notificationPresenter.dispose,

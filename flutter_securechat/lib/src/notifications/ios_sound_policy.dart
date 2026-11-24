@@ -2,10 +2,12 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 
 import '../services/session_store.dart';
 import '../settings/settings_service.dart';
 import '../storage/storage_entities.dart';
+import '../storage/secure_chat_database.dart';
 
 /// The extension receives only sound choices and hashed lookup keys. It never
 /// opens the chat database or has access to the app's encryption keys.
@@ -52,6 +54,32 @@ class IosSoundPolicy {
     }
   }
 
+  String? get _badgeOwner {
+    final user = session.userId;
+    return user == null ? null : sha256.convert(utf8.encode(user)).toString();
+  }
+
+  String? _lastBadgeOwner;
+  int? _lastCount;
+  List<String>? _lastReceipts;
+
+  Future<void> syncBadge(IconBadgeSnapshot value) async {
+    final owner = _badgeOwner;
+    if (_lastBadgeOwner == owner &&
+        _lastCount == value.count &&
+        listEquals(_lastReceipts, value.receipts))
+      return;
+    await channel.invokeMethod<void>('setApplicationBadge', {
+      'owner': owner,
+      'count': value.count,
+      'asOf': value.asOf,
+      'receipts': value.receipts,
+    });
+    _lastBadgeOwner = owner;
+    _lastCount = value.count;
+    _lastReceipts = value.receipts;
+  }
+
   Future<void> publish() {
     final peers = <String, String>{};
     final groups = <String, String>{};
@@ -81,6 +109,7 @@ class IosSoundPolicy {
       blockedPeers.addAll(hashes);
     }
     final data = <String, Object>{
+      if (_badgeOwner case final owner?) 'owner': owner,
       'global': NotificationSoundPreference.fromStorage(
         session.notificationSound,
       ).name,

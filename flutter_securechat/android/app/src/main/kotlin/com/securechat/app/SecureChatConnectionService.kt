@@ -59,10 +59,11 @@ class SecureChatConnectionService : ConnectionService() {
         val explicitId = extras.getString(EXTRA_CALL_ID)
         val legacyHandle = request.address?.takeIf { it.scheme == "securechat" }?.schemeSpecificPart
         val requestedId = explicitId ?: legacyHandle
-        if (requestedId != null && NativeCallRegistry.isEndedOffer(requestedId)) {
+        val rejected = if (incoming) NativeCallRegistry.takeEarlyRejection(requestedId) else null
+        if (rejected == null && requestedId != null && NativeCallRegistry.isEndedOffer(requestedId)) {
             return Connection.createCanceledConnection()
         }
-        val remembered = NativeCallRegistry.findByCallId(requestedId)
+        val remembered = rejected ?: NativeCallRegistry.findByCallId(requestedId)
             ?: if (explicitId == null) NativeCallRegistry.findByPeer(legacyHandle) else null
         val callId = remembered?.callId ?: extras.getString(EXTRA_CALL_ID).orEmpty()
         val peerId = remembered?.peerId
@@ -80,7 +81,9 @@ class SecureChatConnectionService : ConnectionService() {
             )
         }
         val info = NativeCallInfo(callId, peerId, peerName, hasVideo, redactIdentity, unlockedPeerName)
-        NativeCallRegistry.remember(callId, peerId, peerName, hasVideo, redactIdentity, unlockedPeerName)
+        if (rejected == null) {
+            NativeCallRegistry.remember(callId, peerId, peerName, hasVideo, redactIdentity, unlockedPeerName)
+        }
         val connection = SecureChatConnection(
             info, callNotifications, SecureChatProximityController.create(applicationContext)
         ).apply {
@@ -89,7 +92,13 @@ class SecureChatConnectionService : ConnectionService() {
             promote(info)
             if (incoming) setRinging() else setDialing()
         }
-        NativeCallRegistry.bind(callId, connection)
+        if (rejected == null) {
+            NativeCallRegistry.bind(callId, connection)
+        } else {
+            // Return a real incoming Connection before sending the user's
+            // disconnect. Telecom cannot log a canceled creation as a decline.
+            Handler(Looper.getMainLooper()).post { connection.disconnect(DisconnectCause.REJECTED) }
+        }
         return connection
     }
 }
@@ -279,6 +288,8 @@ internal object NativeCallRegistry {
     private val aliases = ConcurrentHashMap<String, String>()
     private val hintActions = ConcurrentHashMap<String, String>()
     private val endedOffers = ConcurrentHashMap<String, Long>()
+    private data class EarlyRejection(val info: NativeCallInfo, val timestamp: Long)
+    private val earlyRejections = mutableMapOf<String, EarlyRejection>()
     private val pendingActions = ArrayDeque<Pair<String, String>>()
     private val mainHandler by lazy {
         runCatching { Looper.getMainLooper()?.let { Handler(it) } }.getOrNull()
@@ -516,13 +527,39 @@ internal object NativeCallRegistry {
         }
         connection.requestSpeaker(enabled, executor, completion)
     }
-    fun end(callId: String, missed: Boolean = false) {
+    fun declineFromNotification(callId: String): Boolean {
+        if (findByCallId(callId) == null) return false
+        val connection = connectionFor(callId)
+        if (connection != null && connection.state != Connection.STATE_RINGING) return false
+        emit("end", callId)
+        end(callId, DisconnectCause.REJECTED)
+        return true
+    }
+
+    @Synchronized
+    fun takeEarlyRejection(id: String?): NativeCallInfo? {
+        if (id == null) return null
+        val rejection = earlyRejections.remove(id) ?: return null
+        return rejection.info.takeIf { System.currentTimeMillis() - rejection.timestamp < HINT_LIFETIME_MS }
+    }
+
+    @Synchronized
+    fun end(callId: String, cause: Int = DisconnectCause.LOCAL) {
         val id = resolve(callId)
         markEndedOffer(id)
         val connection = connections[id]
         if (connection != null) {
-            connection.disconnect(if (missed) DisconnectCause.MISSED else DisconnectCause.LOCAL)
-        } else remove(id)
+            connection.disconnect(cause)
+        } else {
+            val info = calls[id]
+            if (cause == DisconnectCause.REJECTED && info != null) {
+                val now = System.currentTimeMillis()
+                earlyRejections.entries.removeIf { now - it.value.timestamp >= HINT_LIFETIME_MS }
+                val originalId = aliases.entries.firstOrNull { it.value == id }?.key ?: id
+                earlyRejections[originalId] = EarlyRejection(info, now)
+            }
+            remove(id)
+        }
     }
     fun remove(callId: String) {
         val resolved = resolve(callId)

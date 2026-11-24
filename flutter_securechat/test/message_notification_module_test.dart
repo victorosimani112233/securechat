@@ -9,6 +9,73 @@ import 'package:flutter_securechat/src/services/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'foreground Android keeps one silent notification for a message shown in another chat',
+    () async {
+      final input = StreamController<IncomingMessageEvent>.broadcast(
+        sync: true,
+      );
+      final presenter = _FakePresenter();
+      final coordinator = MessageNotificationCoordinator(
+        incomingMessages: input.stream,
+        session: SessionStore(),
+        presenter: presenter,
+        keepInAppMessageInAndroidTray: true,
+      )..presentInApp = (_) => true;
+      addTearDown(() async {
+        await coordinator.close();
+        await input.close();
+      });
+      await coordinator.start();
+      coordinator.setActiveConversation('open');
+      input.add(_event(conversationId: 'open'));
+      input.add(_event(conversationId: 'other'));
+      await coordinator.waitForIdle();
+      expect(presenter.shown.single.silent, isTrue);
+      expect(presenter.shown.single.count, 1);
+    },
+  );
+
+  test(
+    'private Android message badge excludes the separately posted missed call and group invitations',
+    () async {
+      final rows = <AndroidNotificationDetails>[];
+      final presenter = PluginLocalNotificationPresenter(
+        badgeMessageCounts: () => {'a': 2, 'b': 1},
+        showNotification:
+            ({
+              required int id,
+              String? title,
+              String? body,
+              NotificationDetails? notificationDetails,
+              String? payload,
+            }) async {
+              rows.add(notificationDetails!.android!);
+            },
+      );
+      addTearDown(presenter.dispose);
+      for (final invitation in [false, true]) {
+        await presenter.show(
+          LocalMessageNotification(
+            id: 123,
+            title: 'Elçim',
+            body: '',
+            payload: null,
+            conversationId: 'elcim_messages',
+            count: 4,
+            silent: false,
+            hideOnLockScreen: true,
+            isInvitation: invitation,
+          ),
+        );
+      }
+      expect(rows.first.number, 3);
+      expect(rows.first.channelShowBadge, isTrue);
+      expect(rows.last.channelShowBadge, isFalse);
+      expect(rows.last.channelId, isNot(rows.first.channelId));
+    },
+  );
+
   for (final silent in [false, true]) {
     for (final group in [false, true]) {
       test('missed call presentation: silent $silent, group $group', () async {

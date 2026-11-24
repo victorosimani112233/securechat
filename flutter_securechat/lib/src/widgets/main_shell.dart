@@ -26,7 +26,7 @@ class _MainShellState extends State<MainShell> {
 
   List<Widget> get _screens => [
     const ConversationsScreen(embedded: true),
-    const CallHistoryScreen(embedded: true),
+    CallHistoryScreen(embedded: true, active: _index == 1),
     ContactsScreen(embedded: true, active: _index == 2),
     const SettingsScreen(embedded: true),
   ];

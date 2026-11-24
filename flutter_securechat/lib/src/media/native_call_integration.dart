@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import 'call_models.dart';
 
+enum NativeCallEndReason { local, missed, rejected }
+
 enum NativeCallActionType {
   answer,
   end,
@@ -28,7 +30,10 @@ abstract interface class NativeCallIntegration {
   Future<void> answer(String callId);
   Future<void> setActive(String callId);
   Future<bool> setSpeaker(String callId, bool enabled);
-  Future<void> end(String callId, {bool missed = false});
+  Future<void> end(
+    String callId, {
+    NativeCallEndReason reason = NativeCallEndReason.local,
+  });
 
   /// CallKit ekranindan kabul edilen aramada kabul eylemi HEMEN
   /// tamamlanmaz; Apple baglanti kurulana kadar beklenmesini ister
@@ -100,8 +105,14 @@ class MethodChannelNativeCallIntegration implements NativeCallIntegration {
       false;
 
   @override
-  Future<void> end(String callId, {bool missed = false}) =>
-      _invoke('endNativeCall', {'callId': callId, if (missed) 'missed': true});
+  Future<void> end(
+    String callId, {
+    NativeCallEndReason reason = NativeCallEndReason.local,
+  }) => _invoke('endNativeCall', {
+    'callId': callId,
+    if (reason == NativeCallEndReason.missed) 'missed': true,
+    if (reason == NativeCallEndReason.rejected) 'rejected': true,
+  });
 
   @override
   Future<void> confirmAnswered(String callId) =>

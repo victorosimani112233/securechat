@@ -534,7 +534,8 @@ class IncomingMessageHandler {
   }
 
   static const _processedDeliveryPrefix = 'processed-delivery:';
-  static const _processedDeliveryRetention = Duration(days: 30);
+  static const _processedDeliveryRetention =
+      SecureChatDatabase.processedDeliveryRetention;
   static const _maxProcessedDeliveries = 50000;
   static final _deliveryTokenPattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
 

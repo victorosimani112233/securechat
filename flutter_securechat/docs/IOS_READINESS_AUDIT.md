@@ -6,8 +6,8 @@ Linux uzerinde statik sozlesmeyi kanitlar; Xcode derlemesi yerine gecmez.
 ## Sonuc
 
 - Statik readiness: **PASS**
-- Dart native method sayisi: 43
-- iOS method eslesmesi: 43/43
+- Dart native method sayisi: 44
+- iOS method eslesmesi: 44/44
 - Android method eslesmesi: 36/36
 - Kayitli iOS plugin sayisi: 13
 - Minimum deployment target: iOS 15.0

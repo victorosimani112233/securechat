@@ -14,15 +14,43 @@ import '../../widgets/azure_empty_state.dart';
 enum _CallFilter { all, missed, incoming, outgoing, video, group }
 
 class CallHistoryScreen extends StatefulWidget {
-  const CallHistoryScreen({super.key, this.embedded = false});
+  const CallHistoryScreen({
+    super.key,
+    this.embedded = false,
+    this.active = true,
+  });
 
   final bool embedded;
+  final bool active;
 
   @override
   State<CallHistoryScreen> createState() => _CallHistoryScreenState();
 }
 
-class _CallHistoryScreenState extends State<CallHistoryScreen> {
+class _CallHistoryScreenState extends State<CallHistoryScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.active) setState(() {});
+  }
+
+  bool get _visible =>
+      widget.active &&
+      (ModalRoute.of(context)?.isCurrent ?? false) &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
   _CallFilter _filter = _CallFilter.all;
   bool _deleting = false;
 
@@ -84,6 +112,20 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           },
         )
         .toList(growable: false);
+    if (_visible && calls.any(_isMissed)) {
+      final filter = _filter;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _visible && filter == _filter) {
+          AppContainerScope.of(context).mediaRuntime?.callHistory
+              .markSeen(calls.where(_isMissed).map((c) => c.id))
+              .catchError((Object error, StackTrace stack) {
+                FlutterError.reportError(
+                  FlutterErrorDetails(exception: error, stack: stack),
+                );
+              });
+        }
+      });
+    }
     final labels = {
       _CallFilter.all: l10n.conv_filter_all,
       _CallFilter.missed: l10n.missed,

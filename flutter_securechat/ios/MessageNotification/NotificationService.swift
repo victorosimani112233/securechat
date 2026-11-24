@@ -7,7 +7,8 @@ final class NotificationService: UNNotificationServiceExtension {
       finish(request.content)
       return
     }
-    let decision = SoundPolicy.read()?.decision(for: content.userInfo["es"] as? String)
+    let policy = SoundPolicy.read()
+    let decision = policy?.decision(for: content.userInfo["es"] as? String)
       ?? AlertDecision(sound: "silent", suppress: false)
     SoundPolicy.recordAlertReceipt(event: content.userInfo["eid"] as? String, choice: decision.sound)
     if decision.suppress {
@@ -24,6 +25,9 @@ final class NotificationService: UNNotificationServiceExtension {
       }
       finish(content)
       return
+    }
+    if let badge = policy?.badgeForMessage(content.userInfo["er"]) {
+      content.badge = NSNumber(value: badge)
     }
     switch decision.sound {
     case "silent": content.sound = nil

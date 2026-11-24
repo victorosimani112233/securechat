@@ -14,6 +14,8 @@ import '../services/crypto_service.dart';
 import 'encrypted_record_store.dart';
 import 'storage_entities.dart';
 
+typedef IconBadgeSnapshot = ({int count, List<String> receipts, int asOf});
+
 class SecureChatDatabase {
   SecureChatDatabase._({
     required _StorageSnapshot snapshot,
@@ -69,6 +71,57 @@ class SecureChatDatabase {
   }
 
   set _snapshot(_StorageSnapshot value) => _cachedSnapshot = value;
+
+  // The chat-list unread counter can also include a missed-call preview.
+  // Count actual incoming message rows and separately tracked unseen calls.
+  Map<String, int> badgeMessageCounts() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final rows = _store.query(
+      "WITH unread AS (SELECT ${EncryptedRecordStore.messageConversationExpr} AS chat, count(*) AS n "
+      "FROM records WHERE collection = 'messages' AND ${EncryptedRecordStore.badgeUnreadPredicate} "
+      "AND (json_extract(data, '\$.expiresAt') IS NULL OR json_extract(data, '\$.expiresAt') > ?) GROUP BY chat) "
+      "SELECT chat, min(n, json_extract(c.data, '\$.unreadCount')) AS count FROM unread "
+      "JOIN records c ON c.collection = 'conversations' AND c.id = chat "
+      "WHERE json_extract(c.data, '\$.unreadCount') > 0",
+      [now],
+    );
+    return {for (final r in rows) r['chat'] as String: r['count'] as int};
+  }
+
+  static const processedDeliveryRetention = Duration(days: 30);
+
+  Stream<IconBadgeSnapshot> watchIosBadge() =>
+      _watch((_) => iosBadgeSnapshot());
+
+  IconBadgeSnapshot iosBadgeSnapshot() => _store.readTransaction(() {
+    final now = DateTime.now();
+    final messages = badgeMessageCounts().values.fold(0, (a, b) => a + b);
+    final calls =
+        _store
+                .query(
+                  "SELECT count(*) AS n FROM records WHERE collection = 'cryptoState' "
+                  "AND id GLOB '${CallLogDao._unseenPrefix}*'",
+                )
+                .single['n']
+            as int;
+    // APNs message alerts expire within an hour. Keep a second hour for clock skew.
+    final cutoff = now
+        .add(processedDeliveryRetention - const Duration(hours: 2))
+        .millisecondsSinceEpoch;
+    final receipts = _store
+        .query(
+          "SELECT substr(id, length('processed-delivery:') + 1) AS token FROM records WHERE ${EncryptedRecordStore.receiptPredicate} "
+          "AND ${EncryptedRecordStore.receiptExpiry} >= ? ORDER BY id",
+          [cutoff],
+        )
+        .map((r) => r['token'] as String)
+        .toList();
+    return (
+      count: messages + calls,
+      receipts: receipts,
+      asOf: now.microsecondsSinceEpoch,
+    );
+  });
 
   /// Checks for external commits after earlier queued writes, then atomically
   /// reloads and notifies watchers only if changed. Call before reconnect or
@@ -468,7 +521,8 @@ class SecureChatDatabase {
       (key, _) =>
           key.startsWith('scheduled-claim:') ||
           key.startsWith('blocked_user:') ||
-          key.startsWith(CallLogDao._alertPrefix),
+          key.startsWith(CallLogDao._alertPrefix) ||
+          key.startsWith(CallLogDao._unseenPrefix),
     );
     snapshot.exportLogs.clear();
     snapshot.pendingTimerUpdates.clear();
@@ -1827,6 +1881,24 @@ class ContactDao {
 
 class CallLogDao {
   static const _alertPrefix = 'missed-call-alert:';
+  static const _unseenPrefix = 'missed-call-unseen:';
+
+  Future<List<String>> markMissedSeen(Iterable<String> ids) async {
+    final keys = ids
+        .where(
+          (id) => _db._snapshot.cryptoState.containsKey('$_unseenPrefix$id'),
+        )
+        .toList();
+    if (keys.isEmpty) return const [];
+    final removed = <String>[];
+    await _db._write((s) {
+      for (final id in keys) {
+        if (s.cryptoState.remove('$_unseenPrefix$id') != null) removed.add(id);
+      }
+    });
+    return removed;
+  }
+
   CallLogDao._(this._db);
   final SecureChatDatabase _db;
   Stream<List<CallLogEntity>> getAll() =>
@@ -1863,6 +1935,7 @@ class CallLogDao {
       if (recovered != null && log != null && state == null) return;
       if (recovered != null && log == null) s.callLogs[id] = recovered;
       if (state == 'shown' || (int.tryParse(state ?? '') ?? 0) > now) return;
+      if (state == null) s.cryptoState['$_unseenPrefix$id'] = '1';
       s.cryptoState[key] = lease;
       claimed = true;
     });
@@ -1882,10 +1955,13 @@ class CallLogDao {
   Future<void> deleteById(String id) => _db._write((s) {
     s.callLogs.remove(id);
     s.cryptoState.remove('$_alertPrefix$id');
+    s.cryptoState.remove('$_unseenPrefix$id');
   });
   Future<void> deleteAll() => _db._write((s) {
     s.callLogs.clear();
-    s.cryptoState.removeWhere((key, _) => key.startsWith(_alertPrefix));
+    s.cryptoState.removeWhere(
+      (key, _) => key.startsWith(_alertPrefix) || key.startsWith(_unseenPrefix),
+    );
   });
 }
 

@@ -26,6 +26,7 @@ const _iosOnlyMethods = {
   'getVoipPushToken',
   'drainVoipPushes',
   'publishSoundPolicy',
+  'setApplicationBadge',
   'getDeliveredMessageTokens',
   'removeReadMessageAlerts',
   'acquireChatCaptureCover',

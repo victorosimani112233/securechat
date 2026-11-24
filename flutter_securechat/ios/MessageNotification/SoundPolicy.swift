@@ -19,23 +19,27 @@ struct SoundPolicy: Codable {
   let groups: [String: String]
   let blockedPeers: [String]
   let key: Data
+  let badgeOwner: String?
+  let readReferenceKey: Data?
 
   init(
     global: String,
     peers: [String: String],
     groups: [String: String],
     blockedPeers: [String] = [],
-    key: Data
+    key: Data, badgeOwner: String? = nil, readReferenceKey: Data? = nil
   ) {
     self.global = global
     self.peers = peers
     self.groups = groups
     self.blockedPeers = blockedPeers
+    self.badgeOwner = badgeOwner
+    self.readReferenceKey = readReferenceKey
     self.key = key
   }
 
   private enum CodingKeys: String, CodingKey {
-    case global, peers, groups, blockedPeers, key
+    case global, peers, groups, blockedPeers, key, badgeOwner, readReferenceKey
   }
 
   init(from decoder: Decoder) throws {
@@ -44,6 +48,8 @@ struct SoundPolicy: Codable {
     peers = try container.decode([String: String].self, forKey: .peers)
     groups = try container.decode([String: String].self, forKey: .groups)
     blockedPeers = try container.decodeIfPresent([String].self, forKey: .blockedPeers) ?? []
+    badgeOwner = try container.decodeIfPresent(String.self, forKey: .badgeOwner)
+    readReferenceKey = try container.decodeIfPresent(Data.self, forKey: .readReferenceKey)
     key = try container.decode(Data.self, forKey: .key)
   }
 
@@ -178,5 +184,92 @@ struct SoundPolicy: Codable {
       return sound.isEmpty ? global : sound
     }
     return choice.isEmpty ? global : choice
+  }
+}
+
+// A receipt is a random transport identifier. The extension only sees a
+// purpose-specific key for these identifiers and never opens the message store.
+struct IconBadgeState: Codable, Equatable {
+  var owner: String?
+  var asOf: Int64 = 0
+  var local = 0
+  var known = Set<String>()
+  var pending = [String: TimeInterval]()
+  var count: Int { local + pending.count }
+
+  mutating func reconcile(owner: String?, count: Int, known: Set<String>, asOf: Int64) {
+    // The foreground and background engines can finish IPC in a different order.
+    if asOf < self.asOf && self.asOf - asOf < 60_000_000 { return }
+    self.asOf = asOf
+    if self.owner != owner || owner == nil { pending.removeAll() }
+    self.owner = owner
+    self.local = owner == nil ? 0 : max(0, count)
+    self.known = owner == nil ? [] : known
+    pending = pending.filter { !known.contains($0.key) && $0.value > Double(asOf) / 1_000_000 - 7200 }
+  }
+
+  mutating func receive(owner: String, receipt: String, now: TimeInterval) {
+    guard self.owner == owner, !known.contains(receipt), pending[receipt] == nil else { return }
+    pending[receipt] = now
+  }
+}
+
+extension SoundPolicy {
+  static func receiptDigest(_ token: String) -> String {
+    Data(SHA256.hash(data: Data(token.utf8)).prefix(16)).base64EncodedString()
+  }
+
+  func badgeForMessage(_ reference: Any?) -> Int? {
+    guard let owner = badgeOwner, let key = readReferenceKey,
+          let value = reference as? String, let bytes = Data(base64Encoded: value), bytes.count == 60,
+          let box = try? AES.GCM.SealedBox(combined: bytes),
+          let token = try? AES.GCM.open(box, using: SymmetricKey(data: key)), token.count == 32 else { return nil }
+    let encoded = token.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    return try? Self.updateBadge { state, now in
+      state.receive(owner: owner, receipt: Self.receiptDigest(encoded), now: now)
+    }
+  }
+
+  // The extension and Runner can update at the same time. The revision is part
+  // of the Keychain update predicate so a competing update cannot be lost.
+  static func updateBadge(_ change: (inout IconBadgeState, TimeInterval) -> Void) throws -> Int {
+    let item = try query(account: "icon-badge-v1")
+    var read = item
+    read[kSecReturnAttributes as String] = true
+    read[kSecReturnData as String] = true
+    for _ in 0..<8 {
+      var raw: CFTypeRef?
+      let status = SecItemCopyMatching(read as CFDictionary, &raw)
+      var match = item
+      var state = IconBadgeState()
+      if status == errSecSuccess {
+        guard let attrs = raw as? [String: Any], let data = attrs[kSecValueData as String] as? Data,
+              let revision = attrs[kSecAttrGeneric as String] as? Data else {
+          throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecDecode))
+        }
+        state = try PropertyListDecoder().decode(IconBadgeState.self, from: data)
+        match[kSecAttrGeneric as String] = revision
+      } else if status != errSecItemNotFound {
+        throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+      }
+      let previous = state
+      let now = Date().timeIntervalSince1970
+      change(&state, now)
+      if state == previous { return state.count }
+      let values: [String: Any] = [
+        kSecValueData as String: try PropertyListEncoder().encode(state),
+        kSecAttrGeneric as String: Data(UUID().uuidString.utf8),
+        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      ]
+      let written = status == errSecItemNotFound
+        ? SecItemAdd(item.merging(values) { _, new in new } as CFDictionary, nil)
+        : SecItemUpdate(match as CFDictionary, values as CFDictionary)
+      if written == errSecSuccess { return state.count }
+      if written != errSecItemNotFound && written != errSecDuplicateItem {
+        throw NSError(domain: NSOSStatusErrorDomain, code: Int(written))
+      }
+    }
+    throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecNotAvailable))
   }
 }

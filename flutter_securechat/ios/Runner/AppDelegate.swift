@@ -88,6 +88,9 @@ enum SecureChatContactsAccess {
     WorkmanagerPlugin.registerLaunchHandlers()
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
+      if let registrar = registry.registrar(forPlugin: "elcim_background_badges") {
+        AppDelegate.installNotificationPolicy(on: registrar.messenger())
+      }
     }
     FLTFirebaseMessagingPlugin.configureNotificationCenterDelegate()
     requestRemoteNotificationRegistration()
@@ -121,25 +124,34 @@ enum SecureChatContactsAccess {
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "native_bridge") else {
-      assertionFailure("SecureChat native bridge registrar is unavailable")
-      return
-    }
-    let channel = FlutterMethodChannel(
-      name: channelName,
-      binaryMessenger: registrar.messenger()
-    )
-    nativeChannel = channel
-    callIntegration.onAction = nil
-    // VoIP ayri bir kanalda durur. `com.securechat/native` kanalinin Dart
-    // tarafinda tek bir handler'i var (`native_call_integration.dart`) ve
-    // ikinci bir handler onu sessizce degistirirdi; CallKit eylemleri o anda
-    // calismaz hale gelir.
-    let policyChannel = FlutterMethodChannel(name: "com.securechat/notification-policy", binaryMessenger: registrar.messenger())
+  private static func installNotificationPolicy(on messenger: FlutterBinaryMessenger) {
+    let policyChannel = FlutterMethodChannel(name: "com.securechat/notification-policy", binaryMessenger: messenger)
     policyChannel.setMethodCallHandler { call, result in
       switch call.method {
+      case "setApplicationBadge":
+        guard let args = call.arguments as? [String: Any], let count = args["count"] as? Int,
+              let receipts = args["receipts"] as? [String], let asOf = args["asOf"] as? NSNumber else {
+          result(FlutterError(code: "INVALID_BADGE", message: nil, details: nil))
+          return
+        }
+        do {
+          let known = Set(receipts.map(SoundPolicy.receiptDigest))
+          let total = try SoundPolicy.updateBadge { state, _ in
+            state.reconcile(owner: args["owner"] as? String, count: count, known: known, asOf: asOf.int64Value)
+          }
+          if #available(iOS 16, *) {
+            UNUserNotificationCenter.current().setBadgeCount(total) { error in
+              DispatchQueue.main.async {
+                if error != nil { result(FlutterError(code: "BADGE_WRITE_FAILED", message: nil, details: nil)) }
+                else { result(nil) }
+              }
+            }
+          } else {
+            UIApplication.shared.applicationIconBadgeNumber = total
+            result(nil)
+          }
+        } catch { result(FlutterError(code: "BADGE_WRITE_FAILED", message: nil, details: nil)) }
+        return
       case "readAlertReceipts":
         result(SoundPolicy.readAlertReceipts().map { [
           "event": $0.event,
@@ -201,13 +213,35 @@ enum SecureChatContactsAccess {
           peers: peers,
           groups: groups,
           blockedPeers: blockedPeers,
-          key: Data(key)
+          key: Data(key),
+          badgeOwner: args["owner"] as? String,
+          readReferenceKey: Data(HMAC<SHA256>.authenticationCode(
+            for: Data("elcim.read-alert.v1".utf8), using: SymmetricKey(data: raw)))
         ).save()
         result(nil)
       } catch {
         result(FlutterError(code: "SOUND_POLICY_WRITE_FAILED", message: nil, details: nil))
       }
     }
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "native_bridge") else {
+      assertionFailure("SecureChat native bridge registrar is unavailable")
+      return
+    }
+    let channel = FlutterMethodChannel(
+      name: channelName,
+      binaryMessenger: registrar.messenger()
+    )
+    nativeChannel = channel
+    callIntegration.onAction = nil
+    // VoIP ayri bir kanalda durur. `com.securechat/native` kanalinin Dart
+    // tarafinda tek bir handler'i var (`native_call_integration.dart`) ve
+    // ikinci bir handler onu sessizce degistirirdi; CallKit eylemleri o anda
+    // calismaz hale gelir.
+    Self.installNotificationPolicy(on: registrar.messenger())
     let voip = FlutterMethodChannel(
       name: "com.securechat/voip",
       binaryMessenger: registrar.messenger()

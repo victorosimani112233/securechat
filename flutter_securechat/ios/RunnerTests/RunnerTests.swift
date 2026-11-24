@@ -7,6 +7,23 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  func testIconBadgeReconcilesColdAlertsWithLocalMessagesAndMissedCalls() {
+    var badge = IconBadgeState()
+    badge.reconcile(owner: "a", count: 1, known: [], asOf: 100_000_000)
+    badge.receive(owner: "a", receipt: "msg", now: 101)
+    badge.receive(owner: "a", receipt: "msg", now: 102)
+    XCTAssertEqual(badge.count, 2)
+    badge.reconcile(owner: "a", count: 2, known: ["msg"], asOf: 103_000_000)
+    XCTAssertEqual(badge.count, 2)
+    badge.reconcile(owner: "a", count: 1, known: ["msg"], asOf: 104_000_000)
+    badge.receive(owner: "a", receipt: "msg", now: 105)
+    badge.reconcile(owner: "a", count: 2, known: ["msg"], asOf: 103_000_000)
+    XCTAssertEqual(badge.count, 1)
+    badge.reconcile(owner: "b", count: 0, known: [], asOf: 106_000_000)
+    badge.receive(owner: "a", receipt: "late", now: 107)
+    XCTAssertEqual(badge.count, 0)
+  }
+
 
   @MainActor
   func testChatCoverKeepsTheOriginalSurfaceAndLastRouteOwnsItsRemoval() throws {

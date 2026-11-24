@@ -528,6 +528,9 @@ class AppContainer {
       // onaylanmaz ve sunucu yeniden teslim eder.
       FileTransferManager? blobReceiver;
       final notificationPresenter = PluginLocalNotificationPresenter(
+        badgeMessageCounts: Platform.isAndroid
+            ? database.badgeMessageCounts
+            : null,
         strings: serviceStrings,
         showNotificationContent: () => session.showNotificationContent,
       );
@@ -1048,8 +1051,11 @@ class AppContainer {
         presenter: notificationPresenter,
         unreadCounts: database.conversations.unreadCounts,
         isUnreadIncoming: database.messages.isUnreadIncoming,
+        keepInAppMessageInAndroidTray: Platform.isAndroid,
         clearReadAlerts: iosSoundPolicy == null
-            ? null
+            ? (Platform.isAndroid
+                  ? notificationPresenter.updateAndroidReadBadge
+                  : null)
             : (id) => iosSoundPolicy.clearReadAlerts(
                 id,
                 incomingMessages.isReadDelivery,
@@ -1071,6 +1077,18 @@ class AppContainer {
         }
       });
       if (iosSoundPolicy != null) {
+        final badges = database
+            .watchIosBadge()
+            .asyncMap(iosSoundPolicy.syncBadge)
+            .listen(
+              (_) {},
+              onError: (Object error, StackTrace stack) {
+                unawaited(
+                  reportAsyncFailure('notification.icon-badge', error, stack),
+                );
+              },
+            );
+        resources.register('notification-icon-badge', badges.cancel);
         Future<void> refreshPolicy() async {
           final blockedPeerIds = await blockList.all();
           await iosSoundPolicy.updateConversations(
@@ -1186,7 +1204,10 @@ class AppContainer {
         mediaRuntime: AppMediaRuntime(
           calls: callManager,
           fileTransfers: fileTransfers,
-          callHistory: CallHistoryService(database.callLogs),
+          callHistory: CallHistoryService(
+            database.callLogs,
+            clearSeenAlerts: notificationPresenter.clearSeenCalls,
+          ),
           mediaSelection: PluginMediaSelectionService(),
           mediaMessages: mediaMessages,
           voiceNotes: voiceNotes,

@@ -23,6 +23,7 @@ class LocalMessageNotification {
     required this.silent,
     required this.hideOnLockScreen,
     this.sound,
+    this.isInvitation = false,
   });
 
   final int id;
@@ -31,6 +32,7 @@ class LocalMessageNotification {
   final String? payload;
   final String conversationId;
   final int count;
+  final bool isInvitation;
   final bool silent;
   final bool hideOnLockScreen;
 
@@ -112,6 +114,7 @@ class PluginLocalNotificationPresenter
     FlutterLocalNotificationsPlugin? plugin,
     ServiceStrings? strings,
     this.showNotificationContent,
+    this.badgeMessageCounts,
     NotificationShowCallback? showNotification,
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
        // Bildirim metinleri servis katmaninda uretiliyor ve burada
@@ -124,6 +127,7 @@ class PluginLocalNotificationPresenter
   static const groupKey = 'elcim_messages';
   static const quietMissedCallChannelId = 'missed_call_quiet_v1';
   final bool Function()? showNotificationContent;
+  final Map<String, int> Function()? badgeMessageCounts;
   Future<void>? _initialization;
 
   /// Her ses icin AYRI kanal.
@@ -233,8 +237,17 @@ class PluginLocalNotificationPresenter
 
   @override
   Future<void> show(LocalMessageNotification notification) async {
-    final channelId = _channelFor(notification);
+    final baseChannel = _channelFor(notification);
+    final channelId = notification.isInvitation
+        ? '${baseChannel}_invitation'
+        : baseChannel;
     final l10n = await _strings.load();
+    final counts = badgeMessageCounts?.call();
+    final number = counts == null
+        ? notification.count
+        : notification.hideOnLockScreen
+        ? counts.values.fold<int>(0, (a, b) => a + b)
+        : counts[notification.conversationId] ?? 0;
     NotificationDetails details({
       required bool customSound,
     }) => NotificationDetails(
@@ -260,7 +273,8 @@ class PluginLocalNotificationPresenter
         visibility: notification.hideOnLockScreen
             ? NotificationVisibility.secret
             : NotificationVisibility.private,
-        number: notification.count,
+        channelShowBadge: !notification.isInvitation,
+        number: notification.isInvitation ? null : number,
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
@@ -288,6 +302,33 @@ class PluginLocalNotificationPresenter
     _shownMessages[notification.id] = notification.hideOnLockScreen
         ? null
         : notification.conversationId;
+  }
+
+  Future<void> clearSeenCalls(List<String> ids) async {
+    for (final id in ids) {
+      await _plugin.cancel(id: MissedCallNotification.idForCall(id));
+    }
+  }
+
+  Future<void> updateAndroidReadBadge(String chat) async {
+    final counts = badgeMessageCounts?.call();
+    if (counts == null) return;
+    final asOf = DateTime.now().millisecondsSinceEpoch;
+    final total = counts.values.fold<int>(0, (a, b) => a + b);
+    final summary = (await _strings.load()).notification_private_summary(
+      total,
+      counts.length,
+    );
+    await const MethodChannel(
+      'com.securechat/native',
+    ).invokeMethod<void>('updateReadMessageBadge', {
+      'chatId': _stableId(chat),
+      'unread': counts[chat] ?? 0,
+      'summaryId': MessageNotificationCoordinator.privacyNotificationId,
+      'total': total,
+      'summary': summary,
+      'asOf': asOf,
+    });
   }
 
   Future<void> _showMessage(
@@ -344,6 +385,7 @@ class PluginLocalNotificationPresenter
           enableVibration: !notification.silent,
           silent: notification.silent,
           category: AndroidNotificationCategory.missedCall,
+          number: 1,
           visibility: revealCaller
               ? NotificationVisibility.private
               : NotificationVisibility.public,
@@ -434,6 +476,7 @@ class MessageNotificationCoordinator {
     required LocalNotificationPresenter presenter,
     bool systemShowsMessageAlert = false,
     this.isUnreadIncoming,
+    this.keepInAppMessageInAndroidTray = false,
     ServiceStrings? strings,
     Future<Map<String, int>> Function()? unreadCounts,
     Future<void> Function(String conversationId)? clearReadAlerts,
@@ -460,6 +503,7 @@ class MessageNotificationCoordinator {
   final SessionStore _session;
   final LocalNotificationPresenter _presenter;
   final bool _systemShowsMessageAlert;
+  final bool keepInAppMessageInAndroidTray;
   final bool Function(String conversationId, String messageId)?
   isUnreadIncoming;
   final ServiceStrings _strings;
@@ -635,24 +679,33 @@ class MessageNotificationCoordinator {
       _recordTrace(LocalNotificationOutcome.suppressedAlreadyRead);
       return;
     }
-    final notification = LocalMessageNotification(
-      id: privacy ? privacyNotificationId : _stableId(event.conversationId),
-      title: privacy ? 'Elçim' : event.title,
-      body: body,
-      payload: privacy ? null : event.conversationId,
-      conversationId: privacy
-          ? PluginLocalNotificationPresenter.groupKey
-          : event.conversationId,
-      count: privacy ? total : conversationCount,
-      silent: silent,
-      hideOnLockScreen: privacy,
-      sound: preference.asset,
-    );
-    if (_isForeground && presentInApp?.call(notification) == true) {
+    LocalMessageNotification notification({bool trayOnly = false}) =>
+        LocalMessageNotification(
+          id: event.isGroupInvitation
+              ? _stableId('invitation:${event.conversationId}')
+              : privacy
+              ? privacyNotificationId
+              : _stableId(event.conversationId),
+          title: privacy ? 'Elçim' : event.title,
+          body: body,
+          payload: privacy ? null : event.conversationId,
+          conversationId: privacy
+              ? PluginLocalNotificationPresenter.groupKey
+              : event.conversationId,
+          count: privacy ? total : conversationCount,
+          silent: silent || trayOnly,
+          isInvitation: event.isGroupInvitation,
+          hideOnLockScreen: privacy,
+          sound: preference.asset,
+        );
+    if (_isForeground && presentInApp?.call(notification()) == true) {
+      if (keepInAppMessageInAndroidTray && !event.isGroupInvitation) {
+        await _presenter.show(notification(trayOnly: true));
+      }
       _recordTrace(LocalNotificationOutcome.shownInApp, silent: silent);
       return;
     }
-    await _presenter.show(notification);
+    await _presenter.show(notification());
     _recordTrace(LocalNotificationOutcome.shownPlatform, silent: silent);
   }
 

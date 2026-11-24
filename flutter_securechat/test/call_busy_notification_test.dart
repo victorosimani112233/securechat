@@ -15,6 +15,14 @@ import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('declining in the app ends the native call as rejected', () async {
+    final f = await _Fixture.open();
+    await f.deliver([_offer('caller', 'attempt')]);
+    await f.manager.rejectCall();
+    expect(f.native.endReasons, [NativeCallEndReason.rejected]);
+    expect(f.missed.triggered, isEmpty);
+  });
+
   test(
     'busy direct retransmissions produce one log and notification, no secondary',
     () async {
@@ -590,6 +598,7 @@ class _FakeGroupMedia extends Fake implements GroupMediaEngine {
 
 class _FakeNative extends Fake implements NativeCallIntegration {
   final events = <String>[];
+  final endReasons = <NativeCallEndReason>[];
   @override
   Stream<NativeCallAction> get actions => const Stream.empty();
   @override
@@ -613,7 +622,11 @@ class _FakeNative extends Fake implements NativeCallIntegration {
   }
 
   @override
-  Future<void> end(String callId, {bool missed = false}) async {
+  Future<void> end(
+    String callId, {
+    NativeCallEndReason reason = NativeCallEndReason.local,
+  }) async {
+    endReasons.add(reason);
     events.add('end:$callId');
   }
 
