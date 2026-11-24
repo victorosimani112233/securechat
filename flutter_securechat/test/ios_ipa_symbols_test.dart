@@ -4,26 +4,50 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'export gate rejects missing crypto or SQLCipher symbols in the final IPA',
+    'export gate verifies iOS app and extension versions and native exports in the final IPA',
     () async {
       final directory = await Directory.systemTemp.createTemp(
         'elcim-ipa-test-',
       );
       addTearDown(() => directory.delete(recursive: true));
       final ipa = '${directory.path}/app.ipa';
-      final fixture = await Process.run('python3', [
-        '-c',
-        '''
+      final config = File('ios/Flutter/AppVersion.xcconfig').readAsStringSync();
+      String setting(String name) => RegExp(
+        '^$name = (.+)\$',
+        multiLine: true,
+      ).firstMatch(config)![1]!.trim();
+      final version = setting('FLUTTER_BUILD_NAME');
+      final build = setting('FLUTTER_BUILD_NUMBER');
+      Future<void> writeIpa({
+        String? appBuild,
+        String? extensionBuild,
+        String? appVersion,
+        bool includeExtension = true,
+      }) async {
+        final fixture = await Process.run('python3', [
+          '-c',
+          '''
 import plistlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'w') as z:
     z.writestr('Payload/Runner.app/Info.plist', plistlib.dumps({
-        'CFBundleExecutable': 'Runner', 'CFBundleShortVersionString': '1.0.79',
-        'CFBundleVersion': '79'}))
+        'CFBundleExecutable': 'Runner', 'CFBundleShortVersionString': sys.argv[2],
+        'CFBundleVersion': sys.argv[3]}))
+    if sys.argv[6] == 'true':
+        z.writestr('Payload/Runner.app/PlugIns/MessageNotification.appex/Info.plist',
+                   plistlib.dumps({'CFBundleShortVersionString': sys.argv[4],
+                                   'CFBundleVersion': sys.argv[5]}, fmt=plistlib.FMT_BINARY))
     z.writestr('Payload/Runner.app/Runner', b'fixture')
 ''',
-        ipa,
-      ]);
-      expect(fixture.exitCode, 0, reason: '${fixture.stderr}');
+          ipa,
+          appVersion ?? version,
+          appBuild ?? build,
+          version,
+          extensionBuild ?? build,
+          includeExtension.toString(),
+        ]);
+        expect(fixture.exitCode, 0, reason: '${fixture.stderr}');
+      }
+
       final symbols = <String>{
         ...RegExp(r'\b(sc_[a-z_0-9]+)\s*\(')
             .allMatches(
@@ -57,13 +81,41 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
         );
       }
 
+      await writeIpa();
       final valid = await check(symbols);
       expect(valid.exitCode, 0, reason: '${valid.stderr}');
+      expect(
+        valid.stdout,
+        contains('Runner and MessageNotification $version ($build)'),
+      );
       for (final missing in ['sc_abi_version', 'sqlite3_key']) {
         final invalid = await check(symbols.difference({missing}));
         expect(invalid.exitCode, isNot(0));
         expect(invalid.stderr, contains(missing));
       }
+      for (final target in ['Runner', 'MessageNotification']) {
+        await writeIpa(
+          appBuild: target == 'Runner' ? '0' : build,
+          extensionBuild: target == 'MessageNotification' ? '0' : build,
+        );
+        final invalid = await check(symbols);
+        expect(invalid.exitCode, isNot(0));
+        expect(
+          invalid.stderr,
+          contains('$target: IPA $version (0), expected $version ($build)'),
+        );
+      }
+      await writeIpa(appVersion: '0.1.0');
+      final wrongVersion = await check(symbols);
+      expect(wrongVersion.exitCode, isNot(0));
+      expect(wrongVersion.stderr, contains('Runner: IPA 0.1.0'));
+      await writeIpa(includeExtension: false);
+      final missingExtension = await check(symbols);
+      expect(missingExtension.exitCode, isNot(0));
+      expect(
+        missingExtension.stderr,
+        contains('MessageNotification is missing'),
+      );
     },
   );
 }

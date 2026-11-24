@@ -4,7 +4,8 @@
 set -euo pipefail
 [[ $# == 1 && -f "$1" ]] || { echo "Usage: $0 path/to/app.ipa" >&2; exit 2; }
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-python3 - "$1" "$script_directory/../native/securechat_crypto/include/securechat_crypto.h" <<'PY'
+python3 - "$1" "$script_directory/../native/securechat_crypto/include/securechat_crypto.h" \
+    "$script_directory/../ios/Flutter/AppVersion.xcconfig" <<'PY'
 import pathlib
 import plistlib
 import re
@@ -13,7 +14,15 @@ import sys
 import tempfile
 import zipfile
 
-ipa, header = map(pathlib.Path, sys.argv[1:])
+ipa, header, version_config = map(pathlib.Path, sys.argv[1:])
+config = version_config.read_text()
+def setting(name):
+    values = re.findall(r'^[ \t]*' + name + r'[ \t]*=[ \t]*([0-9]+(?:\.[0-9]+)*)[ \t]*$', config, re.M)
+    if len(values) != 1:
+        sys.exit(f'Expected one numeric {name} in {version_config.name}.')
+    return values[0]
+
+expected = (setting('FLUTTER_BUILD_NAME'), setting('FLUTTER_BUILD_NUMBER'))
 required = set(re.findall(r'\b(sc_[a-z_0-9]+)\s*\(', header.read_text()))
 if not required:
     sys.exit('Crypto ABI header has no symbols; verification cannot proceed.')
@@ -25,10 +34,21 @@ with zipfile.ZipFile(ipa) as archive, tempfile.TemporaryDirectory(prefix='elcim-
     if len(infos) != 1:
         sys.exit('IPA must contain exactly one main app Info.plist.')
     info = plistlib.loads(archive.read(infos[0]))
+    app = pathlib.PurePosixPath(infos[0]).parent
+    extension = str(app / 'PlugIns/MessageNotification.appex/Info.plist')
+    if extension not in archive.namelist():
+        sys.exit('MessageNotification is missing from the exported IPA.')
+    for target, plist in [('Runner', info), ('MessageNotification', plistlib.loads(archive.read(extension)))]:
+        version = plist.get('CFBundleShortVersionString')
+        build = plist.get('CFBundleVersion')
+        if (version, build) != expected:
+            sys.exit(f'{target}: IPA {version} ({build}), expected {expected[0]} ({expected[1]}). '
+                     'Rebuild with ./tool/ios_testflight.sh before uploading.')
+    print(f'IPA version OK: Runner and MessageNotification {expected[0]} ({expected[1]})')
     executable = info['CFBundleExecutable']
     if '/' in executable or executable in ('.', '..'):
         sys.exit('Invalid CFBundleExecutable.')
-    member = str(pathlib.PurePosixPath(infos[0]).parent / executable)
+    member = str(app / executable)
     binary = pathlib.Path(directory) / executable
     binary.write_bytes(archive.read(member))
     result = subprocess.run(['xcrun', 'dyld_info', '-exports', str(binary)],

@@ -189,7 +189,7 @@ ipa="$(ls -t build/ios/ipa/*.ipa 2>/dev/null | head -1)"
 ok "$ipa"
 shasum -a 256 "$ipa"
 
-step "IPA: Dart FFI simgeleri korunmus mu"
+step "IPA: iOS surumu, bildirim uzantisi ve Dart FFI simgeleri"
 bash "$script_directory/verify_ios_ipa_symbols.sh" "$ipa"
 
 if [[ "$upload" != "1" ]]; then
