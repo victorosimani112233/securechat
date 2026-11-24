@@ -17,6 +17,7 @@ import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
 import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_securechat/src/theme/secure_chat_theme.dart';
 import 'package:flutter_securechat/src/widgets/avatar.dart';
+import 'package:flutter_securechat/src/widgets/main_shell.dart';
 import 'package:flutter_securechat/src/widgets/azure_surface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -33,6 +34,48 @@ void main() {
       )..addFont(rootBundle.load(entry.value))).load();
     }
   });
+  testWidgets(
+    'Calls tab badge tracks unseen misses and clears when history is viewed',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final history = _History();
+      addTearDown(history.changes.close);
+      addTearDown(history.counts.close);
+      await tester.pumpWidget(
+        AppContainerScope(
+          container: createWidgetTestContainer(mediaRuntime: _Media(history)),
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: MainShell(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder callsTab() => find
+          .descendant(
+            of: find.byType(NavigationBar),
+            matching: find.byType(NavigationDestination),
+          )
+          .at(1);
+      Finder badge(String value) =>
+          find.descendant(of: callsTab(), matching: find.text(value));
+      history.unseen.addAll(['missed', 'busy-in']);
+      history.counts.add(history.unseen.length);
+      await tester.pumpAndSettle();
+      expect(badge('2'), findsOneWidget);
+      await tester.tap(callsTab());
+      await tester.pumpAndSettle();
+      expect(history.unseen, isEmpty);
+      expect(badge('2'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('call-history-entry-missed')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
   for (final width in [320.0, 390.0, 768.0]) {
     testWidgets('call filters, live updates and group callback at $width', (
       tester,
@@ -379,6 +422,22 @@ CallHistoryEntry _entry(
 );
 
 class _History implements CallHistoryService {
+  final counts = StreamController<int>.broadcast();
+  final unseen = <String>{};
+
+  @override
+  Stream<int> watchUnseenMissedCount() async* {
+    yield unseen.length;
+    yield* counts.stream;
+  }
+
+  @override
+  Future<void> markSeen(Iterable<String> ids) async {
+    final before = unseen.length;
+    unseen.removeAll(ids);
+    if (before != unseen.length) counts.add(unseen.length);
+  }
+
   final changes = StreamController<List<CallHistoryEntry>>.broadcast();
   List<CallHistoryEntry> items = [
     _entry('missed', status: CallHistoryStatus.missed),

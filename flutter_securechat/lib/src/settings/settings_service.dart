@@ -118,7 +118,8 @@ class AppSettingsState {
     required this.shareLastSeen,
     this.shareOnline = true,
     this.shareReadReceipts = true,
-    this.sharePhoneNumber = false,
+    this.sharePhoneNumber = SessionStore.defaultSharePhoneNumber,
+    this.systemCallHistoryEnabled,
     this.shareProfileName = true,
     required this.profilePhotoPath,
   });
@@ -136,6 +137,7 @@ class AppSettingsState {
   final bool shareOnline;
   final bool shareReadReceipts;
   final bool sharePhoneNumber;
+  final bool? systemCallHistoryEnabled;
   final bool shareProfileName;
   final String? profilePhotoPath;
 }
@@ -184,6 +186,7 @@ class SettingsService {
   final FullscreenController _fullscreen;
   final Future<void> Function()? _clearNotifications;
   final Future<void> Function()? publishSound;
+  bool? _systemCallHistoryEnabled;
   final NativeBridge _bridge = const NativeBridge();
   final _changes = StreamController<AppSettingsState>.broadcast();
 
@@ -216,6 +219,7 @@ class SettingsService {
     shareOnline: _session.shareOnline,
     shareReadReceipts: _session.shareReadReceipts,
     sharePhoneNumber: _session.sharePhoneNumber,
+    systemCallHistoryEnabled: _systemCallHistoryEnabled,
     shareProfileName: _session.shareProfileName,
     profilePhotoPath: _session.profilePhotoUri,
   );
@@ -225,8 +229,18 @@ class SettingsService {
     yield* _changes.stream;
   }
 
-  Future<void> applyPlatformPreferences() =>
-      _fullscreen.setEnabled(_session.fullscreenMode);
+  Future<void> applyPlatformPreferences() async {
+    await _fullscreen.setEnabled(_session.fullscreenMode);
+    if (Platform.isAndroid) {
+      _systemCallHistoryEnabled = await _bridge.getSystemCallHistoryEnabled();
+    }
+  }
+
+  Future<void> setSystemCallHistoryEnabled(bool enabled) async {
+    await _bridge.setSystemCallHistoryEnabled(enabled);
+    _systemCallHistoryEnabled = enabled;
+    _emit();
+  }
 
   Future<void> reloadFromSession() async {
     await applyPlatformPreferences();

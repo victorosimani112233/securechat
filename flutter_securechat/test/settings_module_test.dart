@@ -444,8 +444,8 @@ void main() {
       await tester.tap(find.text('Gizlilik'));
       await tester.pumpAndSettle();
       final toggle = find.byKey(const ValueKey('settings-share-phone-number'));
-      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
-      for (final enabled in [true, false]) {
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      for (final enabled in [false, true]) {
         await tester.runAsync(() async {
           await tester.tap(toggle);
           await fixture.session.persist();
@@ -501,11 +501,11 @@ void main() {
   );
 
   test(
-    'phone sharing is opt-in and switching it does not broadcast identity',
+    'phone sharing defaults on and switching it does not broadcast identity',
     () async {
       final fixture = await _SettingsFixture.open(connected: true);
       addTearDown(fixture.close);
-      expect(fixture.settings.current.sharePhoneNumber, isFalse);
+      expect(fixture.settings.current.sharePhoneNumber, isTrue);
       await fixture.settings.setSharePhoneNumber(true);
       expect(fixture.settings.current.sharePhoneNumber, isTrue);
       await fixture.settings.setSharePhoneNumber(false);
@@ -520,36 +520,39 @@ void main() {
     },
   );
 
-  test('legacy sessions, logout and account changes do not inherit opt-in', () {
-    final session = SessionStore()..loadJson({'userId': 'old-account'});
-    expect(session.sharePhoneNumber, isFalse);
-    session.sharePhoneNumber = true;
-    session.login(
-      userId: 'new-account',
-      displayName: 'New',
-      phoneNumber: '+905550001122',
-      accessToken: 'token',
-      refreshToken: 'refresh',
-    );
-    expect(session.sharePhoneNumber, isFalse);
-    session.sharePhoneNumber = true;
-    session.clear();
-    expect(session.sharePhoneNumber, isFalse);
-  });
-
   test(
-    'restoring a different profile does not inherit phone disclosure consent',
+    'missing phone-sharing preference defaults on, stored opt-out survives same-account login',
     () async {
-      final session = SessionStore(
-        userId: 'old-account',
-        sharePhoneNumber: true,
+      final session = SessionStore()..loadJson({'userId': 'old'});
+      expect(session.sharePhoneNumber, isTrue);
+      session.loadJson({'userId': 'old', 'sharePhoneNumber': false});
+      void login(String id) => session.login(
+        userId: id,
+        displayName: 'User',
+        phoneNumber: '',
+        accessToken: 'token',
+        refreshToken: 'refresh',
       );
+      login('old');
+      expect(session.sharePhoneNumber, isFalse);
       await session.restoreProfileAndPersist(
-        userId: 'restored-account',
-        displayName: 'Restored',
-        phoneNumber: '+905550001122',
+        userId: 'old',
+        displayName: 'User',
+        phoneNumber: '',
       );
       expect(session.sharePhoneNumber, isFalse);
+      login('new');
+      expect(session.sharePhoneNumber, isTrue);
+      session.sharePhoneNumber = false;
+      await session.restoreProfileAndPersist(
+        userId: 'another',
+        displayName: 'User',
+        phoneNumber: '',
+      );
+      expect(session.sharePhoneNumber, isTrue);
+      session.sharePhoneNumber = false;
+      session.clear();
+      expect(session.sharePhoneNumber, isTrue);
     },
   );
 

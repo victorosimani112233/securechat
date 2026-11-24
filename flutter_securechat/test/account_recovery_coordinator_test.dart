@@ -256,7 +256,7 @@ void main() {
       await recovery.completeLogin(grant, acceptIdentityReplacement: true);
       expect(session.userId, account);
       expect(session.isLoggedIn, isTrue);
-      expect(session.sharePhoneNumber, isFalse);
+      expect(session.sharePhoneNumber, isTrue);
       expect(await recovery.hasPendingLogin(), isFalse);
       expect(signaling.currentStatus.isConnected, isTrue);
       final sent = api.completions.single;

@@ -962,6 +962,14 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settings_share_last_seen => 'Son görülmeyi paylaş';
 
   @override
+  String get settings_system_call_history =>
+      'Telefon’un Son Aramalar listesinde göster';
+
+  @override
+  String get settings_system_call_history_desc =>
+      'Bu cihazdaki yeni ELÇİM aramalarını Telefon uygulamasının geçmişine ekler.';
+
+  @override
   String get settings_share_phone_number => 'Telefon numaramı paylaş';
 
   @override

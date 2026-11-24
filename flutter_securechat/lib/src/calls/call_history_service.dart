@@ -40,6 +40,8 @@ class CallHistoryService {
 
   final CallLogDao _callLogs;
 
+  Stream<int> watchUnseenMissedCount() => _callLogs.watchUnseenMissedCount();
+
   Stream<List<CallHistoryEntry>> watchAll() => _callLogs.getAll().map(_entries);
 
   Stream<List<CallHistoryEntry>> watchPeer(String peerId) =>

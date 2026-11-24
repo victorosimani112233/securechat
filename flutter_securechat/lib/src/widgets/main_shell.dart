@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../calls/call_history_service.dart';
 import '../features/calls/call_history_screen.dart';
 import '../features/contacts/contacts_screen.dart';
 import '../features/conversations/conversations_screen.dart';
@@ -20,6 +21,8 @@ class _MainShellState extends State<MainShell> {
   late final PageController _pages;
   ConversationRepository? _repository;
   Stream<int>? _unreadCounts;
+  CallHistoryService? _history;
+  Stream<int>? _missedCounts;
   int? _swipePointer;
   Offset? _swipeOrigin;
   int _swipeOriginPage = 0;
@@ -40,7 +43,13 @@ class _MainShellState extends State<MainShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final repository = AppContainerScope.of(context).conversations;
+    final container = AppContainerScope.of(context);
+    final history = container.mediaRuntime?.callHistory;
+    if (!identical(_history, history)) {
+      _history = history;
+      _missedCounts = history?.watchUnseenMissedCount();
+    }
+    final repository = container.conversations;
     if (identical(repository, _repository)) return;
     _repository = repository;
     _unreadCounts = repository.watchConversations().map((conversations) {
@@ -168,8 +177,7 @@ class _MainShellState extends State<MainShell> {
                   label: context.l10n.nav_chats,
                 ),
                 NavigationDestination(
-                  icon: const Icon(Icons.call_outlined),
-                  selectedIcon: const Icon(Icons.call),
+                  icon: _missedCallIcon(),
                   label: context.l10n.nav_calls,
                 ),
                 NavigationDestination(
@@ -189,6 +197,19 @@ class _MainShellState extends State<MainShell> {
       ),
     );
   }
+
+  Widget _missedCallIcon() => StreamBuilder<int>(
+    key: ObjectKey(_missedCounts),
+    stream: _missedCounts,
+    builder: (_, snapshot) {
+      final count = snapshot.data ?? 0;
+      return Badge.count(
+        count: count,
+        isLabelVisible: count > 0,
+        child: Icon(_index == 1 ? Icons.call : Icons.call_outlined),
+      );
+    },
+  );
 }
 
 class _KeepAlivePage extends StatefulWidget {

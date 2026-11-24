@@ -975,6 +975,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settings_share_last_seen => 'مشاركة آخر ظهور';
 
   @override
+  String get settings_system_call_history => 'إظهار المكالمات في سجل الهاتف';
+
+  @override
+  String get settings_system_call_history_desc =>
+      'إضافة مكالمات ELÇİM الجديدة إلى سجل تطبيق الهاتف على هذا الجهاز.';
+
+  @override
   String get settings_share_phone_number => 'مشاركة رقم هاتفي';
 
   @override

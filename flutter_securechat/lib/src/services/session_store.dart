@@ -7,6 +7,8 @@ import 'async_operation_tracker.dart';
 import 'crypto_service.dart';
 
 class SessionStore {
+  static const defaultSharePhoneNumber = true;
+
   SessionStore({
     this.userId,
     this.displayName,
@@ -18,7 +20,7 @@ class SessionStore {
     this.shareLastSeen = false,
     this.shareOnline = true,
     this.shareReadReceipts = true,
-    this.sharePhoneNumber = false,
+    this.sharePhoneNumber = defaultSharePhoneNumber,
     this.shareProfileName = true,
     this.themePreference = 'system',
     this.languagePreference = 'system',
@@ -88,7 +90,7 @@ class SessionStore {
     required String accessToken,
     required String refreshToken,
   }) {
-    if (this.userId != userId) sharePhoneNumber = false;
+    if (this.userId != userId) sharePhoneNumber = defaultSharePhoneNumber;
     this.userId = userId;
     this.displayName = displayName;
     this.phoneNumber = phoneNumber;
@@ -117,7 +119,7 @@ class SessionStore {
     shareLastSeen = false;
     shareOnline = true;
     shareReadReceipts = true;
-    sharePhoneNumber = false;
+    sharePhoneNumber = defaultSharePhoneNumber;
     shareProfileName = true;
     themePreference = 'system';
     languagePreference = 'system';
@@ -187,7 +189,7 @@ class SessionStore {
     required String phoneNumber,
     String? profilePhotoUri,
   }) async {
-    if (this.userId != userId) sharePhoneNumber = false;
+    if (this.userId != userId) sharePhoneNumber = defaultSharePhoneNumber;
     this.userId = userId;
     this.displayName = displayName;
     this.phoneNumber = phoneNumber;
@@ -233,7 +235,8 @@ class SessionStore {
     shareLastSeen = json['shareLastSeen'] as bool? ?? false;
     shareOnline = json['shareOnline'] as bool? ?? true;
     shareReadReceipts = json['shareReadReceipts'] as bool? ?? true;
-    sharePhoneNumber = json['sharePhoneNumber'] as bool? ?? false;
+    sharePhoneNumber =
+        json['sharePhoneNumber'] as bool? ?? defaultSharePhoneNumber;
     shareProfileName = json['shareProfileName'] as bool? ?? true;
     themePreference = _allowed(json['themePreference'], const {
       'system',
@@ -248,8 +251,7 @@ class SessionStore {
       'ar',
     }, 'system');
     showNotificationContent = json['showNotificationContent'] as bool? ?? false;
-    blockIdentityChanges =
-        json['blockIdentityChanges'] as bool? ?? false;
+    blockIdentityChanges = json['blockIdentityChanges'] as bool? ?? false;
     // Ses adlari `NotificationSoundPreference` ile ayni; burada liste
     // tekrar edilmiyor. Taninmayan deger (eski kayitlardaki 'default' ya da
     // kaldirilmis bir ses) varsayilana duser — bkz. `fromStorage`.

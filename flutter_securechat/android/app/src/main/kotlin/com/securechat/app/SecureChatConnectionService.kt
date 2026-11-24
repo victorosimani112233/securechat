@@ -23,6 +23,7 @@ import java.util.concurrent.Executor
 class SecureChatConnectionService : ConnectionService() {
     companion object {
         const val EXTRA_CALL_ID = "securechat.call_id"
+        const val EXTRA_INCLUDE_IN_HISTORY = "securechat.include_in_history"
         const val EXTRA_PEER_ID = "securechat.peer_id"
         const val EXTRA_PEER_NAME = "securechat.peer_name"
         const val EXTRA_HAS_VIDEO = "securechat.has_video"
@@ -85,7 +86,8 @@ class SecureChatConnectionService : ConnectionService() {
             NativeCallRegistry.remember(callId, peerId, peerName, hasVideo, redactIdentity, unlockedPeerName)
         }
         val connection = SecureChatConnection(
-            info, callNotifications, SecureChatProximityController.create(applicationContext)
+            info, callNotifications, SecureChatProximityController.create(applicationContext),
+            extras.getBoolean(EXTRA_INCLUDE_IN_HISTORY, request.address?.scheme == PhoneAccount.SCHEME_SIP)
         ).apply {
             connectionProperties = Connection.PROPERTY_SELF_MANAGED
             connectionCapabilities = Connection.CAPABILITY_MUTE
@@ -106,7 +108,8 @@ class SecureChatConnectionService : ConnectionService() {
 internal class SecureChatConnection(
     initialInfo: NativeCallInfo,
     private val notifications: SecureChatCallNotificationManager,
-    private val proximity: SecureChatProximityController
+    private val proximity: SecureChatProximityController,
+    private val includeInHistory: Boolean
 ) : Connection() {
     private var info = initialInfo
     private var availableEndpoints: List<CallEndpoint> = emptyList()
@@ -236,7 +239,9 @@ internal class SecureChatConnection(
     fun promote(replacement: NativeCallInfo) {
         info = replacement
         updateProximity()
-        setAddress(replacement.telecomAddress(), TelecomManager.PRESENTATION_ALLOWED)
+        setAddress(replacement.telecomAddress(includeInHistory),
+            if (!includeInHistory && replacement.redactIdentity) TelecomManager.PRESENTATION_RESTRICTED
+            else TelecomManager.PRESENTATION_ALLOWED)
         setCallerDisplayName(
             if (replacement.redactIdentity) "Elçim araması" else replacement.peerName,
             if (replacement.redactIdentity) TelecomManager.PRESENTATION_RESTRICTED
@@ -267,9 +272,9 @@ internal data class NativeCallInfo(
     val redactIdentity: Boolean,
     val unlockedPeerName: String = peerName
 ) {
-    // Telecom only logs tel/sip handles. Use the permitted display label in a
-    // non-routable SIP address. App actions always use EXTRA_CALL_ID.
-    fun telecomAddress(): Uri {
+    // Keep an opted-out call private even if the user opts in during the call.
+    fun telecomAddress(includeInHistory: Boolean): Uri {
+        if (!includeInHistory) return Uri.fromParts("securechat", callId, null)
         val label = if (redactIdentity) "Elçim" else peerName
         val user = label.take(80).map { if (it.isLetterOrDigit()) it else '-' }
             .joinToString("").trim('-').ifEmpty { "Elçim" }

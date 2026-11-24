@@ -503,6 +503,20 @@ class SettingsScreen extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
+              if (settings.systemCallHistoryEnabled case final enabled?)
+                SwitchListTile(
+                  key: const ValueKey('settings-system-call-history'),
+                  secondary: const Icon(Icons.history),
+                  title: Text(context.l10n.settings_system_call_history),
+                  subtitle: Text(
+                    context.l10n.settings_system_call_history_desc,
+                  ),
+                  value: enabled,
+                  onChanged: (value) => _run(
+                    context,
+                    () => service.setSystemCallHistoryEnabled(value),
+                  ),
+                ),
               SwitchListTile(
                 key: const ValueKey('settings-share-profile-name'),
                 secondary: const Icon(Icons.badge_outlined),

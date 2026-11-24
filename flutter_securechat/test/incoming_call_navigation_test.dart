@@ -280,6 +280,7 @@ class _Calls implements CallManager {
     await updates.close();
     await _openRequests.close();
   }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -295,6 +296,8 @@ class _Media implements AppMediaRuntime {
 }
 
 class _History implements CallHistoryService {
+  @override
+  Stream<int> watchUnseenMissedCount() => Stream.value(0);
   @override
   Stream<List<CallHistoryEntry>> watchAll() => Stream.value(const []);
   @override

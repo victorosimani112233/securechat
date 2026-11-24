@@ -13,17 +13,32 @@ import android.util.Log
 internal object SecureChatNativeCallController {
     private const val ACCOUNT_ID = "elcim_self_managed"
 
-    fun register(context: Context) {
+    private const val HISTORY_PREF = "system_call_history_enabled"
+
+    // The FCM receiver can register Telecom before Flutter starts.
+    private fun preferences(context: Context) =
+        context.getSharedPreferences("elcim_call_preferences", Context.MODE_PRIVATE)
+
+    fun systemCallHistoryEnabled(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && preferences(context).getBoolean(HISTORY_PREF, false)
+
+    fun setSystemCallHistoryEnabled(context: Context, enabled: Boolean): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && preferences(context).edit()
+            .putBoolean(HISTORY_PREF, enabled).commit()
+
+    fun register(context: Context): Boolean {
+        val includeInHistory = systemCallHistoryEnabled(context)
         SecureChatCallNotificationManager(context.applicationContext).ensureChannels()
         val account = PhoneAccount.builder(accountHandle(context), "Elçim")
             .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
             .setSupportedUriSchemes(listOf(PhoneAccount.SCHEME_SIP, "securechat"))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             account.setExtras(Bundle().apply {
-                putBoolean(PhoneAccount.EXTRA_LOG_SELF_MANAGED_CALLS, true)
+                putBoolean(PhoneAccount.EXTRA_LOG_SELF_MANAGED_CALLS, includeInHistory)
             })
         }
         context.getSystemService(TelecomManager::class.java).registerPhoneAccount(account.build())
+        return includeInHistory
     }
 
     fun reportIncoming(context: Context, info: NativeCallInfo, fromPushHint: Boolean) {
@@ -65,10 +80,10 @@ internal object SecureChatNativeCallController {
         }
 
         try {
-            register(appContext)
+            val includeInHistory = register(appContext)
             appContext.getSystemService(TelecomManager::class.java)
-                .addNewIncomingCall(accountHandle(appContext), callExtras(appContext, info).apply {
-                    putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, info.telecomAddress())
+                .addNewIncomingCall(accountHandle(appContext), callExtras(appContext, info, includeInHistory).apply {
+                    putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, info.telecomAddress(includeInHistory))
                 })
         } catch (error: Exception) {
             // The full-screen notification remains a valid fallback on devices
@@ -80,7 +95,7 @@ internal object SecureChatNativeCallController {
 
     fun reportOutgoing(context: Context, info: NativeCallInfo) {
         val appContext = context.applicationContext
-        register(appContext)
+        val includeInHistory = register(appContext)
         NativeCallRegistry.remember(
             info.callId,
             info.peerId,
@@ -90,10 +105,10 @@ internal object SecureChatNativeCallController {
             info.unlockedPeerName
         )
         appContext.getSystemService(TelecomManager::class.java).placeCall(
-            info.telecomAddress(),
+            info.telecomAddress(includeInHistory),
             Bundle().apply {
                 putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accountHandle(appContext))
-                putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, callExtras(appContext, info))
+                putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, callExtras(appContext, info, includeInHistory))
             }
         )
         SecureChatCallNotificationManager(appContext).showConnecting(info)
@@ -104,7 +119,8 @@ internal object SecureChatNativeCallController {
         ACCOUNT_ID
     )
 
-    private fun callExtras(context: Context, info: NativeCallInfo) = Bundle().apply {
+    private fun callExtras(context: Context, info: NativeCallInfo, includeInHistory: Boolean) = Bundle().apply {
+        putBoolean(SecureChatConnectionService.EXTRA_INCLUDE_IN_HISTORY, includeInHistory)
         putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accountHandle(context))
         putString(SecureChatConnectionService.EXTRA_CALL_ID, info.callId)
         putString(SecureChatConnectionService.EXTRA_PEER_ID, info.peerId)

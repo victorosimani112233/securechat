@@ -120,6 +120,18 @@ class MainActivity : FlutterFragmentActivity() {
                         updateReadMessageBadge(call.arguments)
                         result.success(null)
                     }
+                    "getSystemCallHistoryEnabled" -> result.success(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                            SecureChatNativeCallController.systemCallHistoryEnabled(this) else null
+                    )
+                    "setSystemCallHistoryEnabled" -> {
+                        val enabled = call.arguments as? Boolean
+                        if (enabled != null && SecureChatNativeCallController.setSystemCallHistoryEnabled(this, enabled)) {
+                            result.success(null)
+                        } else {
+                            result.error("CALL_HISTORY_PREFERENCE_FAILED", null, null)
+                        }
+                    }
                     "registerCallIntegration" -> registerCallIntegration(result)
                     "getOrCreatePushHintKey" -> getOrCreatePushHintKey(result)
                     "reportIncomingCall" -> reportIncomingCall(call.arguments, result)

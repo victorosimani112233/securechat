@@ -1830,6 +1830,18 @@ abstract class AppLocalizations {
   /// **'Share last seen'**
   String get settings_share_last_seen;
 
+  /// No description provided for @settings_system_call_history.
+  ///
+  /// In en, this message translates to:
+  /// **'Show in Phone Recents'**
+  String get settings_system_call_history;
+
+  /// No description provided for @settings_system_call_history_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Include new ELÇİM calls in the Phone app’s history on this device.'**
+  String get settings_system_call_history_desc;
+
   /// No description provided for @settings_share_phone_number.
   ///
   /// In en, this message translates to:

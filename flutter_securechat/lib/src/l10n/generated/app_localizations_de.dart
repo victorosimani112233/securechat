@@ -980,6 +980,14 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settings_share_last_seen => 'Zuletzt online teilen';
 
   @override
+  String get settings_system_call_history =>
+      'In der Anrufliste der Telefon-App anzeigen';
+
+  @override
+  String get settings_system_call_history_desc =>
+      'Neue ELÇİM-Anrufe auf diesem Gerät in die Anrufliste der Telefon-App aufnehmen.';
+
+  @override
   String get settings_share_phone_number => 'Meine Telefonnummer teilen';
 
   @override

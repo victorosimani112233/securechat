@@ -17,6 +17,8 @@ const dartBridgeSources = [
 ];
 
 const _androidOnlyMethods = {
+  'getSystemCallHistoryEnabled',
+  'setSystemCallHistoryEnabled',
   'exportLegacyRoomDatabase',
   'archiveLegacyRoomDatabase',
 };

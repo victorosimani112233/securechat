@@ -360,6 +360,8 @@
   "sound_system_picker": "Cihazdaki diğer sesler",
   "sound_system_picker_desc": "Sistem ayarlarından herhangi bir sesi seçin",
   "settings_share_last_seen": "Son görülmeyi paylaş",
+  "settings_system_call_history": "Telefon’un Son Aramalar listesinde göster",
+  "settings_system_call_history_desc": "Bu cihazdaki yeni ELÇİM aramalarını Telefon uygulamasının geçmişine ekler.",
   "settings_share_phone_number": "Telefon numaramı paylaş",
   "settings_share_phone_number_desc": "Yalnızca birebir mesaj gönderdiğim kişilerle, uçtan uca şifreli. Önceden paylaşılan numara geri alınamaz.",
   "settings_screen_protection": "Ekran koruması etkin",

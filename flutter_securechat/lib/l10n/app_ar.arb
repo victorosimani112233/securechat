@@ -134,6 +134,8 @@
   "settings_default_notification_sound": "صوت الإشعار الافتراضي",
   "settings_silent": "صامت",
   "settings_share_last_seen": "مشاركة آخر ظهور",
+  "settings_system_call_history": "إظهار المكالمات في سجل الهاتف",
+  "settings_system_call_history_desc": "إضافة مكالمات ELÇİM الجديدة إلى سجل تطبيق الهاتف على هذا الجهاز.",
   "settings_share_phone_number": "مشاركة رقم هاتفي",
   "settings_share_phone_number_desc": "فقط مع من أراسلهم مباشرة، بتشفير من طرف إلى طرف. لا يمكن استرجاع الأرقام التي تمت مشاركتها سابقاً.",
   "settings_screen_protection": "حماية الشاشة مفعّلة",

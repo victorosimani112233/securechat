@@ -135,6 +135,17 @@ class NativeBridge {
     }
   }
 
+  Future<bool?> getSystemCallHistoryEnabled() async {
+    try {
+      return await _methods.invokeMethod<bool>('getSystemCallHistoryEnabled');
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<void> setSystemCallHistoryEnabled(bool enabled) =>
+      _methods.invokeMethod<void>('setSystemCallHistoryEnabled', enabled);
+
   Future<void> registerCallIntegration() {
     return _methods.invokeMethod<void>('registerCallIntegration');
   }

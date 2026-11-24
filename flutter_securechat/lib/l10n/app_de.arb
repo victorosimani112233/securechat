@@ -288,6 +288,8 @@
   "sound_system_picker": "Weitere Töne auf diesem Gerät",
   "sound_system_picker_desc": "Beliebigen Ton aus den Systemeinstellungen wählen",
   "settings_share_last_seen": "Zuletzt online teilen",
+  "settings_system_call_history": "In der Anrufliste der Telefon-App anzeigen",
+  "settings_system_call_history_desc": "Neue ELÇİM-Anrufe auf diesem Gerät in die Anrufliste der Telefon-App aufnehmen.",
   "settings_share_phone_number": "Meine Telefonnummer teilen",
   "settings_share_phone_number_desc": "Nur mit Personen, denen ich direkt schreibe, Ende-zu-Ende verschlüsselt. Bereits geteilte Nummern können nicht zurückgerufen werden.",
   "settings_screen_protection": "Bildschirmschutz aktiviert",

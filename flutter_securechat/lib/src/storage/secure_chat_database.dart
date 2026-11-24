@@ -96,14 +96,7 @@ class SecureChatDatabase {
   IconBadgeSnapshot iosBadgeSnapshot() => _store.readTransaction(() {
     final now = DateTime.now();
     final messages = badgeMessageCounts().values.fold(0, (a, b) => a + b);
-    final calls =
-        _store
-                .query(
-                  "SELECT count(*) AS n FROM records WHERE collection = 'cryptoState' "
-                  "AND id GLOB '${CallLogDao._unseenPrefix}*'",
-                )
-                .single['n']
-            as int;
+    final calls = callLogs._unseenCount();
     // APNs message alerts expire within an hour. Keep a second hour for clock skew.
     final cutoff = now
         .add(processedDeliveryRetention - const Duration(hours: 2))
@@ -1882,6 +1875,17 @@ class ContactDao {
 class CallLogDao {
   static const _alertPrefix = 'missed-call-alert:';
   static const _unseenPrefix = 'missed-call-unseen:';
+
+  int _unseenCount() =>
+      _db._store
+              .query(
+                "SELECT count(*) AS n FROM records WHERE collection = 'cryptoState' AND id GLOB '${_unseenPrefix}*'",
+              )
+              .single['n']
+          as int;
+
+  Stream<int> watchUnseenMissedCount() =>
+      _db._watch((_) => _unseenCount()).distinct();
 
   Future<List<String>> markMissedSeen(Iterable<String> ids) async {
     final keys = ids

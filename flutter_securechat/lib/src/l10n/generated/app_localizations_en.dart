@@ -972,6 +972,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settings_share_last_seen => 'Share last seen';
 
   @override
+  String get settings_system_call_history => 'Show in Phone Recents';
+
+  @override
+  String get settings_system_call_history_desc =>
+      'Include new ELÇİM calls in the Phone app’s history on this device.';
+
+  @override
   String get settings_share_phone_number => 'Share my phone number';
 
   @override

@@ -209,6 +209,8 @@ class _Selection implements MediaSelectionService {
 
 class _History implements CallHistoryService {
   @override
+  Stream<int> watchUnseenMissedCount() => Stream.value(0);
+  @override
   Stream<List<CallHistoryEntry>> watchPeer(String peerId) => Stream.value([]);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

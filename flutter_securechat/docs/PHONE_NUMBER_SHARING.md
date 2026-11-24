@@ -5,8 +5,8 @@ Tarih: 2026-09-21
 ## Kullanici tercihi
 
 - Ayarlar > Gizlilik > Telefon numarami paylas.
-- Varsayilan KAPALI. Eski kurulumlar da kapali baslar; kullanici onay vermeden
-  acilmaz. Tercih mevcut sifreli yerel oturum dosyasinda saklanir.
+- Yeni hesaplarda ve kayitli tercih yoksa varsayilan aciktir. Mevcut hesapta
+  kaydedilmis acik veya kapali deger sifreli yerel oturum dosyasindan okunur.
 - Acikken birebir metin, dosya, gorsel ve sesli mesaj gonderimi numarayi yalniz
   o aliciya iletir. Ayni birebir gonderim yolunu kullanan yonlendirme, toplu ve
   planlanmis mesajlarda da gonderim anindaki tercih gecerlidir.
@@ -15,7 +15,7 @@ Tarih: 2026-09-21
 - Kapatmak yeni paylasimlari durdurur. Onceki onayla sifrelenip teslim
   kuyruguna alinmis bir paket veya alicinin daha once ogrendigi numara geri
   alinamaz. Alicinin rehberi, ekran goruntusu veya yerel kopyasi silinmez.
-- Hesap degisiminde, cikista ve farkli hesap yedegi yuklenirken izin sifirlanir.
+- Farkli hesaba gecildiginde yeni hesap varsayilan tercihle baslar.
 
 ## Tasarim ve guvenlik sinirlari
 
@@ -70,7 +70,7 @@ veya paylasildi varsayimi eklemez. Bedeli her gonderimde ek bir Signal paketi:
 16 KiB dolgulu kontrol, Base64 ve sifreli zarf ek yuku. Dolgu tam trafik analizi
 korumasi saglamaz. Dogrulanmis numarada rehber sorgusu tekrarlanmaz.
 
-Ozelligin gorunmesi icin gonderen paylasimi acmali, alici guncel istemciyi
+Ozelligin gorunmesi icin gonderende paylasim acik olmali, alici guncel istemciyi
 kullanmali ve yeni eslesme icin mevcut ozel rehber servisi calisiyor olmalidir.
 Eski mesajlar geriye donuk numara icermez. Bu degisiklikte sunucu kodu,
 PostgreSQL migrasyonu veya FCM payload'i degistirilmedi.
@@ -78,7 +78,7 @@ PostgreSQL migrasyonu veya FCM payload'i degistirilmedi.
 ## Degisen dosyalar
 
 - `session_store.dart`, `settings_service.dart`, `settings_screen.dart`, dort
-  dilin ARB dosyalari: sifreli tercih, kapali varsayilan ve gizlilik anahtari.
+  dilin ARB dosyalari: sifreli tercih, acik varsayilan ve gizlilik anahtari.
 - `phone_number_sharing_service.dart`: izin, sifreleme, rehber eslesmesi,
   sinirlandirilmis dogrulama ve yerel kimlik guncellemesi.
 - `signal_message.dart`, `private_chat_control.dart`,
@@ -92,7 +92,7 @@ PostgreSQL migrasyonu veya FCM payload'i degistirilmedi.
 
 `phone_number_sharing_test.dart`, `settings_module_test.dart`,
 `private_chat_control_test.dart`, `signal_protocol_crypto_service_test.dart`:
-kapali varsayilan, kalicilik, hesap degisimi, gonderim sirasinda iznin iptali,
+acik varsayilan, kalicilik, hesap degisimi, gonderim sirasinda iznin iptali,
 metin/dosya/sesli mesaj ve grup ayrimi, sifreli disk kaydi, acik protokol
 enjeksiyonu, yanlis hesap/hash, bozuk numara, ag hatasi, sorgu butcesi, mevcut
 rehber adi/kilit korunumu, dar ekran ve gercek Signal ratchet testi.

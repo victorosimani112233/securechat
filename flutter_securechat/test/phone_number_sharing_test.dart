@@ -103,6 +103,7 @@ void main() {
     () async {
       final f = await _Fixture.open();
       addTearDown(f.close);
+      f.session.sharePhoneNumber = false;
       expect(await f.sharing.shareWith('peer'), isFalse);
       expect(f.socket.sentMessages, isEmpty);
       f.session.sharePhoneNumber = true;
@@ -117,7 +118,7 @@ void main() {
   test('phone is only inside recipient-encrypted padded control', () async {
     final f = await _Fixture.open();
     addTearDown(f.close);
-    f.session.sharePhoneNumber = true;
+    expect(f.session.sharePhoneNumber, isTrue);
     await f.sharing.shareWith('peer');
     final wire = f.socket.sentMessages.single as EncryptedSignalMessage;
     expect(wire.recipientId, 'peer');

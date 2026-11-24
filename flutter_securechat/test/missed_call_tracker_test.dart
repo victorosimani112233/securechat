@@ -91,6 +91,7 @@ void main() {
       );
       expect(db.badgeMessageCounts(), {'peer': 2});
       expect(db.iosBadgeSnapshot().count, 3);
+      expect(await db.callLogs.watchUnseenMissedCount().first, 1);
       expect(db.iosBadgeSnapshot().receipts, ['transport']);
       await db.messages.updateStatus('m1', StorageMessageStatus.read);
       expect(db.iosBadgeSnapshot().count, 2);
@@ -100,6 +101,7 @@ void main() {
         () async => fail('duplicate'),
       );
       expect(db.iosBadgeSnapshot().count, 1);
+      expect(await db.callLogs.watchUnseenMissedCount().first, 0);
       await db.conversations.markAsRead('peer');
       expect(db.iosBadgeSnapshot().count, 0);
       await db.callLogs.notifyMissedOnce('call2', () async {});
