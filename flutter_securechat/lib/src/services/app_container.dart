@@ -73,6 +73,7 @@ import '../notifications/missed_call_tracker.dart';
 import '../onboarding/onboarding_service.dart';
 import '../onboarding/permission_service.dart';
 import '../platform/mobile_permission_platform.dart';
+import 'async_operation_tracker.dart';
 import '../push/push_service.dart';
 import '../push/voip_push_service.dart';
 import '../safety/abuse_report.dart';
@@ -839,6 +840,7 @@ class AppContainer {
         callLogs: database.callLogs,
         nativeCalls: nativeCalls,
         peerNameResolver: resolvePeerName,
+        deviceCallName: contactIdentityResolver.deviceCallName,
         groupLocalIdResolver: groupCallRoutes.resolve,
         groupCallTokens: groupCallRoutes.tokensForGroup,
         groupMemberValidator: groupCallRoutes.containsMember,
@@ -996,9 +998,25 @@ class AppContainer {
         offlineQueue: offlineQueue,
         refreshAccessToken: authCoordinator.refreshAccessToken,
       );
+      final callContactSync = AsyncOperationTracker(
+        onFailure: reportAsyncFailure,
+      );
+      resources.register('call-contact-sync', callContactSync.close);
+      void prepareCallContacts() {
+        if (!session.isLoggedIn ||
+            callContactSync.isClosed ||
+            callContactSync.pendingCount > 0)
+          return;
+        callContactSync.run(
+          'contacts.prepare-call-names',
+          contacts.prepareCallContacts(),
+        );
+      }
+
       final permissions = AppPermissionService(
         MobileAppPermissionPlatform(
           contacts: contacts,
+          onContactsGranted: prepareCallContacts,
           requestNotifications: pushCoordinator == null
               ? null
               : () async => (await pushCoordinator.requestRegistration())
@@ -1121,7 +1139,10 @@ class AppContainer {
         callWakePending: () =>
             (voipPushCoordinator?.wakePending ?? false) ||
             (androidCallWake?.wakePending ?? false),
-        foregroundMaintenance: backgroundRuntime.runForegroundMaintenance,
+        foregroundMaintenance: () {
+          prepareCallContacts();
+          return backgroundRuntime.runForegroundMaintenance();
+        },
         publishCryptoKeys: preKeyPublisher.publishIfNeeded,
         refreshLocalState: database.refreshFromDisk,
         refreshPushRegistration: () async {

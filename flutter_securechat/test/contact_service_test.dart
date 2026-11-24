@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_securechat/src/auth/phone_privacy.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
 import 'package:flutter_securechat/src/groups/private_group_control.dart';
@@ -16,6 +17,49 @@ import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'foreground call contact discovery never prompts and coalesces after a grant',
+    () async {
+      final fixture = await _openFixture();
+      addTearDown(fixture.close);
+      var granted = false;
+      const channel = MethodChannel('com.securechat/native');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'getPermissionStatus');
+        return {'contacts': granted};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final hash = await hashPhoneNumber('05551234567');
+      final api = _FakeDiscoveryApi([
+        RegisteredUserMatch(userId: 'caller', phoneHash: hash),
+      ]);
+      final service = ContactService(
+        deviceContacts: _FakeGateway(const [
+          DeviceContact(displayName: 'Osman', phoneNumber: '05551234567'),
+        ], permitted: false), // A prompt would deny the request.
+        api: api,
+        database: fixture.database,
+        session: SessionStore(userId: 'me', accessToken: 'access'),
+      );
+      await service.prepareCallContacts();
+      expect(api.receivedTokens, isEmpty);
+      granted = true;
+      await Future.wait([
+        service.prepareCallContacts(),
+        service.prepareCallContacts(),
+      ]);
+      expect(api.receivedTokens, hasLength(1));
+      expect(
+        (await fixture.database.contacts.getById('caller'))?.displayName,
+        'Osman',
+      );
+    },
+  );
+
   test(
     'phone-only native contacts match locally and prefer a saved name',
     () async {

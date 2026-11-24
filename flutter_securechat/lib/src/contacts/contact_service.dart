@@ -104,6 +104,17 @@ class ContactIdentityResolver {
 
   final SecureChatDatabase _database;
 
+  Future<String?> deviceCallName(String userId) async {
+    final contact = await _database.contacts.getById(userId);
+    if (contact == null || !contact.isRegistered || contact.phoneHash.isEmpty) {
+      return null;
+    }
+    return const NativeBridge().lookupDeviceContactName(
+      contact.phoneNumber,
+      userId,
+    );
+  }
+
   Future<ContactIdentity> resolve(String userId) async {
     final local = await _database.contacts.getById(userId);
     final conversation = await _database.conversations.getByPeerId(userId);
@@ -304,10 +315,25 @@ class ContactService {
   Future<List<ContactEntity>> importAndDiscover({
     bool force = false,
     void Function(Map<String, DeviceContact>)? onPhonebookRead,
+  }) => _enqueueSync(force: force, onPhonebookRead: onPhonebookRead);
+
+  Future<void> prepareCallContacts() async {
+    await _enqueueSync(onlyIfAlreadyPermitted: true);
+  }
+
+  Future<List<ContactEntity>> _enqueueSync({
+    bool force = false,
+    bool onlyIfAlreadyPermitted = false,
+    void Function(Map<String, DeviceContact>)? onPhonebookRead,
   }) {
     final userId = _session.userId;
     final next = _syncTail.then(
-      (_) => _syncPhonebook(userId, force, onPhonebookRead),
+      (_) => _syncPhonebook(
+        userId,
+        force,
+        onlyIfAlreadyPermitted,
+        onPhonebookRead,
+      ),
     );
     _syncTail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return next;
@@ -316,12 +342,22 @@ class ContactService {
   Future<List<ContactEntity>> _syncPhonebook(
     String? userId,
     bool force,
+    bool onlyIfAlreadyPermitted,
     void Function(Map<String, DeviceContact>)? onPhonebookRead,
   ) async {
     if (userId != _session.userId) {
       throw const PrivateDirectoryException('Directory account changed.');
     }
-    if (!await _deviceContacts.requestPermission()) {
+    if (onlyIfAlreadyPermitted) {
+      if (userId == null || !_session.isLoggedIn) return const [];
+      final last = _lastDiscoveryAt;
+      if (last != null &&
+          _lastDiscoveryUser == userId &&
+          _now().difference(last) < discoveryInterval)
+        return const [];
+      final status = await const NativeBridge().getPermissionStatus();
+      if (status['contacts'] != true) return const [];
+    } else if (!await _deviceContacts.requestPermission()) {
       throw StateError('Rehber izni verilmedi');
     }
     final token = _session.accessToken;

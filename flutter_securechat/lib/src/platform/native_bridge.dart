@@ -1,4 +1,6 @@
 import 'package:flutter/services.dart';
+import '../auth/phone_privacy.dart';
+import '../core/peer_display_name.dart';
 
 class NativeBridge {
   const NativeBridge({MethodChannel? channel}) : _instanceChannel = channel;
@@ -200,6 +202,34 @@ class NativeBridge {
 
   Future<bool> requestContactsPermission() async =>
       await _methods.invokeMethod<bool>('requestContactsPermission') ?? false;
+
+  /// PhoneLookup and Contacts can return regional or suffix matches. Only a
+  /// full directory-number match with one unambiguous local name is usable.
+  Future<String?> lookupDeviceContactName(String phone, String peerId) async {
+    final digits = normalizePhoneDigits(phone);
+    if (digits.length < 8) return null;
+    try {
+      final matches = await _methods
+          .invokeListMethod<Object?>('lookupCallContact', {'phone': phone})
+          .timeout(const Duration(milliseconds: 750), onTimeout: () => null);
+      final names = <String>{};
+      for (final record in (matches ?? const []).whereType<Map>()) {
+        if (normalizePhoneDigits(record['phoneNumber'] as String? ?? '') !=
+            digits)
+          continue;
+        final name = (record['displayName'] as String? ?? '').trim();
+        if (!isOpaquePeerName(name, peerId: peerId) &&
+            !RegExp(r'^[\d\s+()./#*-]+$').hasMatch(name) &&
+            normalizePhoneDigits(name) != digits)
+          names.add(name);
+      }
+      return names.length == 1 ? names.single : null;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
   Future<List<Map<String, Object?>>> readContacts() async {
     final result = await _methods.invokeListMethod<Object?>('readContacts');

@@ -6,9 +6,9 @@ Linux uzerinde statik sozlesmeyi kanitlar; Xcode derlemesi yerine gecmez.
 ## Sonuc
 
 - Statik readiness: **PASS**
-- Dart native method sayisi: 39
-- iOS method eslesmesi: 37/37
-- Android method eslesmesi: 35/35
+- Dart native method sayisi: 43
+- iOS method eslesmesi: 43/43
+- Android method eslesmesi: 36/36
 - Kayitli iOS plugin sayisi: 13
 - Minimum deployment target: iOS 15.0
 
@@ -19,7 +19,7 @@ Linux uzerinde statik sozlesmeyi kanitlar; Xcode derlemesi yerine gecmez.
 - iOS sohbet ve medya ekranları açılırken yerel yakalama maskesi kurulur. Kaydedilen görüntü fiziksel iPhone üzerinde doğrulanmalıdır.
 - Rehberden yalniz ad ve telefon okunur; contact thumbnail alinmaz.
 - Native open/share yalniz `Application Support/media` ve `crash_logs` altindaki normal dosyalari kabul eder; symlink escape reddedilir.
-- CallKit/Telecom privacy modunda kisi adi ve account ID yerine generic etiket kullanir.
+- Gizli önizlemede yalnız doğrulanmış yerel rehber adı gösterilir. CallKit sistemin Son Aramalar listesine kaydeder.
 - Privacy manifest tracking=false, app-functionality veri kategorileri ve app-container file metadata icin `C617.1` ve gecen sure olcumu icin `35F9.1` beyanini tasir.
 
 ## Platform davranisi

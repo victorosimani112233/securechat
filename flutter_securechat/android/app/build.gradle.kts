@@ -101,6 +101,10 @@ android {
 }
 
 dependencies {
+    // Keep Flutter integration_test's transitive runner aligned with androidTest.
+    constraints {
+        debugImplementation("androidx.test:runner:1.6.2")
+    }
     testImplementation("junit:junit:4.13.2")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("androidx.core:core:1.18.0")

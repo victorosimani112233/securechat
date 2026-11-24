@@ -203,10 +203,14 @@ void main() {
       accessToken: 'token',
     );
     final media = _FakeMediaEngine();
+    final native = _FakeNativeCalls();
     final manager = CallManager(
       session: SessionStore(userId: 'me', accessToken: 'token'),
       signaling: signaling,
       media: media,
+      nativeCalls: native,
+      deviceCallName: (id) async => id == 'caller' ? 'Osman İş' : null,
+      peerNameResolver: (_) async => '~Profile',
       iceServers: const StaticIceServerProvider([]),
       callLogs: fixture.database.callLogs,
       terminalVisibility: const Duration(minutes: 1),
@@ -234,6 +238,8 @@ void main() {
     );
     await _flush();
     expect(manager.currentSession?.direction, CallDirection.incoming);
+    expect(native.reported.single.peerName, 'Osman İş');
+    expect(native.reported.single.hasDeviceContactName, isTrue);
     expect(manager.currentSession?.state, CallState.ringing);
     expect(await manager.acceptCall(), isTrue);
     expect(media.acceptedOffer, 'remote-offer');
@@ -1722,7 +1728,8 @@ class _FakeNativeCalls implements NativeCallIntegration {
   }
 
   @override
-  Future<void> end(String callId) async => ended.add(callId);
+  Future<void> end(String callId, {bool missed = false}) async =>
+      ended.add(callId);
 
   @override
   Future<void> confirmAnswered(String callId) async => answersConfirmed++;

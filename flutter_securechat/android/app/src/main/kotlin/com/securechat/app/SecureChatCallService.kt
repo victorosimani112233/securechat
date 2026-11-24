@@ -24,6 +24,9 @@ class SecureChatCallService : Service() {
         private const val EXTRA_CONNECTING = "securechat.service_connecting"
 
         private var ongoingCallId: String? = null
+        // Accessed on the main looper. Every accepted startForegroundService
+        // request must reach startForeground, even if the call just ended.
+        private var pendingStarts = 0
 
         internal fun start(context: Context, info: NativeCallInfo, connecting: Boolean) {
             val intent = Intent(context, SecureChatCallService::class.java).apply {
@@ -36,9 +39,10 @@ class SecureChatCallService : Service() {
                 putExtra(EXTRA_REDACT, info.redactIdentity)
                 putExtra(EXTRA_CONNECTING, connecting)
             }
-            ongoingCallId = info.callId
             try {
                 ContextCompat.startForegroundService(context, intent)
+                ongoingCallId = info.callId
+                pendingStarts++
             } catch (error: RuntimeException) {
                 Log.w("SecureChatCallService", "phoneCall foreground service could not start", error)
             }
@@ -47,7 +51,9 @@ class SecureChatCallService : Service() {
         internal fun stop(context: Context, callId: String) {
             if (ongoingCallId != callId) return
             ongoingCallId = null
-            context.stopService(Intent(context, SecureChatCallService::class.java))
+            if (pendingStarts == 0) {
+                context.stopService(Intent(context, SecureChatCallService::class.java))
+            }
         }
 
         internal fun hangupPendingIntent(context: Context, callId: String): PendingIntent {
@@ -78,13 +84,13 @@ class SecureChatCallService : Service() {
         if (intent?.action == ACTION_HANGUP) {
             val callId = intent.getStringExtra(EXTRA_CALL_ID)
             if (callId == null || callId != ongoingCallId) {
-                if (ongoingCallId == null) stopSelfResult(startId)
+                if (ongoingCallId == null && pendingStarts == 0) stopSelfResult(startId)
                 return START_NOT_STICKY
             }
             NativeCallRegistry.emit("end", callId)
             ongoingCallId = null
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (pendingStarts == 0) stopSelfResult(startId)
             return START_NOT_STICKY
         }
         val info = intent?.toCallInfo()
@@ -92,14 +98,14 @@ class SecureChatCallService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (info.callId != ongoingCallId) {
-            if (ongoingCallId == null) stopSelfResult(startId)
-            return START_NOT_STICKY
-        }
+        if (pendingStarts > 0) pendingStarts--
         // A queued service start may still carry the placeholder from before
         // Telecom promoted the incoming call.
+        val current = NativeCallRegistry.findByCallId(ongoingCallId)
+        val display = current ?: if (ongoingCallId == info.callId) info
+            else NativeCallInfo(info.callId, "private", "Elçim araması", false, true)
         val notification = notifications.buildOngoing(
-            NativeCallRegistry.findByCallId(info.callId) ?: info,
+            display,
             connecting = intent.getBooleanExtra(EXTRA_CONNECTING, true)
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -110,6 +116,10 @@ class SecureChatCallService : Service() {
             )
         } else {
             startForeground(SecureChatCallNotificationManager.NOTIFICATION_ID, notification)
+        }
+        if (ongoingCallId == null && pendingStarts == 0) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelfResult(startId)
         }
         return START_NOT_STICKY
     }

@@ -356,6 +356,18 @@ class RunnerTests: XCTestCase {
   }
 
   @MainActor
+  func testMissedCallEndsTheReportedUUIDAsUnanswered() async {
+    let recorder = IncomingCallRecorder()
+    let calls = recorder.makeCalls()
+    calls.reportIncoming(callId: "missed", peerName: "Osman", hasVideo: false) { XCTAssertNil($0) }
+    recorder.requests[0].complete(nil)
+    await drainCallKitCallbacks()
+    calls.end(callId: "missed", missed: true) { XCTAssertNil($0) }
+    XCTAssertEqual(recorder.ends.map { $0.0 }, [recorder.requests[0].uuid])
+    XCTAssertEqual(recorder.ends.map { $0.1 }, [.unanswered])
+  }
+
+  @MainActor
   func testSystemTimeoutEndsThePendingCallOnDartOnce() async {
     let recorder = IncomingCallRecorder()
     let calls = recorder.makeCalls()

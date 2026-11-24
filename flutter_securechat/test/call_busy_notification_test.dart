@@ -613,7 +613,7 @@ class _FakeNative extends Fake implements NativeCallIntegration {
   }
 
   @override
-  Future<void> end(String callId) async {
+  Future<void> end(String callId, {bool missed = false}) async {
     events.add('end:$callId');
   }
 

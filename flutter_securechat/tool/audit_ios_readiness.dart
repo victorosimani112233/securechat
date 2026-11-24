@@ -133,14 +133,11 @@ IosReadinessResult auditIosReadiness(Directory root) {
   if (androidMissing.isNotEmpty) {
     failures.add('Android channel eksigi: $androidMissing');
   }
-  // CXProviderConfiguration.includesCallsInRecents varsayilani `true`:
-  // aramalar iPhone Telefon > Son Aramalar'a duser ve iCloud'a senkronlanir,
-  // yani cagri metadata'si cihazin disina cikar. Sessizce geri donmesin.
-  if (!RegExp(r'includesCallsInRecents\s*=\s*false').hasMatch(swift)) {
-    failures.add(
-      'CallKit aramalari iPhone Son Aramalar listesine ve iCloud\'a sizar: '
-      'includesCallsInRecents = false eksik',
-    );
+  if (!RegExp(
+    r'^\s*configuration\.includesCallsInRecents\s*=\s*true\s*$',
+    multiLine: true,
+  ).hasMatch(swift)) {
+    failures.add('CallKit Son Aramalar kaydı kapalı');
   }
   if (!swift.contains('channel.invokeMethod("nativeCallAction"') ||
       !read(
@@ -468,7 +465,7 @@ IosReadinessResult auditIosReadiness(Directory root) {
       '- Native open/share yalniz `Application Support/media` ve `crash_logs` altindaki normal dosyalari kabul eder; symlink escape reddedilir.',
     )
     ..writeln(
-      '- CallKit/Telecom privacy modunda kisi adi ve account ID yerine generic etiket kullanir.',
+      '- Gizli önizlemede yalnız doğrulanmış yerel rehber adı gösterilir. CallKit sistemin Son Aramalar listesine kaydeder.',
     )
     ..writeln(
       '- Privacy manifest tracking=false, app-functionality veri kategorileri ve app-container file metadata icin `C617.1` ve gecen sure olcumu icin `35F9.1` beyanini tasir.',

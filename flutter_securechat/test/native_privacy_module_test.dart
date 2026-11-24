@@ -36,6 +36,33 @@ void main() {
     expect(payload.toString(), isNot(contains('Private Person')));
   });
 
+  test(
+    'only the verified name reaches a private system call and its history',
+    () {
+      final saved = call.copyWith(
+        peerName: 'Osman İş',
+        hasDeviceContactName: true,
+      );
+      final payload = nativeCallArguments(
+        saved.copyWith(state: CallState.active),
+        redactIdentity: true,
+      );
+      expect(payload['peerName'], 'Osman İş');
+      expect(payload['peerId'], 'private');
+      expect(payload['redactIdentity'], isFalse);
+      final otherPeer = saved.copyWith(peerId: 'other');
+      expect(
+        nativeCallArguments(otherPeer, redactIdentity: true)['peerName'],
+        'Elçim araması',
+      );
+      final renamed = saved.copyWith(peerName: '~Profile');
+      expect(
+        nativeCallArguments(renamed, redactIdentity: true)['peerName'],
+        'Elçim araması',
+      );
+    },
+  );
+
   test('native source allowlists exclude session, key and database roots', () {
     final root = Directory.current.path;
     final swift = File('$root/ios/Runner/AppDelegate.swift').readAsStringSync();

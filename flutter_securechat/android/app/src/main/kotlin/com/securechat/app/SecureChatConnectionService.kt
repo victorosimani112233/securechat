@@ -14,6 +14,7 @@ import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
 import android.telecom.DisconnectCause
+import android.telecom.PhoneAccount
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import java.util.concurrent.ConcurrentHashMap
@@ -53,14 +54,16 @@ class SecureChatConnectionService : ConnectionService() {
     ): Connection = createConnection(request, incoming = false)
 
     private fun createConnection(request: ConnectionRequest, incoming: Boolean): Connection {
-        val extras = request.extras ?: Bundle.EMPTY
+        val requestExtras = request.extras ?: Bundle.EMPTY
+        val extras = requestExtras.getBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS) ?: requestExtras
         val explicitId = extras.getString(EXTRA_CALL_ID)
-        val requestedId = explicitId ?: request.address?.schemeSpecificPart
+        val legacyHandle = request.address?.takeIf { it.scheme == "securechat" }?.schemeSpecificPart
+        val requestedId = explicitId ?: legacyHandle
         if (requestedId != null && NativeCallRegistry.isEndedOffer(requestedId)) {
             return Connection.createCanceledConnection()
         }
         val remembered = NativeCallRegistry.findByCallId(requestedId)
-            ?: if (explicitId == null) NativeCallRegistry.findByPeer(request.address?.schemeSpecificPart) else null
+            ?: if (explicitId == null) NativeCallRegistry.findByPeer(legacyHandle) else null
         val callId = remembered?.callId ?: extras.getString(EXTRA_CALL_ID).orEmpty()
         val peerId = remembered?.peerId
             ?: extras.getString(EXTRA_PEER_ID)
@@ -83,21 +86,7 @@ class SecureChatConnectionService : ConnectionService() {
         ).apply {
             connectionProperties = Connection.PROPERTY_SELF_MANAGED
             connectionCapabilities = Connection.CAPABILITY_MUTE
-            setAddress(
-                Uri.fromParts("securechat", if (redactIdentity) "private" else peerId, null),
-                if (redactIdentity) TelecomManager.PRESENTATION_RESTRICTED
-                else TelecomManager.PRESENTATION_ALLOWED
-            )
-            setCallerDisplayName(
-                if (redactIdentity) "Elçim araması" else peerName,
-                if (redactIdentity) TelecomManager.PRESENTATION_RESTRICTED
-                else TelecomManager.PRESENTATION_ALLOWED
-            )
-            videoState = if (hasVideo) {
-                VideoProfile.STATE_BIDIRECTIONAL
-            } else {
-                VideoProfile.STATE_AUDIO_ONLY
-            }
+            promote(info)
             if (incoming) setRinging() else setDialing()
         }
         NativeCallRegistry.bind(callId, connection)
@@ -238,15 +227,7 @@ internal class SecureChatConnection(
     fun promote(replacement: NativeCallInfo) {
         info = replacement
         updateProximity()
-        setAddress(
-            Uri.fromParts(
-                "securechat",
-                if (replacement.redactIdentity) "private" else replacement.peerId,
-                null
-            ),
-            if (replacement.redactIdentity) TelecomManager.PRESENTATION_RESTRICTED
-            else TelecomManager.PRESENTATION_ALLOWED
-        )
+        setAddress(replacement.telecomAddress(), TelecomManager.PRESENTATION_ALLOWED)
         setCallerDisplayName(
             if (replacement.redactIdentity) "Elçim araması" else replacement.peerName,
             if (replacement.redactIdentity) TelecomManager.PRESENTATION_RESTRICTED
@@ -276,7 +257,16 @@ internal data class NativeCallInfo(
     val hasVideo: Boolean,
     val redactIdentity: Boolean,
     val unlockedPeerName: String = peerName
-)
+) {
+    // Telecom only logs tel/sip handles. Use the permitted display label in a
+    // non-routable SIP address. App actions always use EXTRA_CALL_ID.
+    fun telecomAddress(): Uri {
+        val label = if (redactIdentity) "Elçim" else peerName
+        val user = label.take(80).map { if (it.isLetterOrDigit()) it else '-' }
+            .joinToString("").trim('-').ifEmpty { "Elçim" }
+        return Uri.fromParts(PhoneAccount.SCHEME_SIP, "$user@elcim.invalid", null)
+    }
+}
 
 internal object NativeCallRegistry {
     private val pendingAnswers = ConcurrentHashMap.newKeySet<String>()
@@ -505,7 +495,8 @@ internal object NativeCallRegistry {
         connections[resolve(callId)] = connection
         if (pendingAnswers.remove(resolve(callId))) connection.onAnswer()
     }
-    fun setActive(callId: String) { connections[resolve(callId)]?.setActive() }
+    fun connectionFor(callId: String): SecureChatConnection? = connections[resolve(callId)]
+    fun setActive(callId: String) { connectionFor(callId)?.setActive() }
     fun answer(callId: String) {
         val id = resolve(callId)
         if (!calls.containsKey(id)) return
@@ -518,18 +509,20 @@ internal object NativeCallRegistry {
         executor: Executor,
         completion: (Boolean) -> Unit
     ) {
-        val connection = connections[resolve(callId)]
+        val connection = connectionFor(callId)
         if (connection == null) {
             completion(false)
             return
         }
         connection.requestSpeaker(enabled, executor, completion)
     }
-    fun end(callId: String) {
+    fun end(callId: String, missed: Boolean = false) {
         val id = resolve(callId)
         markEndedOffer(id)
         val connection = connections[id]
-        if (connection != null) connection.disconnect(DisconnectCause.LOCAL) else remove(id)
+        if (connection != null) {
+            connection.disconnect(if (missed) DisconnectCause.MISSED else DisconnectCause.LOCAL)
+        } else remove(id)
     }
     fun remove(callId: String) {
         val resolved = resolve(callId)

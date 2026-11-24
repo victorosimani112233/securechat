@@ -58,6 +58,7 @@ class CallSession {
     required this.callId,
     required this.peerId,
     required this.peerName,
+    this.hasDeviceContactName = false,
     required this.callType,
     required this.direction,
     required this.state,
@@ -78,6 +79,7 @@ class CallSession {
   final String callId;
   final String peerId;
   final String peerName;
+  final bool hasDeviceContactName;
   final CallType callType;
   final CallDirection direction;
   final CallState state;
@@ -105,6 +107,7 @@ class CallSession {
   CallSession copyWith({
     String? peerId,
     String? peerName,
+    bool? hasDeviceContactName,
     CallState? state,
     DateTime? startTime,
     bool clearStartTime = false,
@@ -120,6 +123,11 @@ class CallSession {
     callId: callId,
     peerId: peerId ?? this.peerId,
     peerName: peerName ?? this.peerName,
+    hasDeviceContactName:
+        hasDeviceContactName ??
+        (this.hasDeviceContactName &&
+            (peerId == null || peerId == this.peerId) &&
+            (peerName == null || peerName == this.peerName)),
     callType: callType,
     direction: direction,
     state: state ?? this.state,

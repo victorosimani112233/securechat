@@ -65,6 +65,7 @@ class CallManager {
     required CallLogDao callLogs,
     NativeCallIntegration? nativeCalls,
     PeerNameResolver? peerNameResolver,
+    Future<String?> Function(String peerId)? deviceCallName,
     GroupLocalIdResolver? groupLocalIdResolver,
     Future<List<String>> Function(String groupId)? groupCallTokens,
     Future<bool> Function(String groupId, String peerId)? groupMemberValidator,
@@ -88,6 +89,7 @@ class CallManager {
        _missedCalls = missedCalls,
        _isBlocked = isBlocked,
        _peerNameResolver = peerNameResolver ?? _identityPeerName,
+       _deviceCallName = deviceCallName,
        _groupLocalIdResolver = groupLocalIdResolver ?? _rejectUnknownGroup,
        _groupCallTokens = groupCallTokens,
        _groupMemberValidator = groupMemberValidator,
@@ -113,6 +115,7 @@ class CallManager {
   final CallLogDao _callLogs;
   final NativeCallIntegration? _nativeCalls;
   final PeerNameResolver _peerNameResolver;
+  final Future<String?> Function(String peerId)? _deviceCallName;
   final GroupLocalIdResolver _groupLocalIdResolver;
   final Future<List<String>> Function(String groupId)? _groupCallTokens;
   final Future<bool> Function(String groupId, String peerId)?
@@ -589,7 +592,7 @@ class CallManager {
     if (_disposed) return false;
     final userId = _requireUserId();
     if (_hasLiveCall) return false;
-    final session = CallSession(
+    var session = CallSession(
       callId: _newId(),
       peerId: peerId,
       peerName: peerName,
@@ -601,6 +604,15 @@ class CallManager {
     _setSession(session);
     var stage = 'native-registration';
     try {
+      final deviceName = await _deviceCallName?.call(peerId);
+      if (!_isLiveSession(session.callId)) return false;
+      if (deviceName != null) {
+        session = session.copyWith(
+          peerName: deviceName,
+          hasDeviceContactName: true,
+        );
+        _setSession(session);
+      }
       await _nativeCalls?.reportOutgoing(session);
       if (!_isLiveSession(session.callId)) return false;
       stage = 'signaling-readiness';
@@ -1274,10 +1286,14 @@ class CallManager {
           ),
         )
         .toString();
+    final deviceName = await _deviceCallName?.call(signal.senderId);
+    final displayName = deviceName ?? await _peerNameResolver(signal.senderId);
+    if (_disposed) return;
     final incoming = CallSession(
       callId: logId ?? (_hasLiveCall ? 'busy-$busyKey' : _newId()),
       peerId: signal.senderId,
-      peerName: await _peerNameResolver(signal.senderId),
+      peerName: displayName,
+      hasDeviceContactName: deviceName != null,
       callType: type,
       direction: CallDirection.incoming,
       state: CallState.ringing,
@@ -2072,7 +2088,7 @@ class CallManager {
           Future.sync(() => _groupMedia?.close())
         else
           _closeDirectMedia(),
-        Future.sync(() => _nativeCalls?.end(session.callId)),
+        Future.sync(() => _nativeCalls?.end(session.callId, missed: missed)),
         if (notifyPeer)
           _notifyCallEnded(
             session,

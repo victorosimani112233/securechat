@@ -343,6 +343,8 @@ enum SecureChatContactsAccess {
         self?.requestContactsPermission(result: result)
       case "readContacts":
         self?.readContacts(result: result)
+      case "lookupCallContact":
+        self?.lookupCallContact(call.arguments, result: result)
       case "openLocalFile":
         self?.openLocalFile(call.arguments, result: result)
       case "localVideoThumbnail":
@@ -524,7 +526,7 @@ enum SecureChatContactsAccess {
       callIntegration.setActive(callId: callId)
       result(nil)
     } else {
-      callIntegration.end(callId: callId) { error in
+      callIntegration.end(callId: callId, missed: values["missed"] as? Bool == true) { error in
         if let error = error {
           result(FlutterError(code: "CALLKIT_END_FAILED", message: error.localizedDescription, details: nil))
         } else {
@@ -572,6 +574,24 @@ enum SecureChatContactsAccess {
           result(SecureChatContactsAccess.isReadable(CNContactStore.authorizationStatus(for: .contacts)))
         }
       }
+    }
+  }
+
+  /// Read only the number already matched by local discovery; never prompt on a call.
+  private func lookupCallContact(_ arguments: Any?, result: @escaping FlutterResult) {
+    guard let phone = (arguments as? [String: Any])?["phone"] as? String,
+          SecureChatContactsAccess.isReadable(CNContactStore.authorizationStatus(for: .contacts))
+    else { result([]); return }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let predicate = CNContact.predicateForContacts(matching: CNPhoneNumber(stringValue: phone))
+      let contacts = (try? CNContactStore().unifiedContacts(
+        matching: predicate, keysToFetch: SecureChatContactsAccess.keysToFetch
+      )) ?? []
+      let matches = contacts.flatMap { contact in
+        let name = CNContactFormatter.string(from: contact, style: .fullName) ?? ""
+        return contact.phoneNumbers.map { ["displayName": name, "phoneNumber": $0.value.stringValue] }
+      }
+      DispatchQueue.main.async { result(matches) }
     }
   }
 
@@ -1329,13 +1349,7 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     if incomingReporter != nil { return }
     guard provider == nil else { return }
     let configuration = CXProviderConfiguration(localizedName: "Elçim")
-    // Varsayilani `true`: her arama iPhone'un Telefon > Son Aramalar
-    // listesine dusuyor ve oradan iCloud'a senkronlaniyor. Yani kimin kiminle
-    // ne zaman konustugu, uygulamanin disina ve cihazin disina cikiyor —
-    // icerik sifreli olsa bile metadata sizmis olur. Gizlilik sozlesmesi
-    // "davranis analitigi ve kisi eslesmesi cihazda kalir" dedigi icin bu
-    // kapatilmak zorunda.
-    configuration.includesCallsInRecents = false
+    configuration.includesCallsInRecents = true
     configuration.supportsVideo = true
     configuration.maximumCallGroups = 1
     configuration.maximumCallsPerCallGroup = 2
@@ -1629,13 +1643,13 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     }
   }
 
-  func end(callId: String, completion: @escaping (Error?) -> Void) {
+  func end(callId: String, missed: Bool = false, completion: @escaping (Error?) -> Void) {
     guard let uuid = uuidByCallId[callId] else {
       completion(nil)
       return
     }
-    if incomingReports[uuid] != nil && !reportedUuids.contains(uuid) {
-      reportCallEnded(uuid, reason: .remoteEnded)
+    if missed || (incomingReports[uuid] != nil && !reportedUuids.contains(uuid)) {
+      reportCallEnded(uuid, reason: missed ? .unanswered : .remoteEnded)
       forget(uuid: uuid)
       completion(nil)
       return

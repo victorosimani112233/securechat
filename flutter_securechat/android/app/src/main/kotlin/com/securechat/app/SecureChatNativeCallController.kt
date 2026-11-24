@@ -2,7 +2,7 @@ package com.securechat.app
 
 import android.content.ComponentName
 import android.content.Context
-import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
@@ -15,11 +15,15 @@ internal object SecureChatNativeCallController {
 
     fun register(context: Context) {
         SecureChatCallNotificationManager(context.applicationContext).ensureChannels()
-        context.getSystemService(TelecomManager::class.java).registerPhoneAccount(
-            PhoneAccount.builder(accountHandle(context), "Elcim")
-                .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
-                .build()
-        )
+        val account = PhoneAccount.builder(accountHandle(context), "Elçim")
+            .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+            .setSupportedUriSchemes(listOf(PhoneAccount.SCHEME_SIP, "securechat"))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            account.setExtras(Bundle().apply {
+                putBoolean(PhoneAccount.EXTRA_LOG_SELF_MANAGED_CALLS, true)
+            })
+        }
+        context.getSystemService(TelecomManager::class.java).registerPhoneAccount(account.build())
     }
 
     fun reportIncoming(context: Context, info: NativeCallInfo, fromPushHint: Boolean) {
@@ -63,7 +67,9 @@ internal object SecureChatNativeCallController {
         try {
             register(appContext)
             appContext.getSystemService(TelecomManager::class.java)
-                .addNewIncomingCall(accountHandle(appContext), callExtras(appContext, info))
+                .addNewIncomingCall(accountHandle(appContext), callExtras(appContext, info).apply {
+                    putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, info.telecomAddress())
+                })
         } catch (error: Exception) {
             // The full-screen notification remains a valid fallback on devices
             // that reject self-managed Telecom registration.
@@ -84,8 +90,11 @@ internal object SecureChatNativeCallController {
             info.unlockedPeerName
         )
         appContext.getSystemService(TelecomManager::class.java).placeCall(
-            Uri.fromParts("securechat", info.callId, null),
-            callExtras(appContext, info)
+            info.telecomAddress(),
+            Bundle().apply {
+                putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accountHandle(appContext))
+                putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, callExtras(appContext, info))
+            }
         )
         SecureChatCallNotificationManager(appContext).showConnecting(info)
     }

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_securechat/src/contacts/contact_service.dart';
 import 'package:flutter_securechat/src/services/crypto_service.dart';
 import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
@@ -11,6 +12,59 @@ import 'package:flutter_test/flutter_test.dart';
 /// ayni dosyadaydi (`server_contract_parity_test`); prekey yolu kaldirilinca
 /// yalniz bu testler kaldi.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'a private-number call uses only a current exact device contact match',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.close);
+      final resolver = ContactIdentityResolver(database: fixture.database);
+      const phone = '+90 555 000 0000';
+      await fixture.database.contacts.insert(
+        const ContactEntity(
+          id: 'caller',
+          phoneNumber: phone,
+          phoneHash: 'discovered',
+          displayName: 'Old address book name',
+          isRegistered: true,
+        ),
+      );
+      await fixture.database.conversations.insert(
+        const ConversationEntity(
+          id: 'caller',
+          peerId: 'caller',
+          peerName: '~Profile',
+          peerPhone: '',
+        ),
+      );
+      var rows = [
+        {'displayName': 'Osman İş', 'phoneNumber': '0555 000 0000'},
+        {'displayName': 'Wrong country', 'phoneNumber': '+49 555 000 0000'},
+      ];
+      const channel = MethodChannel('com.securechat/native');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'lookupCallContact');
+        expect(call.arguments, {'phone': phone});
+        return rows;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      expect(await resolver.deviceCallName('caller'), 'Osman İş');
+      rows.add({'displayName': 'Other name', 'phoneNumber': phone});
+      expect(await resolver.deviceCallName('caller'), isNull);
+      rows = [
+        {'displayName': '0555 (000) 0000', 'phoneNumber': phone},
+      ];
+      expect(await resolver.deviceCallName('caller'), isNull);
+      rows = [];
+      expect(await resolver.deviceCallName('caller'), isNull);
+      expect(await resolver.deviceCallName('unknown'), isNull);
+    },
+  );
+
   test(
     'unknown identity remains opaque and never creates phone data',
     () async {

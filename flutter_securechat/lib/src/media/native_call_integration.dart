@@ -1,7 +1,4 @@
 import 'dart:async';
-import 'dart:io';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'call_models.dart';
@@ -31,7 +28,7 @@ abstract interface class NativeCallIntegration {
   Future<void> answer(String callId);
   Future<void> setActive(String callId);
   Future<bool> setSpeaker(String callId, bool enabled);
-  Future<void> end(String callId);
+  Future<void> end(String callId, {bool missed = false});
 
   /// CallKit ekranindan kabul edilen aramada kabul eylemi HEMEN
   /// tamamlanmaz; Apple baglanti kurulana kadar beklenmesini ister
@@ -81,16 +78,9 @@ class MethodChannelNativeCallIntegration implements NativeCallIntegration {
       _invoke('reportOutgoingCall', _platformCallArguments(session));
 
   Map<String, Object?> _platformCallArguments(CallSession session) {
-    final arguments = nativeCallArguments(
-      session,
-      redactIdentity: _redactIdentity(),
-    );
-    // Android bildirimi VISIBILITY_PRIVATE + publicVersion ile kilit ekraninda
-    // jenerik kalirken ekran kilidi acikken gercek arayan adini gosterebilir.
-    if (!kIsWeb && Platform.isAndroid) {
-      arguments['unlockedPeerName'] = session.peerName;
-    }
-    return arguments;
+    // Android may show a private notification in full on the lock screen,
+    // depending on device settings. Give both systems only the permitted name.
+    return nativeCallArguments(session, redactIdentity: _redactIdentity());
   }
 
   @override
@@ -110,8 +100,8 @@ class MethodChannelNativeCallIntegration implements NativeCallIntegration {
       false;
 
   @override
-  Future<void> end(String callId) =>
-      _invoke('endNativeCall', {'callId': callId});
+  Future<void> end(String callId, {bool missed = false}) =>
+      _invoke('endNativeCall', {'callId': callId, if (missed) 'missed': true});
 
   @override
   Future<void> confirmAnswered(String callId) =>
@@ -182,12 +172,16 @@ bool _alwaysRedactIdentity() => true;
 Map<String, Object?> nativeCallArguments(
   CallSession session, {
   required bool redactIdentity,
-}) => {
-  'callId': session.callId,
-  'peerName': redactIdentity ? 'Elçim araması' : session.peerName,
-  // A redacted call must not put an account identifier into an OS-owned
-  // Telecom/CallKit payload. Dart routes all native actions by the opaque callId.
-  'peerId': redactIdentity ? 'private' : session.peerId,
-  'redactIdentity': redactIdentity,
-  'hasVideo': session.callType == CallType.video,
-};
+}) {
+  final hideName =
+      redactIdentity && (session.isGroupCall || !session.hasDeviceContactName);
+  return {
+    'callId': session.callId,
+    'peerName': hideName ? 'Elçim araması' : session.peerName,
+    // A redacted call must not put an account identifier into an OS-owned
+    // Telecom/CallKit payload. Dart routes all native actions by the opaque callId.
+    'peerId': redactIdentity ? 'private' : session.peerId,
+    'redactIdentity': hideName,
+    'hasVideo': session.callType == CallType.video,
+  };
+}

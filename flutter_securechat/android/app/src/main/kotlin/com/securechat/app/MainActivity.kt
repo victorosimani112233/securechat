@@ -141,6 +141,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "getPermissionStatus" -> result.success(permissionStatus())
                     "requestContactsPermission" -> requestContactsPermission(result)
                     "readContacts" -> readContacts(result)
+                    "lookupCallContact" -> lookupCallContact(call.argument<String>("phone"), result)
                     "openLocalFile" -> openLocalFile(call.arguments, result)
                     "localVideoThumbnail" -> localVideoThumbnail(call.arguments, result)
                     "shareLocalFile" -> shareLocalFile(call.arguments, result)
@@ -501,7 +502,7 @@ class MainActivity : FlutterFragmentActivity() {
             NativeCallRegistry.setActive(callId)
             if (info != null) callNotifications.showEstablished(info)
         } else {
-            NativeCallRegistry.end(callId)
+            NativeCallRegistry.end(callId, missed = arguments["missed"] == true)
             callNotifications.cancel(callId)
             if (!NativeCallRegistry.hasOtherCall(callId)) showOverLockScreen(false)
         }
@@ -622,6 +623,31 @@ class MainActivity : FlutterFragmentActivity() {
             arrayOf(Manifest.permission.READ_CONTACTS),
             contactsPermissionRequest
         )
+    }
+
+    private fun lookupCallContact(phone: String?, result: MethodChannel.Result) {
+        if (phone.isNullOrBlank() || ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED) {
+            result.success(emptyList<Any>())
+            return
+        }
+        Thread {
+            val matches = mutableListOf<Map<String, String>>()
+            val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phone))
+            try {
+                contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.NUMBER,
+                    ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        matches.add(mapOf("phoneNumber" to cursor.getString(0).orEmpty(),
+                            "displayName" to cursor.getString(1).orEmpty()))
+                    }
+                }
+            } catch (_: RuntimeException) {
+                // Permission can be revoked between checking and querying.
+                matches.clear()
+            }
+            runOnUiThread { result.success(matches) }
+        }.start()
     }
 
     private fun readContacts(result: MethodChannel.Result) {

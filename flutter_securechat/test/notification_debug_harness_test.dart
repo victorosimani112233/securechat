@@ -75,7 +75,7 @@ class _FakeNativeCalls implements NativeCallIntegration {
   @override
   Future<bool> setSpeaker(String callId, bool enabled) async => false;
   @override
-  Future<void> end(String callId) async {}
+  Future<void> end(String callId, {bool missed = false}) async {}
 
   @override
   Future<void> confirmAnswered(String callId) async {}
