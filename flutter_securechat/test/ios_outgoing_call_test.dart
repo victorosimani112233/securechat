@@ -272,10 +272,34 @@ void main() {
         (line) => line.startsWith('ring reported ms='),
       );
       final ringingSentIdx = traces.indexWhere(
-        (line) => line.startsWith('RINGING sent ms='),
+        (line) => line.startsWith('RINGING sent ok=true ms='),
       );
       expect(ringReportedIdx, greaterThanOrEqualTo(0));
       expect(ringingSentIdx, greaterThan(ringReportedIdx));
+
+      // When signaling.send fails (disconnected socket), trace records ok=false.
+      await timedManager.endCall();
+      await timedManager.sessions.firstWhere((session) => session == null);
+      traces.clear();
+      signaling.setConnected(false);
+      signaling.addIncoming(
+        SdpOfferSignal(
+          senderId: 'peer',
+          recipientId: 'me',
+          timestamp: DateTime.now(),
+          sdp: 'v=0',
+          callType: 'VOICE',
+          callId: 'call-in-2',
+        ),
+      );
+      await timedManager.sessions.firstWhere(
+        (session) => session?.direction == CallDirection.incoming,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        traces.any((line) => line.startsWith('RINGING sent ok=false ms=')),
+        isTrue,
+      );
     },
   );
 }

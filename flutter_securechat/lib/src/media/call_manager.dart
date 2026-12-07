@@ -1418,14 +1418,16 @@ class CallManager {
     if (!_isLiveSession(incoming.callId)) return;
     _trace('ring reported ms=${offerClock.elapsedMilliseconds}');
     _missedCalls?.start(incoming);
-    await _sendControl(
+    final ringingSent = await _sendControl(
       signal.senderId,
       'RINGING',
       reliable: false,
       offerRef: ref,
     );
     if (!_isLiveSession(incoming.callId)) return;
-    _trace('RINGING sent ms=${offerClock.elapsedMilliseconds}');
+    _trace(
+      'RINGING sent ok=$ringingSent ms=${offerClock.elapsedMilliseconds}',
+    );
     _applyEarlyNativeDecision(incoming);
     _startRingTimeout();
   }
