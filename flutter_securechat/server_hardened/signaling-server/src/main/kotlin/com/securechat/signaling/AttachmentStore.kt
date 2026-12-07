@@ -4,8 +4,10 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.core.isEmpty
 import io.ktor.utils.io.core.readBytes
 import io.ktor.utils.io.readRemaining
+import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
@@ -273,8 +275,15 @@ class AttachmentStore(
     private fun readIdempotentFromDisk(scope: String, userId: String, idempotencyKey: String): Stored? {
         val path = idempotencyFile(scope)
         if (!Files.isRegularFile(path)) return null
-        val lines = runCatching { Files.readAllLines(path, Charsets.US_ASCII) }.getOrNull()
-        if (lines == null || lines.size < 2) {
+        val lines = try {
+            Files.readAllLines(path, Charsets.US_ASCII)
+        } catch (_: NoSuchFileException) {
+            return null
+        } catch (_: IOException) {
+            // Gecici okuma hatasinda mevcut idempotency kaydi silinmez.
+            return null
+        }
+        if (lines.size < 2) {
             runCatching { Files.deleteIfExists(path) }
             return null
         }
@@ -288,8 +297,17 @@ class AttachmentStore(
             runCatching { Files.deleteIfExists(path) }
             return null
         }
-        val owner = runCatching { Files.readAllBytes(directory.resolve("$id.owner")) }.getOrNull()
-        if (owner == null || !MessageDigest.isEqual(owner, tokenDigest(deleteToken))) {
+        val ownerPath = directory.resolve("$id.owner")
+        val owner = try {
+            Files.readAllBytes(ownerPath)
+        } catch (_: NoSuchFileException) {
+            runCatching { Files.deleteIfExists(path) }
+            return null
+        } catch (_: IOException) {
+            // .owner gecici olarak okunamiyorsa idempotency kaydi korunur.
+            return null
+        }
+        if (!MessageDigest.isEqual(owner, tokenDigest(deleteToken))) {
             runCatching { Files.deleteIfExists(path) }
             return null
         }
@@ -325,9 +343,13 @@ class AttachmentStore(
     }
 
     private fun isStaleIdempotencyMarker(path: Path): Boolean {
-        val id = runCatching {
+        val id = try {
             Files.newBufferedReader(path, Charsets.US_ASCII).use { it.readLine() }
-        }.getOrNull()
+        } catch (_: NoSuchFileException) {
+            return false
+        } catch (_: IOException) {
+            return false
+        }
         if (id == null || !isValidId(id)) return true
         val blob = directory.resolve("$id.blob")
         return !Files.isRegularFile(blob) || expired(blob)

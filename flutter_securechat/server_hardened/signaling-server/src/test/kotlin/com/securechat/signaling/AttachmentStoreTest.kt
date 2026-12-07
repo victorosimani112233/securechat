@@ -3,6 +3,7 @@ package com.securechat.signaling
 import io.ktor.utils.io.ByteReadChannel
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
+import java.nio.file.attribute.PosixFilePermissions
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -141,5 +142,31 @@ class AttachmentStoreTest {
         assertTrue(restarted.purgeExpired() >= 2)
         assertFalse(Files.exists(markerPath))
         assertNull(restarted.findIdempotent("user-restart", key))
+    }
+
+    @Test
+    fun `transient unreadable owner file does not delete persisted idempotency mapping`() = runBlocking {
+        val key = "u".repeat(43)
+        val first = store.write(ByteReadChannel(ByteArray(32)), 32)
+        assertEquals(first, store.rememberIdempotent("user-owner-io", key, first))
+
+        val scope = store.idempotencyScope("user-owner-io", key)
+        val markerPath = directory.resolve("$scope.idemp")
+        val ownerPath = directory.resolve("${first.id}.owner")
+        assertTrue(Files.isRegularFile(markerPath))
+
+        // Simulate a transient read error on `.owner` after restart.
+        Files.setPosixFilePermissions(ownerPath, PosixFilePermissions.fromString("---------"))
+        try {
+            val restarted = AttachmentStore(directory, ttlMillis = 60_000L, maxBytes = 1024) { clock }
+            assertNull(restarted.findIdempotent("user-owner-io", key))
+            // Marker must be preserved so recovery works once `.owner` is readable again.
+            assertTrue(Files.isRegularFile(markerPath))
+        } finally {
+            Files.setPosixFilePermissions(ownerPath, PosixFilePermissions.fromString("rw-------"))
+        }
+
+        val recovered = AttachmentStore(directory, ttlMillis = 60_000L, maxBytes = 1024) { clock }
+        assertEquals(first, recovered.findIdempotent("user-owner-io", key))
     }
 }
