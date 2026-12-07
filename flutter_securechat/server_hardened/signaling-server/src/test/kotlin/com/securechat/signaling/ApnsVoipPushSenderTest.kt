@@ -191,6 +191,39 @@ class ApnsVoipPushSenderTest {
     }
 
     @Test
+    fun `an idle HTTP2 pool is proactively refreshed after the idle window while active calls reuse it`() {
+        var now = 1_800_000_000_000L
+        val poolsUsed = mutableListOf<Int>()
+        var pools = 0
+        val transport = ApnsVoipPushSender.PooledTransport(
+            idleRefreshMillis = ApnsVoipPushSender.DEFAULT_IDLE_REFRESH_MILLIS,
+            nowMillis = { now },
+        ) {
+            val pool = ++pools
+            ApnsVoipPushSender.Transport {
+                poolsUsed += pool
+                ApnsVoipPushSender.Response(200, "")
+            }
+        }
+        val sender = ApnsVoipPushSender(config(), transport) { now }
+
+        // First call uses pool 1 (never replaced before first use even after startup idle).
+        now += 10L * 60L * 1000L
+        assertEquals(ApnsVoipPushSender.Outcome.DELIVERED, sender.send("device", "hint", 0))
+        // Second call within 4 minutes reuses warm pool 1.
+        now += 3L * 60L * 1000L
+        assertEquals(ApnsVoipPushSender.Outcome.DELIVERED, sender.send("device", "hint", 0))
+        // After >= 4 minutes idle, pool 2 is opened proactively before sending.
+        now += 4L * 60L * 1000L
+        assertEquals(ApnsVoipPushSender.Outcome.DELIVERED, sender.send("device", "hint", 0))
+        // Back-to-back call reuses pool 2.
+        now += 10_000L
+        assertEquals(ApnsVoipPushSender.Outcome.DELIVERED, sender.send("device", "hint", 0))
+
+        assertEquals(listOf(1, 1, 2, 2), poolsUsed)
+    }
+
+    @Test
     fun `a transport failure is retried once and the wake is delivered`() {
         // Apple bosta kalan HTTP/2 baglantisini kapatiyor ve JDK istemcisi
         // bunu ancak SONRAKI istekte istisna olarak bildiriyor. Tek deneme

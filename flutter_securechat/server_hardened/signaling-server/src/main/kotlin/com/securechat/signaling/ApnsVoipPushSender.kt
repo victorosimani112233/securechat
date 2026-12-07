@@ -66,18 +66,39 @@ internal class ApnsVoipPushSender internal constructor(
         fun send(request: Request): Response
     }
 
-    internal class PooledTransport(private val open: () -> Transport) : Transport {
+    internal class PooledTransport(
+        private val idleRefreshMillis: Long = DEFAULT_IDLE_REFRESH_MILLIS,
+        private val nowMillis: () -> Long = System::currentTimeMillis,
+        private val open: () -> Transport,
+    ) : Transport {
         @Volatile private var current = open()
+        @Volatile private var lastUsedAtMillis: Long = 0L
 
         override fun send(request: Request): Response {
-            val connection = current
+            var connection = current
+            val lastUsed = lastUsedAtMillis
+            if (idleRefreshMillis > 0L && lastUsed > 0L && nowMillis() - lastUsed >= idleRefreshMillis) {
+                synchronized(this) {
+                    val lockedLast = lastUsedAtMillis
+                    if (current === connection && lockedLast > 0L && nowMillis() - lockedLast >= idleRefreshMillis) {
+                        current = open()
+                        lastUsedAtMillis = 0L
+                    }
+                    connection = current
+                }
+            }
             try {
-                return connection.send(request)
+                val response = connection.send(request)
+                lastUsedAtMillis = nowMillis()
+                return response
             } catch (error: IOException) {
                 // A timed-out HTTP/2 stream can leave an unusable TCP connection
                 // in the JDK pool. A late failure must not evict its replacement.
                 synchronized(this) {
-                    if (current === connection) current = open()
+                    if (current === connection) {
+                        current = open()
+                        lastUsedAtMillis = 0L
+                    }
                 }
                 throw error
             }
@@ -228,6 +249,14 @@ internal class ApnsVoipPushSender internal constructor(
         /** Apple sinirli 1 saat; 45 dakika saat kaymasina pay birakir. */
         private const val TOKEN_REFRESH_MILLIS = 45L * 60L * 1000L
 
+        /**
+         * OpenJDK 17 HTTP/2 keep-alive varsayilani 20 dakikadir; NAT/edge
+         * güvenlik duvarlari ise ~5 dakikada hareketsiz TCP baglantisini sessizce
+         * dusurur. 4 dakika hareketsizlikten sonra yeni havuz acarak 10 saniyelik
+         * yari-acik soket donmalarini onler, aktif cagrilarda ise baglantiyi korur.
+         */
+        internal const val DEFAULT_IDLE_REFRESH_MILLIS = 4L * 60L * 1000L
+
         private const val PRODUCTION_HOST = "api.push.apple.com"
 
         private val REQUIRED = listOf(
@@ -273,7 +302,7 @@ internal class ApnsVoipPushSender internal constructor(
                 "APNS_VOIP_TOPIC must end with .voip"
             }
             log.info("[APNs] VoIP gondericisi hazir; host={}", config.host)
-            return ApnsVoipPushSender(config, PooledTransport(::httpTransport))
+            return ApnsVoipPushSender(config, PooledTransport(open = ::httpTransport))
         }
 
         /**
@@ -301,11 +330,11 @@ internal class ApnsVoipPushSender internal constructor(
             // yani yeni bir bagimlilik eklemeye gerek yok.
             val client = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_2)
-                .connectTimeout(Duration.ofSeconds(10))
+                .connectTimeout(Duration.ofSeconds(4))
                 .build()
             return Transport { request ->
                 val builder = HttpRequest.newBuilder(URI.create(request.url))
-                    .timeout(Duration.ofSeconds(10))
+                    .timeout(Duration.ofSeconds(5))
                     .POST(HttpRequest.BodyPublishers.ofString(request.body))
                 request.headers.forEach(builder::header)
                 val response = client.send(
