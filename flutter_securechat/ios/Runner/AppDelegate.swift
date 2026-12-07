@@ -2013,8 +2013,8 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
         return
       }
       let availability = RTCAudioEngineAvailability(
-        isInputAvailable: active,
-        isOutputAvailable: active
+        isInputAvailable: ObjCBool(active),
+        isOutputAvailable: ObjCBool(active)
       )
       let status = adm.setEngineAvailability(availability)
       Self.trace(
