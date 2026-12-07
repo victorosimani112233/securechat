@@ -79,6 +79,7 @@ class CallManager {
     this.terminalVisibility = const Duration(milliseconds: 900),
     this.mediaKeyTimeout = const Duration(seconds: 8),
     AsyncOperationFailureHandler? onAsyncFailure,
+    void Function(String stage)? onTrace,
   }) : _session = session,
        _signaling = signaling,
        _media = media,
@@ -95,6 +96,7 @@ class CallManager {
        _groupMemberValidator = groupMemberValidator,
        _preparePrivateGroupCall = preparePrivateGroupCall,
        _distributeCallMediaKey = distributeCallMediaKey,
+       _onTrace = onTrace,
        _operations = AsyncOperationTracker(onFailure: onAsyncFailure) {
     _signalSubscription = signaling.incoming.listen(
       _handleSignal,
@@ -120,6 +122,7 @@ class CallManager {
   final Future<List<String>> Function(String groupId)? _groupCallTokens;
   final Future<bool> Function(String groupId, String peerId)?
   _groupMemberValidator;
+  final void Function(String stage)? _onTrace;
   final _statusRequests = <String, Completer<GroupCallStatusResponseSignal?>>{};
   bool _lateJoining = false;
 
@@ -587,8 +590,15 @@ class CallManager {
     required String peerName,
     required CallType callType,
   }) async {
+    final setupClock = Stopwatch()..start();
+    _trace('outgoing start video=${callType == CallType.video}');
     final finishing = _finishingCall;
-    if (finishing != null) await finishing;
+    if (finishing != null) {
+      await finishing;
+      _trace(
+        'outgoing prior-call-closed ms=${setupClock.elapsedMilliseconds}',
+      );
+    }
     if (_disposed) return false;
     final userId = _requireUserId();
     if (_hasLiveCall) return false;
@@ -603,9 +613,61 @@ class CallManager {
     );
     _setSession(session);
     var stage = 'native-registration';
+    // Start independent signaling readiness and ICE config fetch alongside
+    // local contact lookup + CallKit registration. Each parallel leg records
+    // its completion time as soon as it finishes, errors are captured so an
+    // early native rejection never leaks an unhandled async error, and
+    // neither media capture nor SDP offer starts until reportOutgoing succeeds.
+    final connectFuture = _signaling
+        .ensureConnected(timeout: const Duration(seconds: 8))
+        .then<({bool ok, Object? error, StackTrace? stack})>(
+          (ok) {
+            if (_isLiveSession(session.callId)) {
+              _trace(
+                'outgoing signaling-ready ok=$ok '
+                'ms=${setupClock.elapsedMilliseconds}',
+              );
+            }
+            return (ok: ok, error: null, stack: null);
+          },
+          onError: (Object error, StackTrace stack) {
+            if (_isLiveSession(session.callId)) {
+              _trace(
+                'outgoing signaling-failed '
+                'ms=${setupClock.elapsedMilliseconds}',
+              );
+            }
+            return (ok: false, error: error, stack: stack);
+          },
+        );
+    final iceFuture = _iceServers
+        .fetch()
+        .then<({List<IceServerConfig>? servers, Object? error, StackTrace? stack})>(
+          (servers) {
+            if (_isLiveSession(session.callId)) {
+              _trace(
+                'outgoing ice-ready servers=${servers.length} '
+                'ms=${setupClock.elapsedMilliseconds}',
+              );
+            }
+            return (servers: servers, error: null, stack: null);
+          },
+          onError: (Object error, StackTrace stack) {
+            if (_isLiveSession(session.callId)) {
+              _trace(
+                'outgoing ice-failed '
+                'ms=${setupClock.elapsedMilliseconds}',
+              );
+            }
+            return (servers: null, error: error, stack: stack);
+          },
+        );
     try {
       final deviceName = await _deviceCallName?.call(peerId);
       if (!_isLiveSession(session.callId)) return false;
+      if (_deviceCallName != null) {
+        _trace('outgoing contact-ready ms=${setupClock.elapsedMilliseconds}');
+      }
       if (deviceName != null) {
         session = session.copyWith(
           peerName: deviceName,
@@ -615,15 +677,22 @@ class CallManager {
       }
       await _nativeCalls?.reportOutgoing(session);
       if (!_isLiveSession(session.callId)) return false;
+      _trace('outgoing native-ready ms=${setupClock.elapsedMilliseconds}');
       stage = 'signaling-readiness';
-      if (!await _signaling.ensureConnected(
-        timeout: const Duration(seconds: 8),
-      )) {
+      final connectResult = await connectFuture;
+      if (connectResult.error != null) {
+        Error.throwWithStackTrace(connectResult.error!, connectResult.stack!);
+      }
+      if (!connectResult.ok) {
         throw StateError('Signaling connection is unavailable');
       }
       if (!_isLiveSession(session.callId)) return false;
       stage = 'ice-configuration';
-      final servers = await _iceServers.fetch();
+      final iceResult = await iceFuture;
+      if (iceResult.error != null) {
+        Error.throwWithStackTrace(iceResult.error!, iceResult.stack!);
+      }
+      final servers = iceResult.servers!;
       if (!_isLiveSession(session.callId)) return false;
       stage = 'media-offer';
       final setup = _directMediaSetup = _media.createOffer(
@@ -640,6 +709,7 @@ class CallManager {
       final offer = await setup;
       if (!_isLiveSession(session.callId)) return false;
       _directMediaSetup = null;
+      _trace('outgoing offer-ready ms=${setupClock.elapsedMilliseconds}');
       stage = 'offer-send';
       final sent = await _signaling.send(
         SdpOfferSignal(
@@ -654,6 +724,7 @@ class CallManager {
       );
       if (!_isLiveSession(session.callId)) return false;
       if (!sent) throw StateError('SDP offer could not be delivered');
+      _trace('outgoing offer-sent ms=${setupClock.elapsedMilliseconds}');
       _setSession(session.copyWith(state: CallState.ringing));
       _startRingTimeout();
       return true;
@@ -1210,15 +1281,22 @@ class CallManager {
     'SECURECHAT_VOIP_TRACE',
   );
 
-  static void _trace(String stage) {
+  void _trace(String stage) {
+    _onTrace?.call(stage);
     if (_callTraceEnabled) debugPrint('[call] $stage');
   }
 
   Future<void> _handleOffer(SdpOfferSignal signal) async {
+    final offerClock = Stopwatch()..start();
     final finishing = _finishingCall;
-    if (finishing != null) await finishing;
+    if (finishing != null) {
+      await finishing;
+      _trace(
+        'offer prior-call-closed ms=${offerClock.elapsedMilliseconds}',
+      );
+    }
     if (_disposed) return;
-    _trace('offer received');
+    _trace('offer received ms=${offerClock.elapsedMilliseconds}');
     final ref = signal.offerRef;
     final now = DateTime.now();
     _cancelledOffers.removeWhere(
@@ -1332,10 +1410,13 @@ class CallManager {
     _pendingOffer = signal.sdp;
     _pendingIce.clear();
     _setSession(incoming);
-    _trace('reporting ring to the system');
+    _trace(
+      'reporting ring to the system ms=${offerClock.elapsedMilliseconds}',
+    );
     _incomingNativeReport = _reportIncomingSession(incoming);
     await _incomingNativeReport;
     if (!_isLiveSession(incoming.callId)) return;
+    _trace('ring reported ms=${offerClock.elapsedMilliseconds}');
     _missedCalls?.start(incoming);
     await _sendControl(
       signal.senderId,
@@ -1344,7 +1425,7 @@ class CallManager {
       offerRef: ref,
     );
     if (!_isLiveSession(incoming.callId)) return;
-    _trace('ring reported; RINGING sent');
+    _trace('RINGING sent ms=${offerClock.elapsedMilliseconds}');
     _applyEarlyNativeDecision(incoming);
     _startRingTimeout();
   }

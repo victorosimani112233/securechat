@@ -138,6 +138,162 @@ void main() {
       expect(manager.currentSession?.state, CallState.ringing);
     },
   );
+
+  test(
+    'ICE fetch starts in parallel with native registration while CallKit still gates media and offer',
+    () async {
+      final iceStarted = Completer<void>();
+      final releaseIce = Completer<void>();
+      final releaseCallKit = Completer<void>();
+      final callKitRequested = Completer<void>();
+      final parallelManager = CallManager(
+        session: SessionStore(userId: 'me', accessToken: 'test'),
+        signaling: signaling,
+        media: media,
+        iceServers: _DelayedIceProvider(
+          onStart: () {
+            if (!iceStarted.isCompleted) iceStarted.complete();
+          },
+          gate: releaseIce.future,
+        ),
+        callLogs: logs,
+        nativeCalls: native,
+        terminalVisibility: Duration.zero,
+        onAsyncFailure: (operation, error, _) {
+          failures.add(error);
+          failureStages.add(operation);
+        },
+      );
+      addTearDown(parallelManager.dispose);
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'reportOutgoingCall') {
+          if (!callKitRequested.isCompleted) callKitRequested.complete();
+          await releaseCallKit.future;
+        }
+        return null;
+      });
+
+      final started = parallelManager.initiateCall(
+        peerId: 'peer',
+        peerName: 'Peer',
+        callType: CallType.voice,
+      );
+
+      // Both ICE fetch and CallKit registration are already in flight concurrently.
+      await Future.wait([iceStarted.future, callKitRequested.future]);
+      // Even if ICE finishes before CallKit responds, media & offer stay gated.
+      releaseIce.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(media.offers, 0);
+      expect(signaling.sentMessages.whereType<SdpOfferSignal>(), isEmpty);
+
+      releaseCallKit.complete();
+      expect(await started, isTrue);
+      expect(media.offers, 1);
+      expect(signaling.sentMessages.whereType<SdpOfferSignal>(), hasLength(1));
+    },
+  );
+
+  test(
+    'parallel preparation traces record each step at its own completion time and separate receiver ring report from RINGING',
+    () async {
+      final traces = <String>[];
+      final timedManager = CallManager(
+        session: SessionStore(userId: 'me', accessToken: 'test'),
+        signaling: signaling,
+        media: media,
+        iceServers: const StaticIceServerProvider([
+          IceServerConfig(urls: ['turns:relay.invalid:5349']),
+        ]),
+        callLogs: logs,
+        nativeCalls: native,
+        terminalVisibility: Duration.zero,
+        onTrace: traces.add,
+      );
+      addTearDown(timedManager.dispose);
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'reportOutgoingCall') {
+          await Future<void>.delayed(const Duration(milliseconds: 160));
+        }
+        return null;
+      });
+
+      expect(
+        await timedManager.initiateCall(
+          peerId: 'peer',
+          peerName: 'Peer',
+          callType: CallType.voice,
+        ),
+        isTrue,
+      );
+
+      int msOf(String prefix) {
+        final entry = traces.firstWhere((line) => line.startsWith(prefix));
+        final match = RegExp(r'ms=(\d+)').firstMatch(entry)!;
+        return int.parse(match.group(1)!);
+      }
+
+      final signalingMs = msOf('outgoing signaling-ready');
+      final iceMs = msOf('outgoing ice-ready');
+      final nativeMs = msOf('outgoing native-ready');
+      expect(signalingMs, lessThan(100));
+      expect(iceMs, lessThan(100));
+      expect(nativeMs, greaterThanOrEqualTo(140));
+      expect(
+        traces.indexWhere((line) => line.startsWith('outgoing ice-ready')),
+        lessThan(
+          traces.indexWhere((line) => line.startsWith('outgoing native-ready')),
+        ),
+      );
+
+      // End outgoing call and verify incoming offer separates ring report from RINGING send.
+      await timedManager.endCall();
+      await timedManager.sessions.firstWhere((session) => session == null);
+      traces.clear();
+
+      signaling.addIncoming(
+        SdpOfferSignal(
+          senderId: 'peer',
+          recipientId: 'me',
+          timestamp: DateTime.now(),
+          sdp: 'v=0',
+          callType: 'VOICE',
+          callId: 'call-in-1',
+        ),
+      );
+      await timedManager.sessions.firstWhere(
+        (session) => session?.direction == CallDirection.incoming,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      final ringReportedIdx = traces.indexWhere(
+        (line) => line.startsWith('ring reported ms='),
+      );
+      final ringingSentIdx = traces.indexWhere(
+        (line) => line.startsWith('RINGING sent ms='),
+      );
+      expect(ringReportedIdx, greaterThanOrEqualTo(0));
+      expect(ringingSentIdx, greaterThan(ringReportedIdx));
+    },
+  );
+}
+
+class _DelayedIceProvider implements IceServerProvider {
+  _DelayedIceProvider({required this.onStart, required this.gate});
+
+  final void Function() onStart;
+  final Future<void> gate;
+
+  @override
+  Future<List<IceServerConfig>> fetch() async {
+    onStart();
+    await gate;
+    return const [
+      IceServerConfig(urls: ['turns:relay.invalid:5349']),
+    ];
+  }
 }
 
 class _CallLogs implements CallLogDao {

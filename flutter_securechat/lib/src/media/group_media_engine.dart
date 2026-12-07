@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../services/async_operation_tracker.dart';
 import 'call_media_key.dart';
 import 'call_models.dart';
 import 'media_engine.dart';
@@ -64,6 +65,10 @@ abstract interface class GroupMediaEngine {
 }
 
 class WebRtcGroupMediaEngine implements GroupMediaEngine {
+  WebRtcGroupMediaEngine({AsyncOperationFailureHandler? onAsyncFailure})
+    : _onAsyncFailure = onAsyncFailure;
+
+  final AsyncOperationFailureHandler? _onAsyncFailure;
   final _peerStates = StreamController<GroupPeerState>.broadcast();
   final _localRenderer = RTCVideoRenderer();
   final Map<String, RTCPeerConnection> _connections = {};
@@ -73,6 +78,7 @@ class WebRtcGroupMediaEngine implements GroupMediaEngine {
   List<IceServerConfig> _iceServers = const [];
   bool _video = false;
   bool _localRendererInitialized = false;
+  int _generation = 0;
   Future<void>? _disposeTask;
 
   /// Frame sifreleme durumu.
@@ -189,12 +195,14 @@ class WebRtcGroupMediaEngine implements GroupMediaEngine {
     required List<IceServerConfig> iceServers,
   }) async {
     await close();
+    final generation = ++_generation;
     _video = video;
     _iceServers = List.unmodifiable(iceServers);
     if (!_localRendererInitialized) {
       await _localRenderer.initialize();
       _localRendererInitialized = true;
     }
+    final audioSynced = await prepareIosCallAudioEngine();
     _localStream = await navigator.mediaDevices.getUserMedia({
       'audio': {
         'echoCancellation': true,
@@ -211,6 +219,19 @@ class WebRtcGroupMediaEngine implements GroupMediaEngine {
           : false,
     });
     _localRenderer.srcObject = _localStream;
+    if (!audioSynced) {
+      unawaited(
+        completeIosCallAudioEngineSync(
+          initialSynced: audioSynced,
+          isCallStillValid: () =>
+              _disposeTask == null &&
+              _generation == generation &&
+              _localStream != null,
+          onAsyncFailure: _onAsyncFailure,
+          operation: 'group-call.ios-audio-engine-sync',
+        ),
+      );
+    }
     // Rota burada zorlanmaz: Telecom yonetimindeki cagrida bu istek ezilir
     // ve UI ile gercek rota ayrisir. Goruntulu aramada CallManager medya
     // baglaninca hoparlor ister; sesli arama ahizeyle baslar.
@@ -367,6 +388,7 @@ class WebRtcGroupMediaEngine implements GroupMediaEngine {
 
   @override
   Future<void> close() async {
+    _generation++;
     final keys = _connections.keys.toList(growable: false);
     for (final key in keys) {
       await _disposeConnection(key);

@@ -79,6 +79,29 @@ class SessionStore {
   /// bunu gorup "oturumun sona erdi" der; ayni hesapla yeniden giriste
   /// yerel veri korunur.
   bool credentialsExpired = false;
+  int _sessionEpoch = 0;
+  final List<void Function()> _sessionCloseListeners = [];
+
+  /// Monotonically increments on every login, credential expiry, or logout so
+  /// session-scoped caches never reuse credentials across a re-login to the
+  /// same account.
+  int get sessionEpoch => _sessionEpoch;
+
+  void addSessionCloseListener(void Function() listener) {
+    if (!_sessionCloseListeners.contains(listener)) {
+      _sessionCloseListeners.add(listener);
+    }
+  }
+
+  void removeSessionCloseListener(void Function() listener) {
+    _sessionCloseListeners.remove(listener);
+  }
+
+  void _notifySessionClosed() {
+    for (final listener in List<void Function()>.of(_sessionCloseListeners)) {
+      listener();
+    }
+  }
 
   bool get isLoggedIn =>
       userId != null && accessToken != null && accessToken!.isNotEmpty;
@@ -97,6 +120,7 @@ class SessionStore {
     this.accessToken = accessToken;
     this.refreshToken = refreshToken;
     credentialsExpired = false;
+    _sessionEpoch++;
   }
 
   /// Tokenlari siler, hesabi ve ayarlari birakir.
@@ -104,6 +128,8 @@ class SessionStore {
     accessToken = null;
     refreshToken = null;
     credentialsExpired = true;
+    _sessionEpoch++;
+    _notifySessionClosed();
   }
 
   Future<void> expireCredentialsAndPersist() async => expireCredentials();
@@ -133,6 +159,8 @@ class SessionStore {
     credentialsExpired = false;
     pushRegistrationFingerprint = null;
     pushRegisteredAt = null;
+    _sessionEpoch++;
+    _notifySessionClosed();
   }
 
   Future<void> loginAndPersist({

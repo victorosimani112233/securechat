@@ -15,6 +15,7 @@ import os
 import SQLCipher
 import UserNotifications
 import WebRTC
+import flutter_webrtc
 
 enum SecureChatContactsAccess {
   static func isReadable(_ status: CNAuthorizationStatus) -> Bool {
@@ -227,6 +228,11 @@ enum SecureChatContactsAccess {
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let webRtcPlugin = FlutterWebRTCPlugin.sharedSingleton() {
+      // Capture the main engine's plugin before any Workmanager background
+      // isolate registers plugins and overwrites FlutterWebRTCPlugin.sharedSingleton().
+      callIntegration.attachWebRtcPlugin(webRtcPlugin)
+    }
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "native_bridge") else {
       assertionFailure("SecureChat native bridge registrar is unavailable")
       return
@@ -314,6 +320,10 @@ enum SecureChatContactsAccess {
         // CallKit owns the call lifecycle, while flutter_webrtc owns the
         // AVAudioSession route. Returning false keeps that route as fallback.
         result(false)
+      case "syncCallAudioEngine":
+        self?.callIntegration.syncAudioEngineAvailability { synced in
+          result(synced)
+        }
       case "confirmNativeCallAnswered":
         guard let callId = (call.arguments as? [String: Any])?["callId"] as? String else {
           result(FlutterError(code: "INVALID_ARGUMENTS", message: "callId is missing", details: nil))
@@ -1141,27 +1151,78 @@ final class SecureChatCallTonePlayer: NSObject, AVAudioPlayerDelegate {
   private var player: AVAudioPlayer?
   private var audioActive = false
   private var wantsRingback = false
+  private var pendingCue: String?
+  private let playHandler: ((String, Int) -> Bool)?
+  private let stopHandler: (() -> Void)?
+
+  init(
+    playHandler: ((String, Int) -> Bool)? = nil,
+    stopHandler: (() -> Void)? = nil
+  ) {
+    self.playHandler = playHandler
+    self.stopHandler = stopHandler
+    super.init()
+  }
 
   func startRingback() -> Bool {
+    pendingCue = nil
     wantsRingback = true
     // Dart can enter the outgoing call screen before CallKit activates audio.
     // Retain the request until CallKit has control of the audio route.
     guard audioActive else { return true }
-    return play(resource: "elcim_ringback", loops: -1)
+    _ = play(resource: "elcim_ringback", loops: -1)
+    // Native owns iOS call tones; never fall back to just_audio and compete
+    // with CallKit for AVAudioSession ownership.
+    return true
   }
 
   func setAudioActive(_ active: Bool) {
     guard active != audioActive else { return }
     audioActive = active
-    guard wantsRingback else { return }
-    if active {
-      _ = startRingback()
-    } else {
+    if !active {
       stopPlayer()
+      return
     }
+    if let cue = pendingCue {
+      pendingCue = nil
+      _ = playCueNow(cue)
+      return
+    }
+    guard wantsRingback else { return }
+    _ = play(resource: "elcim_ringback", loops: -1)
   }
 
   func playCue(_ cue: String) -> Bool {
+    switch cue {
+    case "connected":
+      wantsRingback = false
+      // CallKit activates the audio session asynchronously. Defer the short
+      // connected cue until activation so Dart never falls back to just_audio
+      // and competes with CallKit for AVAudioSession ownership.
+      guard audioActive else {
+        pendingCue = cue
+        return true
+      }
+      pendingCue = nil
+      _ = playCueNow(cue)
+      return true
+    case "ended":
+      wantsRingback = false
+      pendingCue = nil
+      // If CallKit already deactivated the call audio session, skip the cue
+      // cleanly rather than returning false and waking just_audio.
+      guard audioActive else {
+        stopPlayer()
+        return true
+      }
+      _ = playCueNow(cue)
+      return true
+    default:
+      return false
+    }
+  }
+
+  private func playCueNow(_ cue: String) -> Bool {
     switch cue {
     case "connected":
       return play(resource: "elcim_call_connected", loops: 0)
@@ -1174,15 +1235,23 @@ final class SecureChatCallTonePlayer: NSObject, AVAudioPlayerDelegate {
 
   func stop() {
     wantsRingback = false
+    pendingCue = nil
     stopPlayer()
   }
 
   private func stopPlayer() {
+    if let stopHandler {
+      stopHandler()
+      return
+    }
     player?.stop()
     player = nil
   }
 
   private func play(resource: String, loops: Int) -> Bool {
+    if let playHandler {
+      return playHandler(resource, loops)
+    }
     stopPlayer()
     guard let url = Bundle.main.url(forResource: resource, withExtension: "wav") else {
       return false
@@ -1258,6 +1327,13 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   typealias IncomingReporter = (UUID, CXCallUpdate, @escaping (Error?) -> Void) -> Void
   typealias CallUpdater = (UUID, CXCallUpdate) -> Void
   typealias CallEndReporter = (UUID, CXCallEndedReason) -> Void
+  typealias EngineAvailabilitySetter = (Bool, Bool, @escaping (Bool) -> Void) -> Void
+  typealias AudioSessionLifecycle = (Bool, AVAudioSession) -> Void
+
+  private static let engineAvailabilityQueue = DispatchQueue(
+    label: "com.elcim.app.webrtc-audio-availability",
+    qos: .userInitiated
+  )
 
   var onAction: ((String, String) -> Void)? {
     didSet {
@@ -1275,6 +1351,12 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
   private let callUpdater: CallUpdater?
   private let callEndReporter: CallEndReporter?
   private let audioConfigurator: (() -> Bool)?
+  private let audioSessionLifecycle: AudioSessionLifecycle
+  private var engineAvailabilitySetter: EngineAvailabilitySetter?
+  private weak var mainWebRtcPlugin: FlutterWebRTCPlugin?
+  private(set) var isAudioActive = false
+  private var rtcAudioSessionActivated = false
+  private var activeAudioSession: AVAudioSession?
   // Reserve before calling CallKit: its completion is asynchronous. Both
   // PushKit and Dart must join the same operation while it is in flight.
   private final class IncomingReport {
@@ -1355,6 +1437,8 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     callUpdater: CallUpdater? = nil,
     callEndReporter: CallEndReporter? = nil,
     audioConfigurator: (() -> Bool)? = nil,
+    audioSessionLifecycle: AudioSessionLifecycle? = nil,
+    engineAvailabilitySetter: EngineAvailabilitySetter? = nil,
     requestTransaction: TransactionRequester? = nil
   ) {
     let controller = CXCallController()
@@ -1362,6 +1446,14 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     self.callUpdater = callUpdater
     self.callEndReporter = callEndReporter
     self.audioConfigurator = audioConfigurator
+    self.audioSessionLifecycle = audioSessionLifecycle ?? { active, session in
+      if active {
+        RTCAudioSession.sharedInstance().audioSessionDidActivate(session)
+      } else {
+        RTCAudioSession.sharedInstance().audioSessionDidDeactivate(session)
+      }
+    }
+    self.engineAvailabilitySetter = engineAvailabilitySetter
     self.requestTransaction = requestTransaction ?? { transaction, completion in
       controller.request(transaction, completion: completion)
     }
@@ -1706,7 +1798,10 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     incomingReports.removeAll()
     incomingUpdates.removeAll()
     proximity.reset()
+    isAudioActive = false
     onAudioActive?(false)
+    applyEngineAvailability(active: false)
+    deactivateAudioSessionIfNeeded(nil)
     videoByUuid.removeAll()
     for (_, action) in pendingAnswerActions { action.fail() }
     pendingAnswerActions.removeAll()
@@ -1891,16 +1986,72 @@ final class SecureChatCallKitIntegration: NSObject, CXProviderDelegate {
     }
   }
 
+  func attachWebRtcPlugin(_ plugin: FlutterWebRTCPlugin) {
+    mainWebRtcPlugin = plugin
+  }
+
+  func syncAudioEngineAvailability(completion: @escaping (Bool) -> Void = { _ in }) {
+    applyEngineAvailability(active: isAudioActive, completion: completion)
+  }
+
+  private func applyEngineAvailability(active: Bool, completion: @escaping (Bool) -> Void = { _ in }) {
+    if let engineAvailabilitySetter {
+      engineAvailabilitySetter(active, active, completion)
+      return
+    }
+    // Bind strictly to the main engine's plugin (captured in
+    // didInitializeImplicitFlutterEngine) so Workmanager's background engine
+    // registration can never hijack sharedSingleton(). Dispatch off main
+    // because setEngineAvailability blocks on WebRTC's worker thread.
+    let plugin = mainWebRtcPlugin
+    Self.engineAvailabilityQueue.async {
+      guard let adm = plugin?.peerConnectionFactory?.audioDeviceModule else {
+        Self.trace(
+          "audio engine sync failed; plugin=\(plugin != nil) adm=missing active=\(active)"
+        )
+        DispatchQueue.main.async { completion(false) }
+        return
+      }
+      let availability = RTCAudioEngineAvailability(
+        isInputAvailable: active,
+        isOutputAvailable: active
+      )
+      let status = adm.setEngineAvailability(availability)
+      Self.trace(
+        "audio engine availability; in=\(active) out=\(active) status=\(status)"
+      )
+      DispatchQueue.main.async { completion(status == 0) }
+    }
+  }
+
+  private func deactivateAudioSessionIfNeeded(_ audioSession: AVAudioSession?) {
+    guard rtcAudioSessionActivated else { return }
+    rtcAudioSessionActivated = false
+    let session = audioSession ?? activeAudioSession ?? AVAudioSession.sharedInstance()
+    activeAudioSession = nil
+    audioSessionLifecycle(false, session)
+  }
+
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
-    RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
+    isAudioActive = true
+    activeAudioSession = audioSession
+    Self.trace("audio session activated; alreadyActivated=\(rtcAudioSessionActivated)")
+    if !rtcAudioSessionActivated {
+      rtcAudioSessionActivated = true
+      audioSessionLifecycle(true, audioSession)
+    }
+    applyEngineAvailability(active: true)
     proximity.setAudioActive(true)
     onAudioActive?(true)
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+    isAudioActive = false
+    Self.trace("audio session deactivated; wasActivated=\(rtcAudioSessionActivated)")
     onAudioActive?(false)
     proximity.setAudioActive(false)
-    RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
+    applyEngineAvailability(active: false)
+    deactivateAudioSessionIfNeeded(audioSession)
   }
 
   private func remember(callId: String) -> UUID {

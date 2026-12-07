@@ -701,7 +701,9 @@ class AppContainer {
           await voipTransport.close();
         });
       }
-      final mediaEngine = WebRtcMediaEngine();
+      final mediaEngine = WebRtcMediaEngine(
+        onAsyncFailure: reportAsyncFailure,
+      );
       final nativeCalls = MethodChannelNativeCallIntegration(
         redactIdentity: () => !session.showNotificationContent,
       );
@@ -822,24 +824,35 @@ class AppContainer {
       );
       resources.register('encrypted-call-signaling', callSignaling.dispose);
       final blockList = BlockList(database.cryptoState);
+      final iceServerProvider = HttpIceServerProvider(
+        apiBaseUrl: config.apiBaseUrl,
+        accessTokenProvider: () async => session.accessToken,
+        accountIdProvider: () => session.isLoggedIn
+            ? '${session.userId}:${session.sessionEpoch}'
+            : null,
+        refreshAccessToken: () async => refreshAuthenticatedSession?.call(),
+        onFallback: (reason) => unawaited(
+          reportAsyncFailure(
+            'call-manager.ice-configuration-fallback',
+            StateError(reason),
+            StackTrace.current,
+          ).catchError((Object _) {}),
+        ),
+        client: httpClients.create(),
+      );
+      session.addSessionCloseListener(iceServerProvider.clearCache);
+      resources.register('ice-server-cache', () async {
+        session.removeSessionCloseListener(iceServerProvider.clearCache);
+        iceServerProvider.clearCache();
+      });
       callManager = CallManager(
         session: session,
         signaling: callSignaling,
         media: mediaEngine,
-        groupMedia: WebRtcGroupMediaEngine(),
-        iceServers: HttpIceServerProvider(
-          apiBaseUrl: config.apiBaseUrl,
-          accessTokenProvider: () async => session.accessToken,
-          refreshAccessToken: () async => refreshAuthenticatedSession?.call(),
-          onFallback: (reason) => unawaited(
-            reportAsyncFailure(
-              'call-manager.ice-configuration-fallback',
-              StateError(reason),
-              StackTrace.current,
-            ).catchError((Object _) {}),
-          ),
-          client: httpClients.create(),
+        groupMedia: WebRtcGroupMediaEngine(
+          onAsyncFailure: reportAsyncFailure,
         ),
+        iceServers: iceServerProvider,
         callLogs: database.callLogs,
         nativeCalls: nativeCalls,
         peerNameResolver: resolvePeerName,

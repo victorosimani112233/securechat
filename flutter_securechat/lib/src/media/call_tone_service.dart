@@ -63,13 +63,20 @@ class JustAudioCallTonePlayer implements CallTonePlayer {
 /// Uses the operating system's call-signalling audio path and falls back to
 /// just_audio on platforms where the native bridge is unavailable.
 class PlatformCallTonePlayer implements CallTonePlayer {
-  PlatformCallTonePlayer({MethodChannel? channel, CallTonePlayer? fallback})
-    : _channel = channel ?? const MethodChannel('com.securechat/native'),
-      _fallback = fallback ?? JustAudioCallTonePlayer();
+  PlatformCallTonePlayer({
+    MethodChannel? channel,
+    CallTonePlayer? fallback,
+    CallTonePlayer Function()? fallbackBuilder,
+  }) : _channel = channel ?? const MethodChannel('com.securechat/native'),
+       _fallback = fallback,
+       _fallbackBuilder = fallbackBuilder ?? JustAudioCallTonePlayer.new;
 
   final MethodChannel _channel;
-  final CallTonePlayer _fallback;
+  CallTonePlayer? _fallback;
+  final CallTonePlayer Function() _fallbackBuilder;
   bool _nativeAvailable = true;
+
+  CallTonePlayer _requireFallback() => _fallback ??= _fallbackBuilder();
 
   Future<bool> _invoke(String method, [Map<String, Object?>? arguments]) async {
     if (!_nativeAvailable) return false;
@@ -87,34 +94,42 @@ class PlatformCallTonePlayer implements CallTonePlayer {
   @override
   Future<void> startRingback() async {
     if (!await _invoke('startNativeCallRingback')) {
-      await _fallback.startRingback();
+      await _requireFallback().startRingback();
     }
   }
 
   @override
   Future<void> stopRingback() async {
-    await _invoke('stopNativeCallTones');
-    await _fallback.stopRingback();
+    final handled = await _invoke('stopNativeCallTones');
+    final fallback = _fallback;
+    if (fallback != null) {
+      await fallback.stopRingback();
+    } else if (!handled) {
+      await _requireFallback().stopRingback();
+    }
   }
 
   @override
   Future<void> playConnectedCue() async {
     if (!await _invoke('playNativeCallCue', {'cue': 'connected'})) {
-      await _fallback.playConnectedCue();
+      await _requireFallback().playConnectedCue();
     }
   }
 
   @override
   Future<void> playEndedCue() async {
     if (!await _invoke('playNativeCallCue', {'cue': 'ended'})) {
-      await _fallback.playEndedCue();
+      await _requireFallback().playEndedCue();
     }
   }
 
   @override
   Future<void> dispose() async {
     await _invoke('stopNativeCallTones');
-    await _fallback.dispose();
+    final fallback = _fallback;
+    if (fallback != null) {
+      await fallback.dispose();
+    }
   }
 }
 

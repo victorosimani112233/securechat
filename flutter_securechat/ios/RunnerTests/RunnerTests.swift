@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Flutter
 import CallKit
@@ -606,6 +607,116 @@ class RunnerTests: XCTestCase {
     await drainCallKitCallbacks()
   }
 
+  func testCallTonePlayerDefersConnectedCueUntilAudioActivatesAndSkipsAfterStop() {
+    var played: [(String, Int)] = []
+    var stops = 0
+    let player = SecureChatCallTonePlayer(
+      playHandler: { resource, loops in
+        played.append((resource, loops))
+        return true
+      },
+      stopHandler: { stops += 1 }
+    )
+
+    // Connected cue before CallKit audio activation is deferred without failing.
+    XCTAssertTrue(player.playCue("connected"))
+    XCTAssertTrue(played.isEmpty)
+
+    // If the call ends before activation, the deferred cue must be discarded.
+    player.stop()
+    XCTAssertEqual(stops, 1)
+    player.setAudioActive(true)
+    XCTAssertTrue(played.isEmpty)
+
+    // Deactivate, request connected cue again, then activate -> plays once.
+    player.setAudioActive(false)
+    XCTAssertTrue(player.playCue("connected"))
+    XCTAssertTrue(played.isEmpty)
+    player.setAudioActive(true)
+    XCTAssertEqual(played.count, 1)
+    XCTAssertEqual(played[0].0, "elcim_call_connected")
+    XCTAssertEqual(played[0].1, 0)
+
+    // Ended cue after deactivation is skipped cleanly (returns true so Dart skips just_audio).
+    player.setAudioActive(false)
+    XCTAssertTrue(player.playCue("ended"))
+    XCTAssertEqual(played.count, 1)
+
+    // Even when active playback fails natively on iOS, keep handling it natively
+    // instead of returning false and triggering Dart's just_audio fallback.
+    let failing = SecureChatCallTonePlayer(
+      playHandler: { _, _ in false },
+      stopHandler: {}
+    )
+    failing.setAudioActive(true)
+    XCTAssertTrue(failing.startRingback())
+    XCTAssertTrue(failing.playCue("connected"))
+    XCTAssertTrue(failing.playCue("ended"))
+    XCTAssertFalse(failing.playCue("unknown"))
+  }
+
+  @MainActor
+  func testCallKitAudioSyncBalancesActivationAcrossResetAndDeactivate() {
+    var availabilityHistory: [(Bool, Bool)] = []
+    var sessionEvents: [Bool] = []
+    var nextSyncResult = true
+    let calls = SecureChatCallKitIntegration(
+      incomingReporter: { _, _, complete in complete(nil) },
+      audioConfigurator: { true },
+      audioSessionLifecycle: { active, _ in sessionEvents.append(active) },
+      engineAvailabilitySetter: { input, output, done in
+        availabilityHistory.append((input, output))
+        done(nextSyncResult)
+      },
+      requestTransaction: { _, complete in complete(nil) }
+    )
+
+    var syncResult: Bool?
+    calls.syncAudioEngineAvailability { syncResult = $0 }
+    XCTAssertEqual(syncResult, true)
+    XCTAssertEqual(availabilityHistory.count, 1)
+    XCTAssertEqual(availabilityHistory[0].0, false)
+    XCTAssertEqual(availabilityHistory[0].1, false)
+
+    nextSyncResult = false
+    calls.syncAudioEngineAvailability { syncResult = $0 }
+    XCTAssertEqual(syncResult, false)
+    nextSyncResult = true
+
+    let provider = CXProvider(configuration: CXProviderConfiguration(localizedName: "Elçim"))
+    let session = AVAudioSession.sharedInstance()
+
+    // Deactivating before activation must not underflow WebRTC's activation count.
+    calls.provider(provider, didDeactivate: session)
+    XCTAssertTrue(sessionEvents.isEmpty)
+
+    // Normal activate -> deactivate balances 1:1.
+    calls.provider(provider, didActivate: session)
+    XCTAssertTrue(calls.isAudioActive)
+    XCTAssertEqual(sessionEvents, [true])
+    XCTAssertEqual(availabilityHistory.last?.0, true)
+    XCTAssertEqual(availabilityHistory.last?.1, true)
+
+    calls.provider(provider, didDeactivate: session)
+    XCTAssertFalse(calls.isAudioActive)
+    XCTAssertEqual(sessionEvents, [true, false])
+    XCTAssertEqual(availabilityHistory.last?.0, false)
+    XCTAssertEqual(availabilityHistory.last?.1, false)
+
+    // Reset alone during an active session must deactivate RTCAudioSession once.
+    calls.provider(provider, didActivate: session)
+    XCTAssertEqual(sessionEvents, [true, false, true])
+    calls.providerDidReset(provider)
+    XCTAssertFalse(calls.isAudioActive)
+    XCTAssertEqual(sessionEvents, [true, false, true, false])
+    XCTAssertEqual(availabilityHistory.last?.0, false)
+    XCTAssertEqual(availabilityHistory.last?.1, false)
+
+    // A late didDeactivate after providerDidReset must not deactivate a second time.
+    calls.provider(provider, didDeactivate: session)
+    XCTAssertEqual(sessionEvents, [true, false, true, false])
+  }
+
   @MainActor
   private func drainCallKitCallbacks() async {
     await withCheckedContinuation { continuation in
@@ -652,6 +763,8 @@ private final class IncomingCallRecorder {
       callUpdater: { self.updates.append(($0, $1)) },
       callEndReporter: { self.ends.append(($0, $1)) },
       audioConfigurator: { true },
+      audioSessionLifecycle: { _, _ in },
+      engineAvailabilitySetter: { _, _, done in done(true) },
       requestTransaction: { _, _ in XCTFail("Unexpected CallKit transaction") }
     )
   }

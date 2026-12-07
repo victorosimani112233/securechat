@@ -1,8 +1,71 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../services/async_operation_tracker.dart';
 import 'call_models.dart';
+
+const _nativeCallAudioChannel = MethodChannel('com.securechat/native');
+
+/// Ensures flutter_webrtc's iOS AVAudioEngine ADM exists and matches CallKit's
+/// current activation state before media capture starts, without waiting for
+/// CallKit activation (avoiding lock-screen answer deadlocks). Returns whether
+/// the native ADM acknowledged the availability update.
+Future<bool> prepareIosCallAudioEngine({
+  MethodChannel? channel,
+  Future<void> Function()? initializeWebRtc,
+  TargetPlatform? platformOverride,
+}) async {
+  final platform = platformOverride ?? defaultTargetPlatform;
+  if (kIsWeb || platform != TargetPlatform.iOS) return true;
+  try {
+    await (initializeWebRtc ?? WebRTC.initialize)();
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    return false;
+  }
+  try {
+    return await (channel ?? _nativeCallAudioChannel).invokeMethod<bool>(
+          'syncCallAudioEngine',
+        ) ??
+        false;
+  } on MissingPluginException {
+    // Tests and platforms without the native bridge skip cleanly.
+    return false;
+  } on PlatformException {
+    // Do not block SDP offer/answer negotiation on a native audio sync error.
+    return false;
+  }
+}
+
+/// If the initial pre-capture sync returned false on iOS, retries once after
+/// WebRTC has created its peer connection/media stack while the call is still
+/// live, and records a diagnostic error if sync still fails. Never blocks SDP.
+Future<bool> completeIosCallAudioEngineSync({
+  required bool initialSynced,
+  required bool Function() isCallStillValid,
+  AsyncOperationFailureHandler? onAsyncFailure,
+  String operation = 'call.ios-audio-engine-sync',
+  Future<bool> Function()? retrySync,
+}) async {
+  if (initialSynced) return true;
+  if (!isCallStillValid()) return false;
+  final retried = await (retrySync ?? prepareIosCallAudioEngine)();
+  if (retried || !isCallStillValid()) return retried;
+  try {
+    await onAsyncFailure?.call(
+      operation,
+      StateError('iOS WebRTC audio engine availability sync failed'),
+      StackTrace.current,
+    );
+  } catch (_) {
+    // Diagnostic reporting must never disrupt call setup.
+  }
+  return false;
+}
 
 typedef LocalIceCandidateHandler =
     FutureOr<void> Function(
@@ -51,6 +114,10 @@ abstract interface class MediaEngine {
 }
 
 class WebRtcMediaEngine implements MediaEngine {
+  WebRtcMediaEngine({AsyncOperationFailureHandler? onAsyncFailure})
+    : _onAsyncFailure = onAsyncFailure;
+
+  final AsyncOperationFailureHandler? _onAsyncFailure;
   final _states = StreamController<MediaConnectionState>.broadcast();
   final _localRenderer = RTCVideoRenderer();
   final _remoteRenderer = RTCVideoRenderer();
@@ -58,6 +125,7 @@ class WebRtcMediaEngine implements MediaEngine {
   MediaStream? _localStream;
   MediaStream? _remoteStream;
   bool _renderersInitialized = false;
+  int _generation = 0;
   Future<void>? _disposeTask;
 
   @override
@@ -84,7 +152,11 @@ class WebRtcMediaEngine implements MediaEngine {
     required LocalIceCandidateHandler onIceCandidate,
   }) async {
     await close();
-    await _initializeRenderers();
+    final generation = ++_generation;
+    if (video) {
+      await _initializeRenderers();
+    }
+    final audioSynced = await prepareIosCallAudioEngine();
     final stream = await navigator.mediaDevices.getUserMedia({
       'audio': {
         'echoCancellation': true,
@@ -101,7 +173,9 @@ class WebRtcMediaEngine implements MediaEngine {
           : false,
     });
     _localStream = stream;
-    _localRenderer.srcObject = stream;
+    if (_renderersInitialized) {
+      _localRenderer.srcObject = stream;
+    }
 
     final pc = await createPeerConnection({
       'iceServers': iceServers.map((e) => e.toWebRtcJson()).toList(),
@@ -121,9 +195,24 @@ class WebRtcMediaEngine implements MediaEngine {
     pc.onTrack = (event) {
       if (event.streams.isEmpty) return;
       _remoteStream = event.streams.first;
-      _remoteRenderer.srcObject = _remoteStream;
+      if (_renderersInitialized) {
+        _remoteRenderer.srcObject = _remoteStream;
+      }
     };
     pc.onConnectionState = (state) => _states.add(mapState(state));
+    if (!audioSynced) {
+      unawaited(
+        completeIosCallAudioEngineSync(
+          initialSynced: audioSynced,
+          isCallStillValid: () =>
+              _disposeTask == null &&
+              _generation == generation &&
+              _peerConnection == pc,
+          onAsyncFailure: _onAsyncFailure,
+          operation: 'call.ios-audio-engine-sync',
+        ),
+      );
+    }
     return pc;
   }
 
@@ -219,6 +308,7 @@ class WebRtcMediaEngine implements MediaEngine {
 
   @override
   Future<void> close() async {
+    _generation++;
     final pc = _peerConnection;
     _peerConnection = null;
     if (pc != null) {
