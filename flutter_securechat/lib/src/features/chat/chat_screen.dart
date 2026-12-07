@@ -182,6 +182,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   bool _markedRead = false;
   Set<String> _readMessageIds = const {};
   final Set<String> _forwardSelection = {};
+  bool _forwarding = false;
   Stream<AppPeerActivity>? _peerActivityStream;
   Future<void> Function()? _stopTyping;
 
@@ -671,6 +672,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                 },
               ),
             ),
+            _buildActiveTransferBanner(context, container, conversation),
             if (_forwardSelection.isNotEmpty)
               SafeArea(
                 top: false,
@@ -698,7 +700,9 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                         ),
                         IconButton(
                           tooltip: context.l10n.forward_selected,
-                          onPressed: _forwardSelectedMessages,
+                          onPressed: _forwarding
+                              ? null
+                              : _forwardSelectedMessages,
                           icon: const Icon(Icons.send_outlined),
                         ),
                       ],
@@ -778,6 +782,91 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildActiveTransferBanner(
+    BuildContext context,
+    AppContainer container,
+    Conversation conversation,
+  ) {
+    final transfers = container.mediaRuntime?.fileTransfers;
+    if (transfers == null) return const SizedBox.shrink();
+    final List<TransferProgress> initial;
+    final Stream<List<TransferProgress>> stream;
+    try {
+      initial = transfers.activeTransfersFor(conversation.id);
+      stream = transfers.watchActiveTransfers(conversation.id);
+    } on NoSuchMethodError {
+      return const SizedBox.shrink();
+    }
+    return StreamBuilder<List<TransferProgress>>(
+      initialData: initial,
+      stream: stream,
+      builder: (context, snapshot) {
+        final active = snapshot.data ?? const [];
+        if (active.isEmpty) return const SizedBox.shrink();
+        final current = active.firstWhere(
+          (item) => item.incoming,
+          orElse: () => active.first,
+        );
+        final scheme = Theme.of(context).colorScheme;
+        final label = current.incoming
+            ? context.l10n.file_receiving_banner
+            : context.l10n.file_sending_banner;
+        final name = current.fileName;
+        final hasRatio =
+            current.totalBytes > 0 && current.bytesTransferred > 0;
+        final ratio = hasRatio
+            ? (current.bytesTransferred / current.totalBytes).clamp(0.0, 1.0)
+            : null;
+        return Material(
+          key: const ValueKey('chat-active-transfer-banner'),
+          color: scheme.surfaceContainerHighest,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      current.incoming
+                          ? Icons.downloading_rounded
+                          : Icons.cloud_upload_outlined,
+                      size: 18,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        name != null && name.isNotEmpty
+                            ? '$label ($name)'
+                            : label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (hasRatio) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        '${current.percent}%',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(value: ratio, minHeight: 3),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1773,9 +1862,11 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         groupMembers: conversation.groupMembers,
       );
       if (!mounted) return;
-      if (outcome.result is! FileTransferSuccess) {
+      if (outcome.result is FileTransferFailure) {
         final failure = outcome.result as FileTransferFailure;
-        _notice(context, context.l10n.voice_send_failed(failure.message));
+        if (!failure.retryable) {
+          _notice(context, context.l10n.voice_send_failed(failure.message));
+        }
       }
     } catch (error) {
       if (mounted) {
@@ -1841,7 +1932,11 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     final failures = outcomes
-        .where((outcome) => outcome.result is FileTransferFailure)
+        .where(
+          (outcome) =>
+              outcome.result is FileTransferFailure &&
+              !(outcome.result as FileTransferFailure).retryable,
+        )
         .toList();
     if (failures.isNotEmpty) {
       final first = failures.first.result as FileTransferFailure;
@@ -2199,6 +2294,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   }
 
   Future<void> _forwardSelectedMessages() async {
+    if (_forwarding) return;
     final container = AppContainerScope.of(context);
     final service = container.forwardRuntime?.service;
     if (service == null) {
@@ -2211,29 +2307,35 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         conversations: container.conversations.watchConversations(),
       ),
     );
-    if (!mounted || target == null) return;
+    if (!mounted || target == null || _forwarding) return;
     final selectedIds = Set<String>.from(_forwardSelection);
-    final messages = await container.conversations
-        .watchMessages(_conversation!.id)
-        .first;
-    final selected = messages
-        .where((message) => selectedIds.contains(message.id))
-        .where(_canForward)
-        .toList(growable: false);
-    if (!mounted || selected.isEmpty) return;
-    final outcomes = await service.forwardAll(
-      sources: selected,
-      target: target,
-    );
-    if (!mounted) return;
-    setState(_forwardSelection.clear);
-    final sent = outcomes
-        .where((outcome) => outcome == ForwardMessageOutcome.sent)
-        .length;
-    final encryptionFailures = outcomes
-        .where((outcome) => outcome == ForwardMessageOutcome.encryptionFailed)
-        .length;
-    if (sent != outcomes.length)
+    if (selectedIds.isEmpty) return;
+    // Close selection mode immediately once a target is picked so slow file
+    // forwards cannot leave the bar open and trigger accidental duplicate sends.
+    setState(() {
+      _forwarding = true;
+      _forwardSelection.clear();
+    });
+    try {
+      final messages = await container.conversations
+          .watchMessages(_conversation!.id)
+          .first;
+      final selected = messages
+          .where((message) => selectedIds.contains(message.id))
+          .where(_canForward)
+          .toList(growable: false);
+      if (!mounted || selected.isEmpty) return;
+      final outcomes = await service.forwardAll(
+        sources: selected,
+        target: target,
+      );
+      if (!mounted) return;
+      final sent = outcomes
+          .where((outcome) => outcome == ForwardMessageOutcome.sent)
+          .length;
+      final encryptionFailures = outcomes
+          .where((outcome) => outcome == ForwardMessageOutcome.encryptionFailed)
+          .length;
       _notice(
         context,
         encryptionFailures > 0
@@ -2242,6 +2344,13 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
             ? context.l10n.forward_sent(sent)
             : context.l10n.forward_partial(sent, outcomes.length - sent),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _forwarding = false);
+      } else {
+        _forwarding = false;
+      }
+    }
   }
 
   Future<void> _showMessageInfo(LocalMessage message) {

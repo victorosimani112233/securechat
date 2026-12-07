@@ -454,6 +454,7 @@ class _ForwardConversationDialog extends StatefulWidget {
 class _ForwardConversationDialogState
     extends State<_ForwardConversationDialog> {
   final _search = TextEditingController();
+  bool _picked = false;
 
   @override
   void dispose() {
@@ -524,9 +525,12 @@ class _ForwardConversationDialogState
                         trailing: conversation.isLocked
                             ? const Icon(Icons.lock_outline, size: 18)
                             : null,
-                        onTap: conversation.isReadOnly
+                        onTap: conversation.isReadOnly || _picked
                             ? null
-                            : () => Navigator.pop(context, conversation),
+                            : () {
+                                _picked = true;
+                                Navigator.pop(context, conversation);
+                              },
                       );
                     },
                   );

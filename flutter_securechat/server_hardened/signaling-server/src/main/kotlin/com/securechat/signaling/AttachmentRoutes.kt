@@ -13,6 +13,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.utils.io.discard
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -20,6 +21,9 @@ data class AttachmentUploadResponse(val id: String, val expiresAt: Long, val del
 
 /** Erken silme jetonunun tasindigi baslik. */
 const val ATTACHMENT_DELETE_TOKEN_HEADER = "X-Attachment-Delete-Token"
+
+/** Yanit kaybolunca ayni ek yuklemesinin ikinci bir dosya olusturmamasi icin. */
+const val ATTACHMENT_IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 
 /**
  * Sifreli ek yukleme ve indirme. Kimlik dogrulamasi zorunludur; kimlik
@@ -46,8 +50,29 @@ fun Route.attachmentRoutes(
             call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Rate limit asildi"))
             return@post
         }
+        val idempotencyKey = call.request.header(ATTACHMENT_IDEMPOTENCY_KEY_HEADER)
+            ?.trim()
+            ?.takeIf(store::isValidId)
+        val existing = idempotencyKey?.let { store.findIdempotent(userId, it) }
+        if (existing != null) {
+            val existingPath = store.file(existing.id)
+            if (existingPath != null) {
+                call.receiveChannel().discard(length)
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                call.respond(
+                    HttpStatusCode.Created,
+                    AttachmentUploadResponse(existing.id, store.expiresAt(existingPath), existing.deleteToken),
+                )
+                return@post
+            }
+        }
         val stored = try {
-            store.write(call.receiveChannel(), length)
+            val written = store.write(call.receiveChannel(), length)
+            if (idempotencyKey != null) {
+                store.rememberIdempotent(userId, idempotencyKey, written)
+            } else {
+                written
+            }
         } catch (_: IllegalArgumentException) {
             call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_attachment"))
             return@post

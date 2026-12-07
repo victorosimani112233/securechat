@@ -2670,4 +2670,10 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get startup_share_failed => 'Tanı raporu paylaşılamadı.';
+
+  @override
+  String get file_receiving_banner => 'Dosya indiriliyor…';
+
+  @override
+  String get file_sending_banner => 'Dosya gönderiliyor…';
 }

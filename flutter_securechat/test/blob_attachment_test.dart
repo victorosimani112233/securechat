@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -61,6 +62,11 @@ void main() {
     MediaVault? vault,
     List<(EncryptedSignalMessage, String)>? outbox,
     ReliableSignalSender? reliableSender,
+    List<Duration> outgoingBlobRetryDelays = const [
+      Duration(seconds: 2),
+      Duration(seconds: 5),
+      Duration(seconds: 15),
+    ],
   }) async {
     final files = Directory('${root.path}/$directory')..createSync();
     final created = FileTransferManager(
@@ -77,6 +83,7 @@ void main() {
             return true;
           },
       blobDownloadDelays: const [Duration.zero, Duration.zero],
+      outgoingBlobRetryDelays: outgoingBlobRetryDelays,
     );
     addTearDown(created.dispose);
     return created;
@@ -690,6 +697,432 @@ void main() {
       expect(await database.messages.getMessageCount('peer'), 0);
     });
   });
+
+  test(
+    'receiver crash after verification before DB write recovers into one readable bubble',
+    () async {
+      final server = _MemoryTransport();
+      final outbox = <(EncryptedSignalMessage, String)>[];
+      final sender = await manager(
+        await socket('me'),
+        'sender',
+        transport: server,
+        outbox: outbox,
+      );
+      final data = payload(64 * 1024);
+      await sender.sendFile(
+        localUserId: 'me',
+        recipientId: 'peer',
+        file: await picked(data),
+        mimeType: 'application/vnd.android.package-archive',
+        fileName: 'elcim.apk',
+        originalMessageId: 'media-crash-a',
+      );
+      final pointerPayload = await pointerOf(outbox.single.$1);
+
+      // Simulated durable chat DB (messageId -> saved file path).
+      final persistedChat = <String, String>{};
+      final receiver1 = await manager(
+        await socket('me'),
+        'receiver-a',
+        transport: server,
+      );
+      receiver1.setIncomingFilePersistence(
+        isPersisted: (id) async => persistedChat.containsKey(id),
+        persist: (received) async {
+          // Simulate crash right after file verification, before DB insert commits.
+          throw StateError('simulated crash before DB commit');
+        },
+      );
+      await receiver1.acceptBlobPointer(
+        senderId: 'peer',
+        groupId: null,
+        payload: pointerPayload,
+      );
+      await receiver1.waitForIdle();
+      await receiver1.dispose();
+
+      // Pending marker and server copy must BOTH survive the crash.
+      expect(persistedChat, isEmpty);
+      expect(pendingIn('receiver-a'), hasLength(1));
+      expect(server.blobs, hasLength(1));
+      expect(server.deleteAttempts, isEmpty);
+
+      // Restart with a fresh FileTransferManager on the same storage directory.
+      final receiver2 = await manager(
+        await socket('me'),
+        'receiver-a',
+        transport: server,
+      );
+      receiver2.setIncomingFilePersistence(
+        isPersisted: (id) async => persistedChat.containsKey(id),
+        persist: (received) async {
+          persistedChat[received.originalMessageId!] = received.file.path;
+        },
+      );
+      await receiver2.retryPendingBlobs();
+      await receiver2.waitForIdle();
+
+      expect(persistedChat.keys, ['media-crash-a']);
+      expect(File(persistedChat['media-crash-a']!).readAsBytesSync(), data);
+      expect(pendingIn('receiver-a'), isEmpty);
+      expect(server.blobs, isEmpty);
+    },
+  );
+
+  test(
+    'receiver crash after DB write before cleanup recovers without duplicate bubble or re-download',
+    () async {
+      final server = _MemoryTransport();
+      final outbox = <(EncryptedSignalMessage, String)>[];
+      final sender = await manager(
+        await socket('me'),
+        'sender',
+        transport: server,
+        outbox: outbox,
+      );
+      final data = payload(48 * 1024);
+      await sender.sendFile(
+        localUserId: 'me',
+        recipientId: 'peer',
+        file: await picked(data),
+        mimeType: 'application/vnd.android.package-archive',
+        fileName: 'elcim.apk',
+        originalMessageId: 'media-crash-b',
+      );
+      final pointerPayload = await pointerOf(outbox.single.$1);
+
+      final persistedChat = <String, String>{};
+      var insertCount = 0;
+      final receiver1 = await manager(
+        await socket('me'),
+        'receiver-b',
+        transport: server,
+      );
+      receiver1.setIncomingFilePersistence(
+        isPersisted: (id) async => persistedChat.containsKey(id),
+        persist: (received) async {
+          // Commit chat bubble to DB, then simulate abrupt kill before cleanup.
+          persistedChat[received.originalMessageId!] = received.file.path;
+          insertCount++;
+          throw StateError('simulated kill after DB commit before cleanup');
+        },
+      );
+      await receiver1.acceptBlobPointer(
+        senderId: 'peer',
+        groupId: null,
+        payload: pointerPayload,
+      );
+      await receiver1.waitForIdle();
+      await receiver1.dispose();
+
+      expect(insertCount, 1);
+      expect(persistedChat.keys, ['media-crash-b']);
+      expect(pendingIn('receiver-b'), hasLength(1));
+      expect(server.blobs, hasLength(1));
+      final downloadsBeforeRestart = server.downloadCount;
+
+      // Restart: recovery must detect already-persisted bubble, skip download,
+      // keep the existing readable file intact, and finish pending + server cleanup.
+      final receiver2 = await manager(
+        await socket('me'),
+        'receiver-b',
+        transport: server,
+      );
+      receiver2.setIncomingFilePersistence(
+        isPersisted: (id) async => persistedChat.containsKey(id),
+        persist: (received) async {
+          insertCount++;
+          persistedChat[received.originalMessageId!] = received.file.path;
+        },
+      );
+      await receiver2.retryPendingBlobs();
+      await receiver2.waitForIdle();
+
+      expect(insertCount, 1);
+      expect(server.downloadCount, downloadsBeforeRestart);
+      expect(File(persistedChat['media-crash-b']!).readAsBytesSync(), data);
+      expect(pendingIn('receiver-b'), isEmpty);
+      expect(server.blobs, isEmpty);
+    },
+  );
+
+  test(
+    'sender lost upload response retries from persistent outbox without duplicate attachment or bubble',
+    () async {
+      final server = _MemoryTransport()..dropUploadResponseOnce = true;
+      final outbox = <(EncryptedSignalMessage, String)>[];
+      final signaling1 = await socket('me');
+      final sender1 = await manager(
+        signaling1,
+        'sender-idemp',
+        transport: server,
+        outbox: outbox,
+      );
+      final data = payload(60 * 1024);
+      final first = await sender1.sendFile(
+        localUserId: 'me',
+        recipientId: 'peer',
+        file: await picked(data),
+        mimeType: 'application/pdf',
+        fileName: 'rapor.pdf',
+        originalMessageId: 'media-idemp-1',
+      );
+      // Must stay queued as retryable instead of falling back to chunked WS.
+      expect(first, isA<FileTransferFailure>());
+      expect((first as FileTransferFailure).retryable, isTrue);
+      expect(signaling1.sentMessages.whereType<FileTransferSignal>(), isEmpty);
+      expect(server.blobs, hasLength(1));
+      expect(outbox, isEmpty);
+      expect(
+        Directory('${root.path}/sender-idemp/outgoing_blobs')
+            .listSync()
+            .where((e) => e.path.endsWith('.pending')),
+        hasLength(1),
+      );
+      await sender1.dispose();
+
+      // Simulate restart and automatic retry with a fresh FileTransferManager.
+      final settled = <(String, bool)>[];
+      final sender2 = await manager(
+        await socket('me'),
+        'sender-idemp',
+        transport: server,
+        outbox: outbox,
+      );
+      sender2.setIncomingFilePersistence(
+        onOutgoingBlobSettled: (id, {required succeeded}) async {
+          settled.add((id, succeeded));
+        },
+      );
+      await sender2.retryPendingOutgoingBlobs();
+      await sender2.waitForIdle();
+
+      // Server deduplicated via Idempotency-Key -> still 1 blob, 1 pointer, 1 messageId.
+      expect(server.blobs, hasLength(1));
+      expect(outbox, hasLength(1));
+      expect(outbox.single.$2, 'media-idemp-1');
+      expect(settled, [('media-idemp-1', true)]);
+      expect(
+        Directory('${root.path}/sender-idemp/outgoing_blobs').listSync(),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    '411 and 413 fail permanently without chunked fallback or retry queue',
+    () async {
+      for (final status in const [411, 413]) {
+        final server = _MemoryTransport()..rejectUpload = status;
+        final signaling = await socket('me');
+        final outbox = <(EncryptedSignalMessage, String)>[];
+        final settled = <(String, bool)>[];
+        final sender = await manager(
+          signaling,
+          'sender-$status',
+          transport: server,
+          outbox: outbox,
+        );
+        sender.setIncomingFilePersistence(
+          onOutgoingBlobSettled: (id, {required succeeded}) async {
+            settled.add((id, succeeded));
+          },
+        );
+        final result = await sender.sendFile(
+          localUserId: 'me',
+          recipientId: 'peer',
+          file: await picked(payload(5000)),
+          mimeType: 'application/pdf',
+          originalMessageId: 'media-$status',
+        );
+        expect(result, isA<FileTransferFailure>());
+        expect((result as FileTransferFailure).retryable, isFalse);
+        expect(outbox, isEmpty);
+        expect(signaling.sentMessages.whereType<FileTransferSignal>(), isEmpty);
+        expect(settled, [('media-$status', false)]);
+        expect(
+          Directory('${root.path}/sender-$status/outgoing_blobs').listSync(),
+          isEmpty,
+        );
+      }
+    },
+  );
+
+  test(
+    'receiver preserves pending record and server blob on transient disk error and recovers once space returns',
+    () async {
+      final server = _MemoryTransport();
+      final outbox = <(EncryptedSignalMessage, String)>[];
+      final sender = await manager(
+        await socket('peer'),
+        'sender-disk',
+        transport: server,
+        outbox: outbox,
+      );
+      final data = payload(32 * 1024);
+      await sender.sendFile(
+        localUserId: 'peer',
+        recipientId: 'me',
+        file: await picked(data),
+        mimeType: 'application/pdf',
+        fileName: 'disk.pdf',
+        originalMessageId: 'media-disk-full',
+      );
+      final pointerPayload = await pointerOf(outbox.single.$1);
+
+      final vault = _DiskFullOnceMediaVault(
+        keyBytes: List<int>.generate(32, (index) => index + 11),
+        mediaDirectory: Directory('${root.path}/receiver-disk/media')
+          ..createSync(recursive: true),
+      );
+      final persisted = <ReceivedFile>[];
+      final receiver = await manager(
+        await socket('me'),
+        'receiver-disk',
+        transport: server,
+        vault: vault,
+      );
+      receiver.setIncomingFilePersistence(
+        isPersisted: (id) async =>
+            persisted.any((entry) => entry.originalMessageId == id),
+        persist: (received) async {
+          persisted.add(received);
+        },
+      );
+
+      await receiver.acceptBlobPointer(
+        senderId: 'peer',
+        groupId: null,
+        payload: pointerPayload,
+      );
+      await receiver.waitForIdle();
+
+      // First attempt hit ENOSPC: partial candidate removed, but .pending and
+      // server blob remain intact (with no leftover .tmp files).
+      expect(persisted, isEmpty);
+      expect(pendingIn('receiver-disk'), hasLength(1));
+      expect(
+        Directory('${root.path}/receiver-disk/incoming_blobs')
+            .listSync()
+            .where((entry) => entry.path.contains('.tmp-')),
+        isEmpty,
+      );
+      expect(
+        Directory('${root.path}/receiver-disk/received_files').listSync(),
+        isEmpty,
+      );
+      expect(server.blobs, hasLength(1));
+
+      // Space returns -> retryPendingBlobs completes and persists cleanly.
+      await receiver.retryPendingBlobs();
+      await receiver.waitForIdle();
+
+      expect(persisted, hasLength(1));
+      final opened = await vault.openForUse(persisted.single.file);
+      expect(opened.readAsBytesSync(), data);
+      expect(pendingIn('receiver-disk'), isEmpty);
+      expect(server.blobs, isEmpty);
+    },
+  );
+
+  test(
+    'transient HTTP upload error retries automatically with backoff while WebSocket stays connected',
+    () async {
+      final server = _MemoryTransport()..transientUploadFailures = 2;
+      final signaling = await socket('me');
+      await Future<void>.delayed(Duration.zero);
+      final statusEvents = <SignalingStatus>[];
+      final statusSub = signaling.statuses.listen(statusEvents.add);
+      addTearDown(statusSub.cancel);
+      await Future<void>.delayed(Duration.zero);
+      statusEvents.clear();
+
+      final outbox = <(EncryptedSignalMessage, String)>[];
+      final settled = <(String, bool)>[];
+      final done = Completer<void>();
+      final sender = await manager(
+        signaling,
+        'sender-backoff',
+        transport: server,
+        outbox: outbox,
+        outgoingBlobRetryDelays: const [
+          Duration(milliseconds: 25),
+          Duration(milliseconds: 50),
+        ],
+      );
+      sender.setIncomingFilePersistence(
+        onOutgoingBlobSettled: (id, {required succeeded}) async {
+          settled.add((id, succeeded));
+          if (!done.isCompleted) done.complete();
+        },
+      );
+
+      final data = payload(48 * 1024);
+      final initial = await sender.sendFile(
+        localUserId: 'me',
+        recipientId: 'peer',
+        file: await picked(data),
+        mimeType: 'application/pdf',
+        fileName: 'backoff.pdf',
+        originalMessageId: 'media-backoff-1',
+      );
+      expect(initial, isA<FileTransferFailure>());
+      expect((initial as FileTransferFailure).retryable, isTrue);
+      expect(server.uploadAttempts, 1);
+      expect(outbox, isEmpty);
+      expect(
+        Directory('${root.path}/sender-backoff/outgoing_blobs')
+            .listSync()
+            .where((entry) => entry.path.contains('.tmp-')),
+        isEmpty,
+      );
+
+      // Do NOT reconnect WebSocket or manually trigger retries; backoff timer
+      // must retry while the socket stays continuously connected.
+      await done.future.timeout(const Duration(seconds: 3));
+      await sender.waitForIdle();
+
+      expect(statusEvents, isEmpty);
+      expect(server.uploadAttempts, 3);
+      expect(server.seenIdempotencyKeys.toSet(), hasLength(1));
+      expect(server.blobs, hasLength(1));
+      expect(outbox, hasLength(1));
+      expect(outbox.single.$2, 'media-backoff-1');
+      expect(settled, [('media-backoff-1', true)]);
+      expect(
+        Directory('${root.path}/sender-backoff/outgoing_blobs').listSync(),
+        isEmpty,
+      );
+    },
+  );
+}
+
+class _DiskFullOnceMediaVault extends MediaVault {
+  _DiskFullOnceMediaVault({
+    required super.keyBytes,
+    required super.mediaDirectory,
+  });
+
+  var _failedOnce = false;
+
+  @override
+  Future<void> resealFrom(
+    File sealedSource,
+    List<int> sourceKeyBytes,
+    File target,
+  ) async {
+    if (!_failedOnce) {
+      _failedOnce = true;
+      await target.writeAsBytes(const [1, 2, 3], flush: true);
+      throw FileSystemException(
+        'No space left on device',
+        target.path,
+        const OSError('No space left on device', 28),
+      );
+    }
+    await super.resealFrom(sealedSource, sourceKeyBytes, target);
+  }
 }
 
 class _MemoryTransport implements AttachmentTransport {
@@ -699,23 +1132,59 @@ class _MemoryTransport implements AttachmentTransport {
   final bool issuesDeleteTokens;
   final blobs = <String, Uint8List>{};
   final _tokens = <String, String>{};
+  final _idempotent = <String, UploadedAttachment>{};
   final deleteAttempts = <String>[];
   int? rejectUpload;
+  int transientUploadFailures = 0;
+  int uploadAttempts = 0;
+  final seenIdempotencyKeys = <String>[];
+  bool dropUploadResponseOnce = false;
   bool failDownloads = false;
+  int downloadCount = 0;
   var _next = 0;
 
   @override
-  Future<UploadedAttachment> upload(File sealed) async {
+  Future<UploadedAttachment> upload(
+    File sealed, {
+    String? idempotencyKey,
+  }) async {
+    uploadAttempts++;
+    if (idempotencyKey != null) {
+      seenIdempotencyKeys.add(idempotencyKey);
+    }
+    if (transientUploadFailures > 0) {
+      transientUploadFailures--;
+      throw const AttachmentTransportException(
+        'service unavailable',
+        statusCode: 503,
+      );
+    }
     final status = rejectUpload;
     if (status != null) {
       throw AttachmentTransportException('rejected', statusCode: status);
     }
+    if (idempotencyKey != null) {
+      final existing = _idempotent[idempotencyKey];
+      if (existing != null && blobs.containsKey(existing.id)) {
+        return existing;
+      }
+    }
     final id = (_next++).toString().padLeft(43, 'A');
     blobs[id] = sealed.readAsBytesSync();
-    if (!issuesDeleteTokens) return UploadedAttachment(id);
-    final token = id.replaceAll('A', 'T');
-    _tokens[id] = token;
-    return UploadedAttachment(id, deleteToken: token);
+    final uploaded = issuesDeleteTokens
+        ? UploadedAttachment(id, deleteToken: id.replaceAll('A', 'T'))
+        : UploadedAttachment(id);
+    if (uploaded.deleteToken != null) {
+      _tokens[id] = uploaded.deleteToken!;
+    }
+    if (idempotencyKey != null) {
+      _idempotent[idempotencyKey] = uploaded;
+    }
+    if (dropUploadResponseOnce) {
+      dropUploadResponseOnce = false;
+      throw const SocketException('connection reset after server write');
+    }
+    return uploaded;
   }
 
   @override
@@ -728,7 +1197,13 @@ class _MemoryTransport implements AttachmentTransport {
   }
 
   @override
-  Future<void> download(String id, File target, {required int maxBytes}) async {
+  Future<void> download(
+    String id,
+    File target, {
+    required int maxBytes,
+    void Function(int receivedBytes)? onProgress,
+  }) async {
+    downloadCount++;
     if (failDownloads) throw const SocketException('offline');
     final bytes = blobs[id];
     if (bytes == null) {
@@ -738,5 +1213,6 @@ class _MemoryTransport implements AttachmentTransport {
       throw const AttachmentTransportException('too large');
     }
     target.writeAsBytesSync(bytes);
+    onProgress?.call(bytes.length);
   }
 }

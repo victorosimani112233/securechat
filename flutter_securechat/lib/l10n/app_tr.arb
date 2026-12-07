@@ -1167,5 +1167,7 @@
   "startup_slow": "Açılış beklenenden uzun sürüyor…",
   "startup_reopen": "Uygulamayı kapatıp yeniden açın. Sorun devam ederse tanı raporunu paylaşın.",
   "startup_share_report": "Tanı raporunu paylaş",
-  "startup_share_failed": "Tanı raporu paylaşılamadı."
+  "startup_share_failed": "Tanı raporu paylaşılamadı.",
+  "file_receiving_banner": "Dosya indiriliyor…",
+  "file_sending_banner": "Dosya gönderiliyor…"
 }

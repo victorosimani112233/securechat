@@ -1,11 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_securechat/src/chat/chat_activity_service.dart';
 import 'package:flutter_securechat/src/chat/chat_info_service.dart';
+import 'package:flutter_securechat/src/chat/message_forwarding_service.dart';
 import 'package:flutter_securechat/src/chat/message_interaction_service.dart';
 import 'package:flutter_securechat/src/chat/poll_service.dart';
 import 'package:flutter_securechat/src/core/models.dart';
 import 'package:flutter_securechat/src/features/chat/chat_screen.dart';
 import 'package:flutter_securechat/src/l10n/generated/app_localizations.dart';
+import 'package:flutter_securechat/src/calls/call_history_service.dart';
+import 'package:flutter_securechat/src/media/call_manager.dart';
+import 'package:flutter_securechat/src/media/file_transfer_manager.dart';
+import 'package:flutter_securechat/src/media/local_file_actions.dart';
+import 'package:flutter_securechat/src/media/media_attachment.dart';
+import 'package:flutter_securechat/src/media/media_message_service.dart';
+import 'package:flutter_securechat/src/media/voice_note_service.dart';
 import 'package:flutter_securechat/src/services/app_container.dart';
 import 'package:flutter_securechat/src/services/conversation_repository.dart';
 import 'package:flutter_securechat/src/theme/secure_chat_theme.dart';
@@ -105,6 +115,76 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'forwarding closes dialog and selection bar immediately while upload runs',
+    (tester) async {
+      final pendingForward = Completer<List<ForwardMessageOutcome>>();
+      final forwardService = _ForwardService(pendingForward.future);
+      await _open(tester, forwardService: forwardService);
+
+      await tester.longPress(find.text('Message 0'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.forward_outlined));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.send_outlined), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.send_outlined));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('forward-conversation-search')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Test conversation').last);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('forward-conversation-search')), findsNothing);
+      expect(find.byIcon(Icons.send_outlined), findsNothing);
+      expect(forwardService.calls, 1);
+
+      pendingForward.complete(const [ForwardMessageOutcome.sent]);
+      await tester.pumpAndSettle();
+      expect(forwardService.calls, 1);
+      expect(find.text('1 mesaj iletildi.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'incoming file download shows a banner immediately when opening chat and clears on completion',
+    (tester) async {
+      final transfers = _FakeFileTransfers(
+        initial: const [
+          TransferProgress(
+            transferId: 'bp-1',
+            chunksTransferred: 0,
+            totalChunks: 1,
+            bytesTransferred: 50,
+            totalBytes: 100,
+            incoming: true,
+            conversationId: 'peer',
+            fileName: 'elcim.apk',
+          ),
+        ],
+      );
+      addTearDown(transfers.close);
+      await _open(tester, fileTransfers: transfers);
+
+      expect(
+        find.byKey(const ValueKey('chat-active-transfer-banner')),
+        findsOneWidget,
+      );
+      expect(find.text('Dosya indiriliyor… (elcim.apk)'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+
+      transfers.emit(const []);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('chat-active-transfer-banner')),
+        findsNothing,
+      );
+    },
+  );
 }
 
 Future<void> _open(
@@ -115,6 +195,8 @@ Future<void> _open(
   int count = 1,
   TargetPlatform platform = TargetPlatform.android,
   _Interactions? interactions,
+  _ForwardService? forwardService,
+  _FakeFileTransfers? fileTransfers,
 }) async {
   final base = createWidgetTestContainer();
   final conversation = Conversation(
@@ -154,6 +236,20 @@ Future<void> _open(
     signaling: base.signaling,
     chatAccessRuntime: base.chatAccessRuntime,
     callReadinessRuntime: base.callReadinessRuntime,
+    forwardRuntime: forwardService == null
+        ? null
+        : AppForwardRuntime(service: forwardService),
+    mediaRuntime: fileTransfers == null
+        ? null
+        : AppMediaRuntime(
+            calls: _DummyCallManager(),
+            fileTransfers: fileTransfers,
+            callHistory: _DummyCallHistory(),
+            mediaSelection: _DummyMediaSelection(),
+            mediaMessages: _DummyMediaMessages(),
+            voiceNotes: _DummyVoiceNotes(),
+            localFiles: _DummyLocalFiles(),
+          ),
     chatInfoRuntime: interactions == null
         ? null
         : AppChatInfoRuntime(
@@ -209,6 +305,88 @@ class _Polls implements PollService {
 class _Activity implements ChatActivityService {
   @override
   Future<void> stopTyping() async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ForwardService implements MessageForwardingService {
+  _ForwardService(this.result);
+  final Future<List<ForwardMessageOutcome>> result;
+  int calls = 0;
+
+  @override
+  Future<List<ForwardMessageOutcome>> forwardAll({
+    required Iterable<LocalMessage> sources,
+    required Conversation target,
+  }) {
+    calls++;
+    return result;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeFileTransfers implements FileTransferManager {
+  _FakeFileTransfers({required List<TransferProgress> initial})
+    : _current = initial;
+
+  List<TransferProgress> _current;
+  final _controller = StreamController<List<TransferProgress>>.broadcast();
+
+  void emit(List<TransferProgress> next) {
+    _current = next;
+    _controller.add(next);
+  }
+
+  Future<void> close() => _controller.close();
+
+  @override
+  List<TransferProgress> activeTransfersFor(String conversationId) => _current
+      .where((item) => item.conversationId == conversationId)
+      .toList(growable: false);
+
+  @override
+  Stream<List<TransferProgress>> watchActiveTransfers(String conversationId) =>
+      _controller.stream.map(
+        (items) => items
+            .where((item) => item.conversationId == conversationId)
+            .toList(growable: false),
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DummyCallManager implements CallManager {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DummyCallHistory implements CallHistoryService {
+  @override
+  Stream<List<CallHistoryEntry>> watchPeer(String peerId) =>
+      Stream.value(const []);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DummyMediaSelection implements MediaSelectionService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DummyMediaMessages implements MediaMessageService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DummyVoiceNotes implements VoiceNoteRecorder {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DummyLocalFiles implements LocalFileActions {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

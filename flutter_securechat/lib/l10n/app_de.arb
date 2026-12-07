@@ -796,5 +796,7 @@
   "startup_slow": "Der Start dauert länger als erwartet…",
   "startup_reopen": "Schließen Sie die App und öffnen Sie sie erneut. Wenn das Problem weiterhin besteht, teilen Sie den Diagnosebericht.",
   "startup_share_report": "Diagnosebericht teilen",
-  "startup_share_failed": "Der Diagnosebericht konnte nicht geteilt werden."
+  "startup_share_failed": "Der Diagnosebericht konnte nicht geteilt werden.",
+  "file_receiving_banner": "Datei wird heruntergeladen…",
+  "file_sending_banner": "Datei wird gesendet…"
 }

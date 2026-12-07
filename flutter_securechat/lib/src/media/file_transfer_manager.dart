@@ -36,8 +36,12 @@ class FileTransferSuccess extends FileTransferResult {
 }
 
 class FileTransferFailure extends FileTransferResult {
-  const FileTransferFailure(this.message);
+  const FileTransferFailure(this.message, {this.retryable = false});
   final String message;
+
+  /// True when the encrypted outgoing blob is persisted locally and will be
+  /// retried automatically once connectivity returns.
+  final bool retryable;
 }
 
 class TransferProgress {
@@ -48,6 +52,8 @@ class TransferProgress {
     required this.bytesTransferred,
     required this.totalBytes,
     required this.incoming,
+    this.conversationId,
+    this.fileName,
   });
   final String transferId;
   final int chunksTransferred;
@@ -55,6 +61,8 @@ class TransferProgress {
   final int bytesTransferred;
   final int totalBytes;
   final bool incoming;
+  final String? conversationId;
+  final String? fileName;
 
   int get percent => totalBytes == 0
       ? 100
@@ -119,6 +127,13 @@ class FileTransferManager {
       Duration(seconds: 2),
       Duration(seconds: 8),
     ],
+    this.outgoingBlobRetryDelays = const [
+      Duration(seconds: 2),
+      Duration(seconds: 5),
+      Duration(seconds: 15),
+      Duration(seconds: 30),
+      Duration(minutes: 1),
+    ],
   }) : _signaling = signaling,
        _vault = vault,
        _attachments = attachments,
@@ -135,11 +150,16 @@ class FileTransferManager {
         .where((event) => event is FileTransferSignal)
         .cast<FileTransferSignal>()
         .listen(_receiveFromSocket);
-    // Indirilemeyen ekler baglanti her kuruldugunda yeniden denenir.
+    // Indirilemeyen ve yuklenemeyen ekler baglanti her kuruldugunda yeniden denenir.
     if (attachments != null) {
       _statusSubscription = signaling.statuses.listen((status) {
         if (status.isConnected && !_closing && !_disposed) {
+          _cancelOutgoingBlobRetry(resetAttempt: true);
           _operations.run('file-transfer.retry-blobs', retryPendingBlobs());
+          _operations.run(
+            'file-transfer.retry-outgoing-blobs',
+            retryPendingOutgoingBlobs(),
+          );
         }
       });
     }
@@ -151,6 +171,9 @@ class FileTransferManager {
   /// Bir indirme denemesinden once beklenen sureler (deneme sayisi = uzunluk).
   final List<Duration> blobDownloadDelays;
 
+  /// Gecici HTTP hatasi alan giden eklerin artan aralikli yeniden deneme sureleri.
+  final List<Duration> outgoingBlobRetryDelays;
+
   /// Butun alicilar HTTP ile ek alabiliyor mu (makbuzla bildirilen yetenek).
   final Future<bool> Function(Set<String> recipients)? _canReceiveBlobs;
 
@@ -158,9 +181,39 @@ class FileTransferManager {
   final ReliableSignalSender? _reliableSender;
   StreamSubscription<SignalingStatus>? _statusSubscription;
   Future<void>? _blobRetry;
+  Future<void>? _outgoingBlobRetry;
+  Timer? _outgoingRetryTimer;
+  int _outgoingRetryAttempt = 0;
 
   /// Indirmesi suren ekler; ayni ek iki kez indirilmez.
   final _blobDownloads = <String>{};
+
+  /// Yuklemesi suren giden ekler; ayni mesaj iki kez ayni anda yuklenmez.
+  final _outgoingBlobUploads = <String>{};
+  Future<void> Function(ReceivedFile received)? _persistIncomingFile;
+  Future<bool> Function(String messageId)? _isIncomingMessagePersisted;
+  Future<void> Function(String messageId, {required bool succeeded})?
+  _onOutgoingBlobSettled;
+
+  /// Registers durable chat-database persistence for received files and
+  /// completion callbacks for retried outgoing blob uploads.
+  ///
+  /// When installed (e.g. by [MediaMessageService]), blob downloads wait for
+  /// [persist] to commit the chat message BEFORE deleting the `.pending`
+  /// record or the server copy. If the app crashes between verification and
+  /// cleanup, [isPersisted] prevents duplicate downloads and duplicate bubbles
+  /// while still letting recovery delete the stale pending record and server
+  /// attachment.
+  void setIncomingFilePersistence({
+    Future<void> Function(ReceivedFile received)? persist,
+    Future<bool> Function(String messageId)? isPersisted,
+    Future<void> Function(String messageId, {required bool succeeded})?
+    onOutgoingBlobSettled,
+  }) {
+    _persistIncomingFile = persist;
+    _isIncomingMessagePersisted = isPersisted;
+    _onOutgoingBlobSettled = onOutgoingBlobSettled;
+  }
 
   final SignalingService _signaling;
   final CryptoService _crypto;
@@ -179,6 +232,9 @@ class FileTransferManager {
   final Duration staleTransferAge;
   final AsyncOperationTracker _operations;
   final _progress = StreamController<TransferProgress?>.broadcast();
+  final _activeTransfers = <String, TransferProgress>{};
+  final _activeTransfersController =
+      StreamController<List<TransferProgress>>.broadcast();
   final _activity = StreamController<bool>.broadcast(sync: true);
   final Map<String, Timer> _receivingActivity = {};
   int _sendingCount = 0;
@@ -234,6 +290,41 @@ class FileTransferManager {
       _isRawEnvelopeWire(encryption) ? value : utf8.decode(base64Decode(value));
 
   Stream<TransferProgress?> get progress => _progress.stream;
+
+  /// Returns active incoming/outgoing transfers for [conversationId] right now
+  /// so a chat opened mid-download immediately renders a status banner.
+  List<TransferProgress> activeTransfersFor(String conversationId) =>
+      _activeTransfers.values
+          .where((item) => item.conversationId == conversationId)
+          .toList(growable: false);
+
+  /// Emits the active transfer list for [conversationId] on every progress or
+  /// completion change.
+  Stream<List<TransferProgress>> watchActiveTransfers(String conversationId) =>
+      _activeTransfersController.stream.map(
+        (items) => items
+            .where((item) => item.conversationId == conversationId)
+            .toList(growable: false),
+      );
+
+  void _setActiveTransfer(TransferProgress progress) {
+    _activeTransfers[progress.transferId] = progress;
+    if (!_progress.isClosed) _progress.add(progress);
+    if (!_activeTransfersController.isClosed) {
+      _activeTransfersController.add(
+        List<TransferProgress>.unmodifiable(_activeTransfers.values),
+      );
+    }
+  }
+
+  void _clearActiveTransfer(String transferId) {
+    if (_activeTransfers.remove(transferId) == null) return;
+    if (!_activeTransfersController.isClosed) {
+      _activeTransfersController.add(
+        List<TransferProgress>.unmodifiable(_activeTransfers.values),
+      );
+    }
+  }
   Stream<bool> get activity => _activity.stream;
   bool get hasActiveTransfers =>
       _sendingCount > 0 || _receivingActivity.isNotEmpty;
@@ -932,51 +1023,299 @@ class FileTransferManager {
         ? groupMembers.where((id) => id != localUserId).toSet()
         : {recipientId};
     if (recipients.isEmpty || !await capable(recipients)) return null;
-    if (!await _signaling.ensureConnected(
-      timeout: const Duration(seconds: 8),
-    )) {
-      return null;
-    }
-    final transferId = _newId();
-    final key = List<int>.generate(32, (_) => _random.nextInt(256));
+
+    final jobId = 'ob-${sha256.convert(utf8.encode(messageId))}';
     final staging = Directory('${_filesDirectory.path}/outgoing_blobs');
-    final sealed = File('${staging.path}/$transferId.blob');
+    final sealed = File('${staging.path}/$jobId.blob');
+    final pending = File('${staging.path}/$jobId.pending');
+    await staging.create(recursive: true);
+
+    _OutgoingBlobJob job;
+    if (await pending.exists() && await sealed.exists()) {
+      try {
+        job = _OutgoingBlobJob.fromJson(
+          (jsonDecode(
+                    await _metadataCrypto.decryptStorageJson(
+                      await pending.readAsString(),
+                    ),
+                  )
+                  as Map)
+              .cast<String, Object?>(),
+        );
+      } catch (_) {
+        if (await pending.exists()) await pending.delete();
+        if (await sealed.exists()) await sealed.delete();
+        job = await _stageOutgoingBlob(
+          jobId: jobId,
+          localUserId: localUserId,
+          recipientId: recipientId,
+          isGroup: isGroup,
+          groupMembers: groupMembers,
+          recipients: recipients.toList(growable: false),
+          messageId: messageId,
+          file: file,
+          fileSize: fileSize,
+          fileName: sanitizeFileName(fileName),
+          mimeType: _normalizeMimeType(mimeType),
+          caption: caption,
+          isViewOnce: isViewOnce,
+          absoluteExpiresAt: absoluteExpiresAt,
+          sealed: sealed,
+          pending: pending,
+        );
+      }
+    } else {
+      job = await _stageOutgoingBlob(
+        jobId: jobId,
+        localUserId: localUserId,
+        recipientId: recipientId,
+        isGroup: isGroup,
+        groupMembers: groupMembers,
+        recipients: recipients.toList(growable: false),
+        messageId: messageId,
+        file: file,
+        fileSize: fileSize,
+        fileName: sanitizeFileName(fileName),
+        mimeType: _normalizeMimeType(mimeType),
+        caption: caption,
+        isViewOnce: isViewOnce,
+        absoluteExpiresAt: absoluteExpiresAt,
+        sealed: sealed,
+        pending: pending,
+      );
+    }
+
+    return _executeOutgoingBlob(
+      job: job,
+      transport: transport,
+      reliable: reliable,
+      sealed: sealed,
+      pending: pending,
+      allowLegacyFallback: true,
+    );
+  }
+
+  Future<_OutgoingBlobJob> _stageOutgoingBlob({
+    required String jobId,
+    required String localUserId,
+    required String recipientId,
+    required bool isGroup,
+    required List<String> groupMembers,
+    required List<String> recipients,
+    required String messageId,
+    required File file,
+    required int fileSize,
+    required String fileName,
+    required String mimeType,
+    required String? caption,
+    required bool isViewOnce,
+    required DateTime? absoluteExpiresAt,
+    required File sealed,
+    required File pending,
+  }) async {
+    final key = List<int>.generate(32, (_) => _random.nextInt(256));
+    final uploadKey = _newDeliveryId();
+    await MediaVault.sealWithKey(key, file, sealed);
+    final sealedSize = await sealed.length();
+    final job = _OutgoingBlobJob(
+      jobId: jobId,
+      localUserId: localUserId,
+      recipientId: recipientId,
+      isGroup: isGroup,
+      groupMembers: List<String>.unmodifiable(groupMembers),
+      recipients: List<String>.unmodifiable(recipients),
+      messageId: messageId,
+      fileName: fileName,
+      mimeType: mimeType,
+      fileSize: fileSize,
+      sealedSize: sealedSize,
+      caption: caption,
+      isViewOnce: isViewOnce,
+      absoluteExpiresAt: absoluteExpiresAt,
+      key: key,
+      uploadKey: uploadKey,
+    );
+    await _writeOutgoingJob(pending, job);
+    return job;
+  }
+
+  /// Sifreli JSON kaydini ayni dizinde gecici dosyaya yazip atomik olarak
+  /// yerine gecirir; yazma ortasinda cokme olursa mevcut `.pending` bozulmaz.
+  Future<void> _writeEncryptedJsonAtomically(
+    File target,
+    Map<String, Object?> payload,
+  ) async {
+    final encrypted = await _metadataCrypto.encryptStorageJson(
+      jsonEncode(payload),
+    );
+    final temp = File('${target.path}.tmp-${_newId()}');
+    try {
+      await temp.writeAsString(encrypted, flush: true);
+      await temp.rename(target.path);
+    } catch (_) {
+      if (await temp.exists()) {
+        try {
+          await temp.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _writeOutgoingJob(File pending, _OutgoingBlobJob job) =>
+      _writeEncryptedJsonAtomically(pending, job.toJson());
+
+  void _scheduleOutgoingBlobRetry() {
+    if (_closing ||
+        _disposed ||
+        _attachments == null ||
+        _reliableSender == null ||
+        outgoingBlobRetryDelays.isEmpty) {
+      return;
+    }
+    if (_outgoingRetryTimer?.isActive == true) return;
+    final index = _outgoingRetryAttempt < outgoingBlobRetryDelays.length
+        ? _outgoingRetryAttempt
+        : outgoingBlobRetryDelays.length - 1;
+    final delay = outgoingBlobRetryDelays[index];
+    _outgoingRetryAttempt++;
+    _outgoingRetryTimer = Timer(delay, () {
+      _outgoingRetryTimer = null;
+      if (_closing || _disposed) return;
+      _operations.run(
+        'file-transfer.retry-outgoing-blobs',
+        retryPendingOutgoingBlobs(),
+      );
+    });
+  }
+
+  void _cancelOutgoingBlobRetry({bool resetAttempt = false}) {
+    _outgoingRetryTimer?.cancel();
+    _outgoingRetryTimer = null;
+    if (resetAttempt) {
+      _outgoingRetryAttempt = 0;
+    }
+  }
+
+  Future<FileTransferResult?> _executeOutgoingBlob({
+    required _OutgoingBlobJob job,
+    required AttachmentTransport transport,
+    required ReliableSignalSender reliable,
+    required File sealed,
+    required File pending,
+    required bool allowLegacyFallback,
+    bool scheduleRetryOnFailure = true,
+  }) async {
+    if (!_outgoingBlobUploads.add(job.jobId)) {
+      return const FileTransferFailure(
+        'Dosya yuklemesi zaten suruyor',
+        retryable: true,
+      );
+    }
+    var shouldScheduleRetry = false;
     _sendingCount++;
     _publishActivity();
+    _setActiveTransfer(
+      TransferProgress(
+        transferId: job.jobId,
+        chunksTransferred: 0,
+        totalChunks: 1,
+        bytesTransferred: 0,
+        totalBytes: job.fileSize,
+        incoming: false,
+        conversationId: job.recipientId,
+        fileName: job.fileName,
+      ),
+    );
+    Future<void> cleanupLocal() async {
+      if (await sealed.exists()) await sealed.delete();
+      if (await pending.exists()) await pending.delete();
+    }
+
     try {
-      final UploadedAttachment uploaded;
-      final int sealedSize;
-      try {
-        await staging.create(recursive: true);
-        await MediaVault.sealWithKey(key, file, sealed);
-        sealedSize = await sealed.length();
-        uploaded = await transport.upload(sealed);
-      } catch (error, stackTrace) {
-        await _reportFailure('file-transfer.blob-upload', error, stackTrace);
-        return null;
+      UploadedAttachment? uploaded = job.uploaded;
+      if (uploaded == null) {
+        if (!await sealed.exists()) {
+          await cleanupLocal();
+          await _onOutgoingBlobSettled?.call(job.messageId, succeeded: false);
+          return const FileTransferFailure('Sifreli dosya kopyasi bulunamadi');
+        }
+        try {
+          uploaded = await transport.upload(
+            sealed,
+            idempotencyKey: job.uploadKey,
+          );
+          final withUpload = job.withUploaded(uploaded);
+          if (await pending.exists()) {
+            await _writeOutgoingJob(pending, withUpload);
+          }
+          job = withUpload;
+        } on AttachmentTransportException catch (error, stackTrace) {
+          await _reportFailure('file-transfer.blob-upload', error, stackTrace);
+          if (error.unsupported && allowLegacyFallback) {
+            await cleanupLocal();
+            return null;
+          }
+          if (error.isTooLarge) {
+            await cleanupLocal();
+            await _onOutgoingBlobSettled?.call(job.messageId, succeeded: false);
+            return const FileTransferFailure(
+              'Dosya sunucu boyut sinirini asiyor (413)',
+            );
+          }
+          if (error.isLengthRequired) {
+            await cleanupLocal();
+            await _onOutgoingBlobSettled?.call(job.messageId, succeeded: false);
+            return const FileTransferFailure(
+              'Sunucu dosya uzunlugunu dogrulayamadi (411)',
+            );
+          }
+          if (error.isPermanentFailure || error.unsupported) {
+            await cleanupLocal();
+            await _onOutgoingBlobSettled?.call(job.messageId, succeeded: false);
+            return FileTransferFailure(
+              'Dosya yuklemesi reddedildi (${error.statusCode})',
+            );
+          }
+          // Transient server error (408/429/5xx): keep staged blob + pending
+          // marker so retryPendingOutgoingBlobs reuses the same Idempotency-Key.
+          shouldScheduleRetry = scheduleRetryOnFailure;
+          return const FileTransferFailure(
+            'Dosya yuklemesi sirada bekliyor',
+            retryable: true,
+          );
+        } catch (error, stackTrace) {
+          await _reportFailure('file-transfer.blob-upload', error, stackTrace);
+          // Network drop / lost HTTP response / timeout: keep staged blob +
+          // pending marker so retry reuses the same Idempotency-Key and messageId.
+          shouldScheduleRetry = scheduleRetryOnFailure;
+          return const FileTransferFailure(
+            'Dosya yuklemesi sirada bekliyor',
+            retryable: true,
+          );
+        }
       }
-      final safeFileName = sanitizeFileName(fileName);
-      final safeMimeType = _normalizeMimeType(mimeType);
+
       final pointer =
           blobPointerPrefix +
           jsonEncode(<String, Object?>{
             'v': 1,
             'id': uploaded.id,
-            'key': base64Encode(key),
-            'size': sealedSize,
+            'key': base64Encode(job.key),
+            'size': job.sealedSize,
             // Silme jetonu yalniz 1:1'de verilir: tek alici indirip
             // dogrulayinca eki sunucudan siler. Grupta bir uye digerleri
             // indirmeden silebilirdi; orada ek TTL ile silinir.
-            if (!isGroup && uploaded.deleteToken != null)
+            if (!job.isGroup && uploaded.deleteToken != null)
               'del': uploaded.deleteToken,
             'manifest': _PrivateFileManifest(
-              fileName: safeFileName,
-              mimeType: safeMimeType,
-              fileSize: fileSize,
-              caption: caption,
-              isViewOnce: isViewOnce,
-              originalMessageId: messageId,
-              absoluteExpiresAt: absoluteExpiresAt,
+              fileName: job.fileName,
+              mimeType: job.mimeType,
+              fileSize: job.fileSize,
+              caption: job.caption,
+              isViewOnce: job.isViewOnce,
+              originalMessageId: job.messageId,
+              absoluteExpiresAt: job.absoluteExpiresAt,
             ).toJson(),
           });
       final timestamp = DateTime.now();
@@ -990,35 +1329,35 @@ class FileTransferManager {
           soundTag: signal.soundTag,
           suppressPush: signal.suppressPush,
         ),
-        messageId: messageId,
+        messageId: job.messageId,
       );
-      if (isGroup) {
+      if (job.isGroup) {
         // Grup anahtari da isaretci gibi makbuza kadar tutulur; anahtar
         // ulasmadan gelen isaretci cozulemez.
         await distributeGroupSenderKey(
           crypto: _crypto,
-          senderId: localUserId,
-          groupId: recipientId,
-          members: groupMembers,
+          senderId: job.localUserId,
+          groupId: job.recipientId,
+          members: job.groupMembers,
           timestamp: timestamp,
           send: sendReliably,
         );
       }
       // Grupta isaretci bir kez grup oturumuyla sifrelenir; her uyeye
       // yalniz yonlendirme sarmali ayri sifrelenir.
-      final groupEnvelope = isGroup
+      final groupEnvelope = job.isGroup
           ? await _crypto.encryptGroup(
-              senderId: localUserId,
-              groupId: recipientId,
+              senderId: job.localUserId,
+              groupId: job.recipientId,
               plaintext: pointer,
             )
           : null;
-      for (final target in recipients) {
+      for (final target in job.recipients) {
         final envelope = groupEnvelope != null
             ? await _crypto.encryptDirect(
                 recipientId: target,
                 plaintext: encodePrivateGroupRoute(
-                  groupId: recipientId,
+                  groupId: job.recipientId,
                   groupEnvelope: groupEnvelope,
                 ),
               )
@@ -1034,44 +1373,133 @@ class FileTransferManager {
             deliveryId: deliveryId,
             soundTag: remoteSoundTag(
               deliveryId,
-              group: isGroup ? recipientId : null,
+              group: job.isGroup ? job.recipientId : null,
             ),
-            senderId: localUserId,
+            senderId: job.localUserId,
             recipientId: target,
             timestamp: timestamp,
             envelope: envelope,
           ),
         );
       }
+      await cleanupLocal();
+      _outgoingRetryAttempt = 0;
+      await _onOutgoingBlobSettled?.call(job.messageId, succeeded: true);
       _progress.add(
         TransferProgress(
-          transferId: transferId,
+          transferId: job.jobId,
           chunksTransferred: 1,
           totalChunks: 1,
-          bytesTransferred: fileSize,
-          totalBytes: fileSize,
+          bytesTransferred: job.fileSize,
+          totalBytes: job.fileSize,
           incoming: false,
         ),
       );
-      _trace('tx-blob group=$isGroup');
+      _trace('tx-blob group=${job.isGroup}');
       return FileTransferSuccess(
-        transferId: transferId,
-        fileName: safeFileName,
-        mimeType: safeMimeType,
-        fileSize: fileSize,
+        transferId: job.jobId,
+        fileName: job.fileName,
+        mimeType: job.mimeType,
+        fileSize: job.fileSize,
       );
     } catch (error, stackTrace) {
       await _reportFailure('file-transfer.blob-send', error, stackTrace);
-      return FileTransferFailure('Sifreli dosya aktarimi basarisiz: $error');
+      shouldScheduleRetry = scheduleRetryOnFailure;
+      return FileTransferFailure(
+        'Sifreli dosya aktarimi basarisiz: $error',
+        retryable: true,
+      );
     } finally {
       try {
-        if (await sealed.exists()) await sealed.delete();
+        _clearActiveTransfer(job.jobId);
         if (!_progress.isClosed) _progress.add(null);
       } finally {
+        _outgoingBlobUploads.remove(job.jobId);
         _sendingCount--;
         _publishActivity();
       }
+      if (shouldScheduleRetry) {
+        _scheduleOutgoingBlobRetry();
+      }
     }
+  }
+
+  /// Daha once yuklemesi yarida kalan giden ekleri ayni mesaj kimligi ve
+  /// Idempotency-Key ile yeniden dener.
+  Future<void> retryPendingOutgoingBlobs() {
+    final active = _outgoingBlobRetry;
+    if (active != null) return active;
+    var scheduleFollowUp = false;
+    final task = _retryPendingOutgoingBlobs()
+        .then((needsRetry) {
+          scheduleFollowUp = needsRetry;
+        })
+        .whenComplete(() {
+          _outgoingBlobRetry = null;
+          if (scheduleFollowUp && !_closing && !_disposed) {
+            _scheduleOutgoingBlobRetry();
+          }
+        });
+    _outgoingBlobRetry = task;
+    return task;
+  }
+
+  Future<bool> _retryPendingOutgoingBlobs() async {
+    final transport = _attachments;
+    final reliable = _reliableSender;
+    if (transport == null || reliable == null || _closing || _disposed) {
+      return false;
+    }
+    final staging = Directory('${_filesDirectory.path}/outgoing_blobs');
+    if (!await staging.exists()) {
+      _cancelOutgoingBlobRetry(resetAttempt: true);
+      return false;
+    }
+    var hadRetryableFailure = false;
+    var hadAnyPending = false;
+    await for (final entry in staging.list()) {
+      if (entry is! File || !entry.path.endsWith('.pending')) continue;
+      if (_closing || _disposed) return false;
+      hadAnyPending = true;
+      final name = entry.uri.pathSegments.last;
+      final jobId = name.substring(0, name.length - '.pending'.length);
+      if (_outgoingBlobUploads.contains(jobId)) continue;
+      final sealed = File('${staging.path}/$jobId.blob');
+      try {
+        final job = _OutgoingBlobJob.fromJson(
+          (jsonDecode(
+                    await _metadataCrypto.decryptStorageJson(
+                      await entry.readAsString(),
+                    ),
+                  )
+                  as Map)
+              .cast<String, Object?>(),
+        );
+        final result = await _executeOutgoingBlob(
+          job: job,
+          transport: transport,
+          reliable: reliable,
+          sealed: sealed,
+          pending: entry,
+          allowLegacyFallback: false,
+          scheduleRetryOnFailure: false,
+        );
+        if (result is FileTransferFailure && result.retryable) {
+          hadRetryableFailure = true;
+        }
+      } catch (error, stackTrace) {
+        hadRetryableFailure = true;
+        await _reportFailure(
+          'file-transfer.outgoing-blob-retry',
+          error,
+          stackTrace,
+        );
+      }
+    }
+    if (!hadAnyPending || !hadRetryableFailure) {
+      _cancelOutgoingBlobRetry(resetAttempt: true);
+    }
+    return hadRetryableFailure;
   }
 
   /// HTTP ile gelen ekin isaretcisini cozer, eki indirir ve yerel kapla
@@ -1126,16 +1554,11 @@ class FileTransferManager {
         maximumFileSize: maximumFileSize,
       );
       // Cozulmus isaretci (anahtar dahil) diske duz yazilmaz.
-      await pending.writeAsString(
-        await _metadataCrypto.encryptStorageJson(
-          jsonEncode({
-            'pointer': pointer.toJson(),
-            'senderId': signal.senderId,
-            'groupId': groupId,
-          }),
-        ),
-        flush: true,
-      );
+      await _writeEncryptedJsonAtomically(pending, {
+        'pointer': pointer.toJson(),
+        'senderId': signal.senderId,
+        'groupId': groupId,
+      });
       return await _completeBlob(
         transport: transport,
         transferId: transferId,
@@ -1160,78 +1583,165 @@ class FileTransferManager {
     required String? groupId,
     required File sealed,
     required File pending,
+    String? stagedOutputPath,
   }) async {
-    try {
-      Object? lastError;
-      for (final delay in blobDownloadDelays) {
-        if (delay > Duration.zero) await Future<void>.delayed(delay);
-        if (_closing || _disposed) return null;
-        try {
-          await transport.download(
-            pointer.id,
-            sealed,
-            maxBytes: pointer.sealedSize,
-          );
-          lastError = null;
-          break;
-        } on AttachmentTransportException catch (error) {
-          lastError = error;
-          // Silinmis ya da suresi dolmus ek yeniden denenmez.
-          if (error.statusCode == HttpStatus.notFound) break;
-        } catch (error) {
-          lastError = error;
-        }
-      }
-      if (lastError != null) {
-        if (lastError is AttachmentTransportException &&
-            lastError.statusCode == HttpStatus.notFound) {
-          await pending.delete();
-        }
-        throw lastError;
-      }
-      if (await sealed.length() != pointer.sealedSize) {
-        throw const FormatException('Attachment size does not match');
-      }
-      final manifest = pointer.manifest;
-      final receivedDirectory = Directory(
-        '${_filesDirectory.path}/received_files',
-      );
-      await receivedDirectory.create(recursive: true);
-      final output = File(
-        '${receivedDirectory.path}/'
-        '${DateTime.now().millisecondsSinceEpoch}_${manifest.fileName}',
-      );
-      final vault = _vault;
-      // Kap dogrulanamazsa (yanlis anahtar, degistirilmis dosya) hata atilir
-      // ve cikti olusmaz. Bu kalici bir hatadir; yeniden denenmez.
-      try {
-        if (vault != null) {
-          await vault.resealFrom(sealed, pointer.key, output);
-        } else {
-          await MediaVault.openWithKey(pointer.key, sealed, output);
-        }
-      } catch (_) {
-        if (await pending.exists()) await pending.delete();
-        rethrow;
-      }
-      final length = await output.length();
-      final plaintextLength = vault == null
-          ? length
-          : MediaVault.plaintextLength(length);
-      if (plaintextLength != manifest.fileSize) {
-        await output.delete();
-        await pending.delete();
-        throw const FormatException('Attachment content size mismatch');
-      }
-      await pending.delete();
-      final deleteToken = pointer.deleteToken;
+    final messageId = pointer.manifest.originalMessageId?.trim().isNotEmpty == true
+        ? pointer.manifest.originalMessageId!.trim()
+        : 'file-$transferId';
+    final deleteToken = pointer.deleteToken;
+    Future<void> cleanupPendingAndServer() async {
+      if (await pending.exists()) await pending.delete();
       if (groupId == null && deleteToken != null) {
-        // Dosya cihazda dogrulandi; sunucudaki sifreli kopyaya gerek yok.
+        // Dosya cihazda dogrulanip sohbete yazildi; sunucudaki kopya silinebilir.
         _operations.run(
           'file-transfer.blob-delete',
           transport.delete(pointer.id, deleteToken),
         );
       }
+    }
+
+    try {
+      // Crash recovery: if a previous run already inserted the chat message
+      // before deleting `.pending` / the server copy, finish cleanup without
+      // re-downloading or creating a second bubble.
+      final alreadyPersisted =
+          _isIncomingMessagePersisted != null &&
+          await _isIncomingMessagePersisted!(messageId);
+      if (alreadyPersisted) {
+        await cleanupPendingAndServer();
+        return null;
+      }
+
+      final manifest = pointer.manifest;
+      final conversationId = groupId ?? senderId;
+      _setActiveTransfer(
+        TransferProgress(
+          transferId: transferId,
+          chunksTransferred: 0,
+          totalChunks: 1,
+          bytesTransferred: 0,
+          totalBytes: pointer.sealedSize,
+          incoming: true,
+          conversationId: conversationId,
+          fileName: manifest.fileName,
+        ),
+      );
+      final vault = _vault;
+      File? output;
+      if (stagedOutputPath != null && stagedOutputPath.isNotEmpty) {
+        final candidate = File(stagedOutputPath);
+        if (await candidate.exists()) {
+          final length = await candidate.length();
+          final plaintextLength = vault == null
+              ? length
+              : MediaVault.plaintextLength(length);
+          if (plaintextLength == manifest.fileSize) {
+            output = candidate;
+          } else {
+            await candidate.delete();
+          }
+        }
+      }
+
+      if (output == null) {
+        Object? lastError;
+        for (final delay in blobDownloadDelays) {
+          if (delay > Duration.zero) await Future<void>.delayed(delay);
+          if (_closing || _disposed) return null;
+          try {
+            await transport.download(
+              pointer.id,
+              sealed,
+              maxBytes: pointer.sealedSize,
+              onProgress: (receivedBytes) => _setActiveTransfer(
+                TransferProgress(
+                  transferId: transferId,
+                  chunksTransferred: 0,
+                  totalChunks: 1,
+                  bytesTransferred: receivedBytes,
+                  totalBytes: pointer.sealedSize,
+                  incoming: true,
+                  conversationId: conversationId,
+                  fileName: manifest.fileName,
+                ),
+              ),
+            );
+            lastError = null;
+            break;
+          } on AttachmentTransportException catch (error) {
+            lastError = error;
+            // Silinmis ya da suresi dolmus ek yeniden denenmez.
+            if (error.statusCode == HttpStatus.notFound) break;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        if (lastError != null) {
+          if (lastError is AttachmentTransportException &&
+              lastError.statusCode == HttpStatus.notFound) {
+            if (await pending.exists()) await pending.delete();
+          }
+          throw lastError;
+        }
+        if (await sealed.length() != pointer.sealedSize) {
+          throw const FormatException('Attachment size does not match');
+        }
+        final receivedDirectory = Directory(
+          '${_filesDirectory.path}/received_files',
+        );
+        await receivedDirectory.create(recursive: true);
+        final candidate = File(
+          '${receivedDirectory.path}/'
+          '${DateTime.now().millisecondsSinceEpoch}_${manifest.fileName}',
+        );
+        // Kap dogrulanamazsa (yanlis anahtar, degistirilmis dosya) hata atilir
+        // ve cikti olusmaz. Gecici disk/G-C hatasinda `.pending` ve sunucu
+        // kopyasi korunur; kripto/bicim hatasinda kalici olarak silinir.
+        try {
+          if (vault != null) {
+            await vault.resealFrom(sealed, pointer.key, candidate);
+          } else {
+            await MediaVault.openWithKey(pointer.key, sealed, candidate);
+          }
+        } on IOException {
+          if (await candidate.exists()) {
+            try {
+              await candidate.delete();
+            } catch (_) {}
+          }
+          rethrow;
+        } catch (_) {
+          if (await candidate.exists()) {
+            try {
+              await candidate.delete();
+            } catch (_) {}
+          }
+          if (await pending.exists()) await pending.delete();
+          rethrow;
+        }
+        final length = await candidate.length();
+        final plaintextLength = vault == null
+            ? length
+            : MediaVault.plaintextLength(length);
+        if (plaintextLength != manifest.fileSize) {
+          await candidate.delete();
+          if (await pending.exists()) await pending.delete();
+          throw const FormatException('Attachment content size mismatch');
+        }
+        output = candidate;
+        // Record the verified local file path in the encrypted pending marker
+        // before attempting DB persistence so a crash right after verification
+        // recovers cleanly without losing the verified copy.
+        if (await pending.exists()) {
+          await _writeEncryptedJsonAtomically(pending, {
+            'pointer': pointer.toJson(),
+            'senderId': senderId,
+            'groupId': groupId,
+            'stagedOutput': output.path,
+          });
+        }
+      }
+
       final received = ReceivedFile(
         transferId: transferId,
         file: output,
@@ -1246,10 +1756,17 @@ class FileTransferManager {
         groupId: groupId,
       );
       if (_disposed) return received;
+      final persister = _persistIncomingFile;
+      if (persister != null) {
+        await persister(received);
+      }
+      if (_disposed) return received;
+      await cleanupPendingAndServer();
       _trace('rx-blob-complete group=${groupId != null}');
       _receivedFiles.add(received);
       return received;
     } finally {
+      _clearActiveTransfer(transferId);
       if (await sealed.exists()) await sealed.delete();
       _endReceivingActivity(transferId);
     }
@@ -1293,16 +1810,11 @@ class FileTransferManager {
     await staging.create(recursive: true);
     if (!_blobDownloads.contains(transferId) && !await pending.exists()) {
       // Cozulmus isaretci (anahtar dahil) diske duz yazilmaz.
-      await pending.writeAsString(
-        await _metadataCrypto.encryptStorageJson(
-          jsonEncode({
-            'pointer': pointer.toJson(),
-            'senderId': senderId,
-            'groupId': groupId,
-          }),
-        ),
-        flush: true,
-      );
+      await _writeEncryptedJsonAtomically(pending, {
+        'pointer': pointer.toJson(),
+        'senderId': senderId,
+        'groupId': groupId,
+      });
     }
     _operations.run(
       'file-transfer.blob-receive',
@@ -1325,6 +1837,7 @@ class FileTransferManager {
     required String senderId,
     required String? groupId,
     required File pending,
+    String? stagedOutputPath,
   }) async {
     if (_closing || _disposed || !_blobDownloads.add(transferId)) return;
     try {
@@ -1337,6 +1850,7 @@ class FileTransferManager {
         groupId: groupId,
         sealed: File('${pending.parent.path}/$transferId.blob'),
         pending: pending,
+        stagedOutputPath: stagedOutputPath,
       );
     } catch (error, stackTrace) {
       await _reportFailure('file-transfer.blob-receive', error, stackTrace);
@@ -1380,6 +1894,7 @@ class FileTransferManager {
           senderId: stored['senderId'] as String,
           groupId: stored['groupId'] as String?,
           pending: entry,
+          stagedOutputPath: stored['stagedOutput'] as String?,
         );
       } catch (error, stackTrace) {
         await _reportFailure('file-transfer.blob-retry', error, stackTrace);
@@ -1514,6 +2029,7 @@ class FileTransferManager {
   }
 
   Future<void> _dispose() async {
+    _cancelOutgoingBlobRetry(resetAttempt: true);
     await _subscription.cancel();
     await _statusSubscription?.cancel();
     await _operations.close();
@@ -1523,12 +2039,15 @@ class FileTransferManager {
     // Already accepted chunks must publish completion before the persistence
     // subscriber is closed. Reject new work above without suppressing these.
     _disposed = true;
+    _cancelOutgoingBlobRetry(resetAttempt: true);
     for (final timer in _receivingActivity.values) {
       timer.cancel();
     }
     _receivingActivity.clear();
+    _activeTransfers.clear();
     _publishActivity();
     await _progress.close();
+    await _activeTransfersController.close();
     await _receivedFiles.close();
     await _activity.close();
   }
@@ -1848,5 +2367,128 @@ class _BlobPointer {
     'size': sealedSize,
     'manifest': manifest.toJson(),
     if (deleteToken != null) 'del': deleteToken,
+  };
+}
+
+/// Kalici giden ek kuyrugu kaydi (sifreli olarak diske yazilir).
+class _OutgoingBlobJob {
+  const _OutgoingBlobJob({
+    required this.jobId,
+    required this.localUserId,
+    required this.recipientId,
+    required this.isGroup,
+    required this.groupMembers,
+    required this.recipients,
+    required this.messageId,
+    required this.fileName,
+    required this.mimeType,
+    required this.fileSize,
+    required this.sealedSize,
+    required this.caption,
+    required this.isViewOnce,
+    required this.absoluteExpiresAt,
+    required this.key,
+    required this.uploadKey,
+    this.uploaded,
+  });
+
+  final String jobId;
+  final String localUserId;
+  final String recipientId;
+  final bool isGroup;
+  final List<String> groupMembers;
+  final List<String> recipients;
+  final String messageId;
+  final String fileName;
+  final String mimeType;
+  final int fileSize;
+  final int sealedSize;
+  final String? caption;
+  final bool isViewOnce;
+  final DateTime? absoluteExpiresAt;
+  final List<int> key;
+  final String uploadKey;
+  final UploadedAttachment? uploaded;
+
+  _OutgoingBlobJob withUploaded(UploadedAttachment value) => _OutgoingBlobJob(
+    jobId: jobId,
+    localUserId: localUserId,
+    recipientId: recipientId,
+    isGroup: isGroup,
+    groupMembers: groupMembers,
+    recipients: recipients,
+    messageId: messageId,
+    fileName: fileName,
+    mimeType: mimeType,
+    fileSize: fileSize,
+    sealedSize: sealedSize,
+    caption: caption,
+    isViewOnce: isViewOnce,
+    absoluteExpiresAt: absoluteExpiresAt,
+    key: key,
+    uploadKey: uploadKey,
+    uploaded: value,
+  );
+
+  factory _OutgoingBlobJob.fromJson(Map<String, Object?> json) {
+    final uploadedMap = json['uploaded'] as Map?;
+    final uploaded = uploadedMap == null
+        ? null
+        : UploadedAttachment(
+            uploadedMap['id'] as String,
+            deleteToken: uploadedMap['del'] as String?,
+          );
+    final rawExpires = json['expiresAt'] as num?;
+    return _OutgoingBlobJob(
+      jobId: json['jobId'] as String,
+      localUserId: json['localUserId'] as String,
+      recipientId: json['recipientId'] as String,
+      isGroup: json['isGroup'] as bool? ?? false,
+      groupMembers: (json['groupMembers'] as List? ?? const [])
+          .cast<String>()
+          .toList(growable: false),
+      recipients: (json['recipients'] as List).cast<String>().toList(
+        growable: false,
+      ),
+      messageId: json['messageId'] as String,
+      fileName: json['fileName'] as String,
+      mimeType: json['mimeType'] as String,
+      fileSize: (json['fileSize'] as num).toInt(),
+      sealedSize: (json['sealedSize'] as num).toInt(),
+      caption: json['caption'] as String?,
+      isViewOnce: json['isViewOnce'] as bool? ?? false,
+      absoluteExpiresAt: rawExpires == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(rawExpires.toInt()),
+      key: base64Decode(json['key'] as String),
+      uploadKey: json['uploadKey'] as String,
+      uploaded: uploaded,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'v': 1,
+    'jobId': jobId,
+    'localUserId': localUserId,
+    'recipientId': recipientId,
+    'isGroup': isGroup,
+    'groupMembers': groupMembers,
+    'recipients': recipients,
+    'messageId': messageId,
+    'fileName': fileName,
+    'mimeType': mimeType,
+    'fileSize': fileSize,
+    'sealedSize': sealedSize,
+    if (caption != null) 'caption': caption,
+    'isViewOnce': isViewOnce,
+    if (absoluteExpiresAt != null)
+      'expiresAt': absoluteExpiresAt!.millisecondsSinceEpoch,
+    'key': base64Encode(key),
+    'uploadKey': uploadKey,
+    if (uploaded != null)
+      'uploaded': {
+        'id': uploaded!.id,
+        if (uploaded!.deleteToken != null) 'del': uploaded!.deleteToken,
+      },
   };
 }

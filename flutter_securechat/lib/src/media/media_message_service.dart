@@ -90,6 +90,7 @@ class MediaMessageService {
   bool _closed = false;
   final _activeViewOnce = <String>{};
   final _purgingViewOnce = <String>{};
+  final _handledDirectly = <String>{};
 
   void start() {
     if (_closed) throw StateError('Media message service is closed');
@@ -99,13 +100,57 @@ class MediaMessageService {
         cleanupViewedOnceMedia(),
       );
     }
+    try {
+      _transfers.setIncomingFilePersistence(
+        persist: _persistIncomingDirectly,
+        isPersisted: _isIncomingMessagePersisted,
+        onOutgoingBlobSettled: _onOutgoingBlobSettled,
+      );
+    } on NoSuchMethodError {
+      // Minimal test fakes only implement receivedFiles.
+    }
     _receivedSubscription ??= _transfers.receivedFiles.listen((received) {
-      // Replays can use different transfer IDs; serialize the message-ID
-      // deduplication and unread update, not just chunk assembly.
-      final pending = _incomingTail.then((_) => _persistIncoming(received));
-      _incomingTail = pending.then<void>((_) {}, onError: (_, _) {});
+      if (_handledDirectly.remove(received.transferId)) return;
+      final pending = _enqueuePersistIncoming(received);
       _operations.run('media-message.persist-incoming', pending);
     });
+  }
+
+  Future<void> _persistIncomingDirectly(ReceivedFile received) async {
+    _handledDirectly.add(received.transferId);
+    try {
+      await _enqueuePersistIncoming(received);
+    } catch (_) {
+      _handledDirectly.remove(received.transferId);
+      rethrow;
+    }
+  }
+
+  Future<void> _onOutgoingBlobSettled(
+    String messageId, {
+    required bool succeeded,
+  }) async {
+    final existing = await _database.messages.getById(messageId);
+    if (existing == null) return;
+    if (existing.status != StorageMessageStatus.sending &&
+        existing.status != StorageMessageStatus.failed) {
+      return;
+    }
+    await _database.messages.updateStatus(
+      messageId,
+      succeeded ? StorageMessageStatus.sent : StorageMessageStatus.failed,
+    );
+  }
+
+  Future<bool> _isIncomingMessagePersisted(String messageId) async =>
+      await _database.messages.getById(messageId) != null;
+
+  Future<void> _enqueuePersistIncoming(ReceivedFile received) {
+    // Replays can use different transfer IDs; serialize the message-ID
+    // deduplication and unread update, not just chunk assembly.
+    final pending = _incomingTail.then((_) => _persistIncoming(received));
+    _incomingTail = pending.then<void>((_) {}, onError: (_, _) {});
+    return pending;
   }
 
   Future<void> close() {
@@ -118,6 +163,16 @@ class MediaMessageService {
   }
 
   Future<void> _close() async {
+    try {
+      _transfers.setIncomingFilePersistence(
+        persist: null,
+        isPersisted: null,
+        onOutgoingBlobSettled: null,
+      );
+    } on NoSuchMethodError {
+      // Minimal test fakes only implement receivedFiles.
+    }
+    _handledDirectly.clear();
     await _receivedSubscription?.cancel();
     _receivedSubscription = null;
     _activeViewOnce.clear();
@@ -237,12 +292,19 @@ class MediaMessageService {
         await _vault?.sealInPlace(retained);
       }
       // Persist before transfer so a fast delivery receipt cannot be lost.
-      await _database.messages.updateStatusIfSending(
-        messageId,
-        result is FileTransferSuccess
-            ? StorageMessageStatus.sent
-            : StorageMessageStatus.failed,
-      );
+      // When a retryable upload stays in the persistent outgoing blob queue,
+      // leave the message in `sending` until retryPendingOutgoingBlobs settles it.
+      if (result is FileTransferSuccess) {
+        await _database.messages.updateStatusIfSending(
+          messageId,
+          StorageMessageStatus.sent,
+        );
+      } else if (result is FileTransferFailure && !result.retryable) {
+        await _database.messages.updateStatusIfSending(
+          messageId,
+          StorageMessageStatus.failed,
+        );
+      }
       outcomes.add(MediaSendOutcome(attachment: attachment, result: result));
     }
     return outcomes;
@@ -469,7 +531,20 @@ class MediaMessageService {
     final messageId = received.originalMessageId?.trim().isNotEmpty == true
         ? received.originalMessageId!.trim()
         : 'file-${received.transferId}';
-    if (await _database.messages.getById(messageId) != null) return;
+    final existing = await _database.messages.getById(messageId);
+    if (existing != null) {
+      final parts = existing.content.split('|');
+      final existingPath = parts.length > 3 ? parts[3] : '';
+      if (existingPath != received.file.absolute.path &&
+          await received.file.exists()) {
+        try {
+          await received.file.delete();
+        } on FileSystemException {
+          // Redundant file already gone.
+        }
+      }
+      return;
+    }
     var conversation = await _database.conversations.getById(conversationId);
     if (conversation == null) {
       conversation = ConversationEntity(

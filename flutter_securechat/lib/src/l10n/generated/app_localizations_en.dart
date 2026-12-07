@@ -2688,4 +2688,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get startup_share_failed =>
       'The diagnostic report could not be shared.';
+
+  @override
+  String get file_receiving_banner => 'Downloading file…';
+
+  @override
+  String get file_sending_banner => 'Sending file…';
 }

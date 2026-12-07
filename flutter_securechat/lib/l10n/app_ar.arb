@@ -816,5 +816,7 @@
   "startup_slow": "يستغرق بدء التطبيق وقتًا أطول من المتوقع…",
   "startup_reopen": "أغلق التطبيق وأعد فتحه. إذا استمرت المشكلة، شارك تقرير التشخيص.",
   "startup_share_report": "مشاركة تقرير التشخيص",
-  "startup_share_failed": "تعذرت مشاركة تقرير التشخيص."
+  "startup_share_failed": "تعذرت مشاركة تقرير التشخيص.",
+  "file_receiving_banner": "جارٍ تنزيل الملف…",
+  "file_sending_banner": "جارٍ إرسال الملف…"
 }

@@ -2682,4 +2682,10 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get startup_share_failed => 'تعذرت مشاركة تقرير التشخيص.';
+
+  @override
+  String get file_receiving_banner => 'جارٍ تنزيل الملف…';
+
+  @override
+  String get file_sending_banner => 'جارٍ إرسال الملف…';
 }

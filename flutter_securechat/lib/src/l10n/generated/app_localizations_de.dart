@@ -2732,4 +2732,10 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get startup_share_failed =>
       'Der Diagnosebericht konnte nicht geteilt werden.';
+
+  @override
+  String get file_receiving_banner => 'Datei wird heruntergeladen…';
+
+  @override
+  String get file_sending_banner => 'Datei wird gesendet…';
 }

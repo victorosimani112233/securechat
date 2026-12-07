@@ -1210,5 +1210,7 @@
   "startup_slow": "Starting is taking longer than expected…",
   "startup_reopen": "Close and reopen the app. If the problem continues, share the diagnostic report.",
   "startup_share_report": "Share diagnostic report",
-  "startup_share_failed": "The diagnostic report could not be shared."
+  "startup_share_failed": "The diagnostic report could not be shared.",
+  "file_receiving_banner": "Downloading file…",
+  "file_sending_banner": "Sending file…"
 }

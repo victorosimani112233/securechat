@@ -4883,6 +4883,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The diagnostic report could not be shared.'**
   String get startup_share_failed;
+
+  /// No description provided for @file_receiving_banner.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading file…'**
+  String get file_receiving_banner;
+
+  /// No description provided for @file_sending_banner.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending file…'**
+  String get file_sending_banner;
 }
 
 class _AppLocalizationsDelegate

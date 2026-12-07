@@ -8,10 +8,18 @@ import 'dart:io';
 /// anahtar ve dosya bilgisi uctan uca sifreli isaretcide gider.
 abstract interface class AttachmentTransport {
   /// Muhurlu dosyayi yukler; sunucunun verdigi kimligi dondurur.
-  Future<UploadedAttachment> upload(File sealed);
+  ///
+  /// [idempotencyKey] ayni mesajin yeniden denemesinde sunucunun ikinci bir
+  /// ek olusturmadan ilk kimligi dondurmesini saglar.
+  Future<UploadedAttachment> upload(File sealed, {String? idempotencyKey});
 
   /// Eki [target]'a indirir; [maxBytes]'tan buyukse vazgecer.
-  Future<void> download(String id, File target, {required int maxBytes});
+  Future<void> download(
+    String id,
+    File target, {
+    required int maxBytes,
+    void Function(int receivedBytes)? onProgress,
+  });
 
   /// Eki suresi dolmadan siler. Ek zaten yoksa sessizce biter.
   Future<void> delete(String id, String deleteToken);
@@ -33,13 +41,28 @@ class AttachmentTransportException implements Exception {
   final String message;
   final int? statusCode;
 
-  /// Sunucu bu yolu desteklemiyor ya da eki kabul etmiyor (eski sunucu,
-  /// cok buyuk dosya). Gonderen eski parcali yola donebilir.
+  /// Sunucu ek ucunu hic desteklemiyor (eski sunucu: 404/405). Yalniz bu
+  /// durumda gonderen eski parcali WebSocket yoluna donebilir.
   bool get unsupported =>
       statusCode == HttpStatus.notFound ||
-      statusCode == HttpStatus.methodNotAllowed ||
-      statusCode == HttpStatus.requestEntityTooLarge ||
-      statusCode == HttpStatus.lengthRequired;
+      statusCode == HttpStatus.methodNotAllowed;
+
+  /// Sunucu dosya boyut sinirini astigi icin kalici olarak reddetti (413).
+  bool get isTooLarge => statusCode == HttpStatus.requestEntityTooLarge;
+
+  /// Sunucu Content-Length eksik/gecersiz oldugu icin reddetti (411).
+  bool get isLengthRequired => statusCode == HttpStatus.lengthRequired;
+
+  /// Tekrar denemekle ya da parcali yola dusmekle duzelmeyecek kalici istemci hatasi.
+  bool get isPermanentFailure =>
+      isTooLarge ||
+      isLengthRequired ||
+      statusCode == HttpStatus.badRequest ||
+      statusCode == HttpStatus.unauthorized ||
+      statusCode == HttpStatus.forbidden;
+
+  /// Gecici ag veya sunucu hatasi: ayni gonderim yeniden denenebilir.
+  bool get isRetryable => !unsupported && !isPermanentFailure;
 
   @override
   String toString() => 'AttachmentTransportException($statusCode): $message';
@@ -53,6 +76,9 @@ const blobPointerPrefix = 'BLOBPTR:v1:';
 
 /// Erken silme jetonunun tasindigi baslik.
 const attachmentDeleteTokenHeader = 'X-Attachment-Delete-Token';
+
+/// Yukleme tekrar denemelerinde cift ek olusmasini onleyen baslik.
+const attachmentIdempotencyKeyHeader = 'Idempotency-Key';
 
 /// Ek kimligi: sunucunun urettigi 256 bitlik base64url deger.
 bool isAttachmentId(String value) =>
@@ -77,7 +103,8 @@ class HttpAttachmentTransport implements AttachmentTransport {
   static const _timeout = Duration(seconds: 30);
 
   @override
-  Future<UploadedAttachment> upload(File sealed) => _withAuth((token) async {
+  Future<UploadedAttachment> upload(File sealed, {String? idempotencyKey}) =>
+      _withAuth((token) async {
     final length = await sealed.length();
     final request = await _client
         .postUrl(_baseUri.resolve('/api/v1/attachments'))
@@ -86,6 +113,9 @@ class HttpAttachmentTransport implements AttachmentTransport {
       ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
       ..contentType = ContentType.binary
       ..contentLength = length;
+    if (idempotencyKey != null && isAttachmentId(idempotencyKey)) {
+      request.headers.set(attachmentIdempotencyKeyHeader, idempotencyKey);
+    }
     await request.addStream(sealed.openRead());
     final response = await request.close().timeout(const Duration(minutes: 5));
     final body = await utf8.decoder.bind(response).join().timeout(_timeout);
@@ -135,7 +165,12 @@ class HttpAttachmentTransport implements AttachmentTransport {
   }
 
   @override
-  Future<void> download(String id, File target, {required int maxBytes}) {
+  Future<void> download(
+    String id,
+    File target, {
+    required int maxBytes,
+    void Function(int receivedBytes)? onProgress,
+  }) {
     if (!isAttachmentId(id)) {
       throw const AttachmentTransportException('invalid attachment id');
     }
@@ -166,6 +201,7 @@ class HttpAttachmentTransport implements AttachmentTransport {
             throw const AttachmentTransportException('attachment too large');
           }
           sink.add(chunk);
+          onProgress?.call(received);
         }
         await sink.close();
       } catch (_) {

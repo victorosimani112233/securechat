@@ -4,6 +4,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.core.isEmpty
 import io.ktor.utils.io.core.readBytes
 import io.ktor.utils.io.readRemaining
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -13,6 +14,10 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
@@ -45,6 +50,9 @@ class AttachmentStore(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val random = SecureRandom()
+    private val idempotencyLock = Any()
+    private data class IdempotentUpload(val stored: Stored, val createdAt: Long)
+    private val idempotentUploads = ConcurrentHashMap<String, IdempotentUpload>()
 
     init {
         Files.createDirectories(directory)
@@ -57,6 +65,49 @@ class AttachmentStore(
 
     /** Yuklenen ekin kimligi ve tek seferlik silme jetonu. */
     data class Stored(val id: String, val deleteToken: String)
+
+    /** Kullanici kimligini diske/bellege acik yazmadan idempotency kapsami uretir. */
+    fun idempotencyScope(userId: String, idempotencyKey: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$userId\u0000$idempotencyKey".toByteArray(Charsets.UTF_8))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    /** Ayni idempotency anahtariyla daha once yuklenmis ve hala gecerli ek. */
+    fun findIdempotent(userId: String, idempotencyKey: String): Stored? {
+        val scope = idempotencyScope(userId, idempotencyKey)
+        val cached = idempotentUploads[scope]
+        if (cached != null) {
+            if (file(cached.stored.id) != null) return cached.stored
+            idempotentUploads.remove(scope, cached)
+            runCatching { Files.deleteIfExists(idempotencyFile(scope)) }
+            return null
+        }
+        val persisted = readIdempotentFromDisk(scope, userId, idempotencyKey) ?: return null
+        idempotentUploads.putIfAbsent(scope, IdempotentUpload(persisted, now()))
+        return persisted
+    }
+
+    /**
+     * Yuklemeyi idempotency anahtariyla kalici olarak iliskilendirir.
+     * Sunucu yeniden baslasa da ayni anahtar ilk eki doner; eszamanli bir
+     * tekrar daha once kazandiysa yeni yedek kopya silinir.
+     */
+    fun rememberIdempotent(userId: String, idempotencyKey: String, stored: Stored): Stored {
+        val scope = idempotencyScope(userId, idempotencyKey)
+        return synchronized(idempotencyLock) {
+            val existing = findIdempotent(userId, idempotencyKey)
+            if (existing != null) {
+                if (existing.id != stored.id) {
+                    delete(stored.id, stored.deleteToken)
+                }
+                return@synchronized existing
+            }
+            writeIdempotentToDisk(scope, userId, idempotencyKey, stored)
+            idempotentUploads[scope] = IdempotentUpload(stored, now())
+            stored
+        }
+    }
 
     /**
      * Govdeyi diske akitarak yazar; tam [declaredLength] bayt gelmezse ya da
@@ -147,11 +198,15 @@ class AttachmentStore(
                     name.endsWith(".owner") ->
                         !Files.exists(directory.resolve(name.removeSuffix(".owner") + ".blob")) &&
                             now() - Files.getLastModifiedTime(path).toMillis() > PARTIAL_TTL_MILLIS
+                    name.endsWith(".idemp") -> isStaleIdempotencyMarker(path)
+                    name.endsWith(".idemp.tmp") ->
+                        now() - Files.getLastModifiedTime(path).toMillis() > PARTIAL_TTL_MILLIS
                     else -> false
                 }
                 if (stale && runCatching { Files.deleteIfExists(path) }.getOrDefault(false)) removed++
             }
         }
+        idempotentUploads.entries.removeIf { (_, entry) -> file(entry.stored.id) == null }
         if (removed > 0) attachmentLog.info("[Attachment] Expired attachments removed: {}", removed)
         return removed
     }
@@ -163,6 +218,121 @@ class AttachmentStore(
     private fun tokenDigest(token: String): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.US_ASCII))
 
+    private fun idempotencyFile(scope: String): Path = directory.resolve("$scope.idemp")
+
+    private fun idempotencySealKey(userId: String, idempotencyKey: String): SecretKeySpec {
+        val keyBytes = MessageDigest.getInstance("SHA-256")
+            .digest("idemp-seal\u0000$userId\u0000$idempotencyKey".toByteArray(Charsets.UTF_8))
+        return SecretKeySpec(keyBytes, "AES")
+    }
+
+    private fun sealDeleteToken(
+        scope: String,
+        id: String,
+        userId: String,
+        idempotencyKey: String,
+        deleteToken: String,
+    ): String {
+        val iv = ByteArray(GCM_IV_BYTES).also(random::nextBytes)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.ENCRYPT_MODE,
+            idempotencySealKey(userId, idempotencyKey),
+            GCMParameterSpec(GCM_TAG_BITS, iv),
+        )
+        cipher.updateAAD("$scope\u0000$id".toByteArray(Charsets.US_ASCII))
+        val ciphertext = cipher.doFinal(deleteToken.toByteArray(Charsets.US_ASCII))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(iv + ciphertext)
+    }
+
+    private fun openDeleteToken(
+        scope: String,
+        id: String,
+        userId: String,
+        idempotencyKey: String,
+        sealed: String,
+    ): String? {
+        val raw = runCatching { Base64.getUrlDecoder().decode(sealed) }.getOrNull() ?: return null
+        if (raw.size <= GCM_IV_BYTES + GCM_TAG_BYTES) return null
+        val iv = raw.copyOfRange(0, GCM_IV_BYTES)
+        val ciphertext = raw.copyOfRange(GCM_IV_BYTES, raw.size)
+        val plain = runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                idempotencySealKey(userId, idempotencyKey),
+                GCMParameterSpec(GCM_TAG_BITS, iv),
+            )
+            cipher.updateAAD("$scope\u0000$id".toByteArray(Charsets.US_ASCII))
+            cipher.doFinal(ciphertext)
+        }.getOrNull() ?: return null
+        val token = String(plain, Charsets.US_ASCII)
+        return token.takeIf(::isValidId)
+    }
+
+    private fun readIdempotentFromDisk(scope: String, userId: String, idempotencyKey: String): Stored? {
+        val path = idempotencyFile(scope)
+        if (!Files.isRegularFile(path)) return null
+        val lines = runCatching { Files.readAllLines(path, Charsets.US_ASCII) }.getOrNull()
+        if (lines == null || lines.size < 2) {
+            runCatching { Files.deleteIfExists(path) }
+            return null
+        }
+        val id = lines[0]
+        if (!isValidId(id) || file(id) == null) {
+            runCatching { Files.deleteIfExists(path) }
+            return null
+        }
+        val deleteToken = openDeleteToken(scope, id, userId, idempotencyKey, lines[1])
+        if (deleteToken == null) {
+            runCatching { Files.deleteIfExists(path) }
+            return null
+        }
+        val owner = runCatching { Files.readAllBytes(directory.resolve("$id.owner")) }.getOrNull()
+        if (owner == null || !MessageDigest.isEqual(owner, tokenDigest(deleteToken))) {
+            runCatching { Files.deleteIfExists(path) }
+            return null
+        }
+        return Stored(id, deleteToken)
+    }
+
+    private fun writeIdempotentToDisk(
+        scope: String,
+        userId: String,
+        idempotencyKey: String,
+        stored: Stored,
+    ) {
+        val sealedToken = sealDeleteToken(scope, stored.id, userId, idempotencyKey, stored.deleteToken)
+        val content = "${stored.id}\n$sealedToken\n".toByteArray(Charsets.US_ASCII)
+        val temp = directory.resolve("$scope.${newId()}.idemp.tmp")
+        val target = idempotencyFile(scope)
+        try {
+            Files.write(temp, content, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+            try {
+                Files.move(
+                    temp,
+                    target,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (error: Throwable) {
+            runCatching { Files.deleteIfExists(temp) }
+            throw error
+        }
+    }
+
+    private fun isStaleIdempotencyMarker(path: Path): Boolean {
+        val id = runCatching {
+            Files.newBufferedReader(path, Charsets.US_ASCII).use { it.readLine() }
+        }.getOrNull()
+        if (id == null || !isValidId(id)) return true
+        val blob = directory.resolve("$id.blob")
+        return !Files.isRegularFile(blob) || expired(blob)
+    }
+
     private fun newId(): String {
         val bytes = ByteArray(32).also(random::nextBytes)
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
@@ -173,6 +343,9 @@ class AttachmentStore(
         const val MAX_BYTES = 110L * 1024 * 1024
         private const val CHUNK_BYTES = 64L * 1024
         private const val PARTIAL_TTL_MILLIS = 60 * 60 * 1000L
+        private const val GCM_IV_BYTES = 12
+        private const val GCM_TAG_BYTES = 16
+        private const val GCM_TAG_BITS = 128
         private val ID_PATTERN = Regex("^[A-Za-z0-9_-]{43}$")
 
         /** Ortamdan: `ATTACHMENT_DIR`, `ATTACHMENT_TTL_HOURS` (1..720, varsayilan 168). */

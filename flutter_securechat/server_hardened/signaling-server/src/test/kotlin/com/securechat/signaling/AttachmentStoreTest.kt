@@ -93,4 +93,53 @@ class AttachmentStoreTest {
         assertNull(store.file("a".repeat(43)))
         assertFalse(store.isValidId("a/" + "b".repeat(41)))
     }
+
+    @Test
+    fun `idempotent upload returns the first attachment and removes concurrent duplicate`() = runBlocking {
+        val key = "k".repeat(43)
+        val first = store.write(ByteReadChannel(ByteArray(32)), 32)
+        assertEquals(first, store.rememberIdempotent("user-1", key, first))
+        assertEquals(first, store.findIdempotent("user-1", key))
+
+        // Different user with the same key does not collide.
+        assertNull(store.findIdempotent("user-2", key))
+
+        // A concurrent duplicate write for the same scope is discarded in favor of first.
+        val duplicate = store.write(ByteReadChannel(ByteArray(32)), 32)
+        assertEquals(first, store.rememberIdempotent("user-1", key, duplicate))
+        assertNull(store.file(duplicate.id))
+        assertNotNull(store.file(first.id))
+    }
+
+    @Test
+    fun `idempotent upload survives server restart on the same directory without storing plaintext token`() = runBlocking {
+        val key = "r".repeat(43)
+        val first = store.write(ByteReadChannel(ByteArray(48)), 48)
+        assertEquals(first, store.rememberIdempotent("user-restart", key, first))
+
+        // Plaintext deleteToken and raw userId must never appear in the persisted marker.
+        val scope = store.idempotencyScope("user-restart", key)
+        val markerPath = directory.resolve("$scope.idemp")
+        assertTrue(Files.isRegularFile(markerPath))
+        val markerText = Files.readString(markerPath, Charsets.US_ASCII)
+        assertFalse(markerText.contains(first.deleteToken))
+        assertFalse(markerText.contains("user-restart"))
+
+        // Reopen a brand-new AttachmentStore on the same directory (simulating server restart).
+        val restarted = AttachmentStore(directory, ttlMillis = 60_000L, maxBytes = 1024) { clock }
+        assertEquals(first, restarted.findIdempotent("user-restart", key))
+        assertNull(restarted.findIdempotent("other-user", key))
+
+        // A retry writing a duplicate after restart converges onto the original attachment.
+        val duplicate = restarted.write(ByteReadChannel(ByteArray(48)), 48)
+        assertEquals(first, restarted.rememberIdempotent("user-restart", key, duplicate))
+        assertNull(restarted.file(duplicate.id))
+        assertNotNull(restarted.file(first.id))
+
+        // Once expired, purgeExpired removes both the blob and its stale .idemp marker.
+        Files.setLastModifiedTime(restarted.file(first.id)!!, FileTime.fromMillis(clock - 120_000))
+        assertTrue(restarted.purgeExpired() >= 2)
+        assertFalse(Files.exists(markerPath))
+        assertNull(restarted.findIdempotent("user-restart", key))
+    }
 }

@@ -36,6 +36,7 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
   final _caption = TextEditingController();
   final _page = PageController();
   var _currentPage = 0;
+  var _submitted = false;
   late var _viewOnce = widget.initialViewOnce && _viewOnceAllowed;
 
   /// Tek gosterim yalniz uygulama icinde gosterilebilen turlerde mumkun
@@ -177,14 +178,19 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
                   IconButton.filled(
                     key: const Key('media-send'),
                     tooltip: context.l10n.send,
-                    onPressed: () => Navigator.pop(
-                      context,
-                      MediaSendRequest(
-                        attachments: widget.attachments,
-                        caption: _caption.text.trim(),
-                        isViewOnce: _viewOnce && _viewOnceAllowed,
-                      ),
-                    ),
+                    onPressed: _submitted
+                        ? null
+                        : () {
+                            setState(() => _submitted = true);
+                            Navigator.pop(
+                              context,
+                              MediaSendRequest(
+                                attachments: widget.attachments,
+                                caption: _caption.text.trim(),
+                                isViewOnce: _viewOnce && _viewOnceAllowed,
+                              ),
+                            );
+                          },
                     icon: const Icon(Icons.send),
                   ),
                 ],
