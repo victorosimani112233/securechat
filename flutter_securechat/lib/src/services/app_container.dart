@@ -915,6 +915,7 @@ class AppContainer {
       );
       final fileTransfers = FileTransferManager(
         signaling: signaling,
+        currentAccount: () => session.userId,
         crypto: crypto,
         filesDirectory: mediaDirectory,
         metadataCrypto: storageCrypto,
@@ -925,6 +926,7 @@ class AppContainer {
         attachments: HttpAttachmentTransport(
           baseUri: Uri.parse(config.apiBaseUrl),
           client: httpClients.create(),
+          currentAccount: () => session.userId,
           accessToken: () async => session.accessToken,
           refreshAccessToken: () async => refreshAuthenticatedSession?.call(),
         ),
@@ -935,6 +937,7 @@ class AppContainer {
       blobReceiver = fileTransfers;
       resources.register('file-transfer-manager', fileTransfers.dispose);
       final mediaMessages = MediaMessageService(
+        sendDeliveredReceipt: incomingMessages.sendDeliveredReceipt,
         viewOnceReceipts: ViewOnceReceipts(
           session: session,
           crypto: crypto,
@@ -1039,7 +1042,10 @@ class AppContainer {
                     .permissionGranted,
         ),
       );
-      final stuckMessageRecovery = StuckMessageRecovery(database);
+      final stuckMessageRecovery = StuckMessageRecovery(
+        database,
+        hasPendingAttachment: fileTransfers.hasPendingOutgoingAttachment,
+      );
       final backgroundRuntime = AppBackgroundRuntime(
         scheduledMessages: scheduledMessages,
         timerUpdates: timerUpdates,

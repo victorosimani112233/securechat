@@ -53,6 +53,7 @@ class TransferProgress {
     required this.totalBytes,
     required this.incoming,
     this.conversationId,
+    this.messageId,
     this.fileName,
   });
   final String transferId;
@@ -62,6 +63,7 @@ class TransferProgress {
   final int totalBytes;
   final bool incoming;
   final String? conversationId;
+  final String? messageId;
   final String? fileName;
 
   int get percent => totalBytes == 0
@@ -111,6 +113,7 @@ class FileTransferManager {
     required SignalingService signaling,
     required CryptoService crypto,
     required Directory filesDirectory,
+    String? Function()? currentAccount,
     this.chunkSize = 128 * 1024,
     this.maximumFileSize = 100 * 1024 * 1024,
     this.staleTransferAge = const Duration(minutes: 10),
@@ -134,7 +137,8 @@ class FileTransferManager {
       Duration(seconds: 30),
       Duration(minutes: 1),
     ],
-  }) : _signaling = signaling,
+  }) : _currentAccount = currentAccount ?? (() => signaling.currentUserId),
+       _signaling = signaling,
        _vault = vault,
        _attachments = attachments,
        _canReceiveBlobs = canReceiveBlobs,
@@ -216,6 +220,7 @@ class FileTransferManager {
   }
 
   final SignalingService _signaling;
+  final String? Function() _currentAccount;
   final CryptoService _crypto;
   final Directory _filesDirectory;
   final GroupRoutingResolver? _groupRoutingResolver;
@@ -308,6 +313,12 @@ class FileTransferManager {
       );
 
   void _setActiveTransfer(TransferProgress progress) {
+    final previous = _activeTransfers[progress.transferId];
+    if (previous != null &&
+        previous.percent == progress.percent &&
+        previous.totalBytes == progress.totalBytes &&
+        (previous.bytesTransferred == 0) == (progress.bytesTransferred == 0))
+      return;
     _activeTransfers[progress.transferId] = progress;
     if (!_progress.isClosed) _progress.add(progress);
     if (!_activeTransfersController.isClosed) {
@@ -325,6 +336,7 @@ class FileTransferManager {
       );
     }
   }
+
   Stream<bool> get activity => _activity.stream;
   bool get hasActiveTransfers =>
       _sendingCount > 0 || _receivingActivity.isNotEmpty;
@@ -597,9 +609,12 @@ class FileTransferManager {
             'Dosya gonderilemedi (parca ${index + 1}/$totalChunks)',
           );
         }
-        _progress.add(
+        _setActiveTransfer(
           TransferProgress(
             transferId: transferId,
+            conversationId: recipientId,
+            messageId: originalMessageId,
+            fileName: safeFileName,
             chunksTransferred: index + 1,
             totalChunks: totalChunks,
             bytesTransferred: bytesSent,
@@ -629,6 +644,7 @@ class FileTransferManager {
       return FileTransferFailure('Sifreli dosya aktarimi basarisiz: $error');
     } finally {
       try {
+        _clearActiveTransfer(transferId);
         await reader.close();
         if (!_progress.isClosed) _progress.add(null);
       } finally {
@@ -1024,7 +1040,7 @@ class FileTransferManager {
         : {recipientId};
     if (recipients.isEmpty || !await capable(recipients)) return null;
 
-    final jobId = 'ob-${sha256.convert(utf8.encode(messageId))}';
+    final jobId = _outgoingJobId(messageId);
     final staging = Directory('${_filesDirectory.path}/outgoing_blobs');
     final sealed = File('${staging.path}/$jobId.blob');
     final pending = File('${staging.path}/$jobId.pending');
@@ -1093,6 +1109,17 @@ class FileTransferManager {
       pending: pending,
       allowLegacyFallback: true,
     );
+  }
+
+  static String _outgoingJobId(String messageId) =>
+      'ob-${sha256.convert(utf8.encode(messageId))}';
+
+  /// A staged upload can remain in the queue across a process or network restart.
+  Future<bool> hasPendingOutgoingAttachment(String messageId) {
+    final jobId = _outgoingJobId(messageId);
+    return File(
+      '${_filesDirectory.path}/outgoing_blobs/$jobId.pending',
+    ).exists();
   }
 
   Future<_OutgoingBlobJob> _stageOutgoingBlob({
@@ -1178,6 +1205,9 @@ class FileTransferManager {
         ? _outgoingRetryAttempt
         : outgoingBlobRetryDelays.length - 1;
     final delay = outgoingBlobRetryDelays[index];
+    if (const bool.fromEnvironment('SECURECHAT_ATTACHMENT_RESUME_TRACE')) {
+      debugPrint('SC-ATTACHMENT retry delayMs=${delay.inMilliseconds}');
+    }
     _outgoingRetryAttempt++;
     _outgoingRetryTimer = Timer(delay, () {
       _outgoingRetryTimer = null;
@@ -1206,6 +1236,12 @@ class FileTransferManager {
     required bool allowLegacyFallback,
     bool scheduleRetryOnFailure = true,
   }) async {
+    if (_currentAccount() != job.localUserId) {
+      return const FileTransferFailure(
+        'Gonderen oturumu degisti',
+        retryable: true,
+      );
+    }
     if (!_outgoingBlobUploads.add(job.jobId)) {
       return const FileTransferFailure(
         'Dosya yuklemesi zaten suruyor',
@@ -1215,18 +1251,23 @@ class FileTransferManager {
     var shouldScheduleRetry = false;
     _sendingCount++;
     _publishActivity();
-    _setActiveTransfer(
-      TransferProgress(
-        transferId: job.jobId,
-        chunksTransferred: 0,
-        totalChunks: 1,
-        bytesTransferred: 0,
-        totalBytes: job.fileSize,
-        incoming: false,
-        conversationId: job.recipientId,
-        fileName: job.fileName,
-      ),
-    );
+    void reportUpload(int bytes) {
+      _setActiveTransfer(
+        TransferProgress(
+          transferId: job.jobId,
+          messageId: job.messageId,
+          conversationId: job.recipientId,
+          fileName: job.fileName,
+          chunksTransferred: 0,
+          totalChunks: 1,
+          bytesTransferred: bytes,
+          totalBytes: job.sealedSize,
+          incoming: false,
+        ),
+      );
+    }
+
+    reportUpload(0);
     Future<void> cleanupLocal() async {
       if (await sealed.exists()) await sealed.delete();
       if (await pending.exists()) await pending.delete();
@@ -1244,6 +1285,7 @@ class FileTransferManager {
           uploaded = await transport.upload(
             sealed,
             idempotencyKey: job.uploadKey,
+            onProgress: reportUpload,
           );
           final withUpload = job.withUploaded(uploaded);
           if (await pending.exists()) {
@@ -1296,6 +1338,12 @@ class FileTransferManager {
         }
       }
 
+      if (_currentAccount() != job.localUserId) {
+        return const FileTransferFailure(
+          'Gonderen oturumu degisti',
+          retryable: true,
+        );
+      }
       final pointer =
           blobPointerPrefix +
           jsonEncode(<String, Object?>{
@@ -1475,6 +1523,7 @@ class FileTransferManager {
                   as Map)
               .cast<String, Object?>(),
         );
+        if (_currentAccount() != job.localUserId) continue;
         final result = await _executeOutgoingBlob(
           job: job,
           transport: transport,
@@ -1585,7 +1634,8 @@ class FileTransferManager {
     required File pending,
     String? stagedOutputPath,
   }) async {
-    final messageId = pointer.manifest.originalMessageId?.trim().isNotEmpty == true
+    final messageId =
+        pointer.manifest.originalMessageId?.trim().isNotEmpty == true
         ? pointer.manifest.originalMessageId!.trim()
         : 'file-$transferId';
     final deleteToken = pointer.deleteToken;
@@ -1623,7 +1673,7 @@ class FileTransferManager {
           totalBytes: pointer.sealedSize,
           incoming: true,
           conversationId: conversationId,
-          fileName: manifest.fileName,
+          fileName: manifest.isViewOnce ? null : manifest.fileName,
         ),
       );
       final vault = _vault;
@@ -1662,7 +1712,7 @@ class FileTransferManager {
                   totalBytes: pointer.sealedSize,
                   incoming: true,
                   conversationId: conversationId,
-                  fileName: manifest.fileName,
+                  fileName: manifest.isViewOnce ? null : manifest.fileName,
                 ),
               ),
             );

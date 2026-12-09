@@ -1738,7 +1738,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get read => 'Okundu';
 
   @override
-  String get delivered => 'İletildi';
+  String get delivered => 'Alındı';
 
   @override
   String get send_failed_no_plaintext =>

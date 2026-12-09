@@ -26,6 +26,7 @@ use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 use zeroize::Zeroize;
 
+mod media_record;
 mod megolm;
 
 use vodozemac::olm::{Account, OlmMessage, PreKeyMessage, Session, SessionConfig};

@@ -36,6 +36,10 @@ typedef struct ScSession ScSession;
  * sessizce calismak yerine acik hata verir. */
 uint32_t sc_abi_version(void);
 
+/* SCMEDIA1 only. buffer = key[32], nonce[12], authenticated header[29],
+ * payload[n], tag[16]. Caller owns and wipes buffer. Returns 0 on success. */
+int32_t sc_media_record_v1(uint8_t *buffer, size_t buffer_len, uint8_t open);
+
 char *sc_last_error(void);
 void sc_string_free(char *value);
 

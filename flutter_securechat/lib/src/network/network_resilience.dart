@@ -314,7 +314,9 @@ class OfflineMessageQueue {
 }
 
 class StuckMessageRecovery {
-  StuckMessageRecovery(this._database);
+  StuckMessageRecovery(this._database, {this.hasPendingAttachment});
+
+  final Future<bool> Function(String messageId)? hasPendingAttachment;
 
   static const defaultTimeout = Duration(seconds: 30);
   final SecureChatDatabase _database;
@@ -322,10 +324,23 @@ class StuckMessageRecovery {
   Future<int> recoverStuckMessages({
     Duration timeout = defaultTimeout,
     DateTime? now,
-  }) {
-    final cutoff = (now ?? DateTime.now()).subtract(timeout);
+  }) async {
+    final cutoff = (now ?? DateTime.now())
+        .subtract(timeout)
+        .millisecondsSinceEpoch;
+    final keepSending = <String>{};
+    final hasAttachment = hasPendingAttachment;
+    if (hasAttachment != null) {
+      final candidates = await _database.messages.getStuckSendingMessages(
+        cutoff,
+      );
+      for (final message in candidates) {
+        if (await hasAttachment(message.id)) keepSending.add(message.id);
+      }
+    }
     return _database.messages.markStuckMessagesAsFailed(
-      cutoff.millisecondsSinceEpoch,
+      cutoff,
+      keepSending: keepSending,
     );
   }
 }

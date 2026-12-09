@@ -54,6 +54,203 @@ void main() {
   Future<File> picked(Uint8List data) async =>
       File('${root.path}/picked.bin')..writeAsBytesSync(data);
 
+  test(
+    'HTTP upload reports intermediate ciphertext bytes and preserves content',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final client = HttpClient();
+      addTearDown(() async {
+        client.close(force: true);
+        await server.close(force: true);
+      });
+      final expected = payload(512 * 1024);
+      final file = await picked(expected);
+      final body = BytesBuilder();
+      final handling = server.first.then((request) async {
+        await for (final chunk in request) {
+          body.add(chunk);
+        }
+        request.response.statusCode = HttpStatus.created;
+        request.response.write(jsonEncode({'id': 'A' * 43}));
+        await request.response.close();
+      });
+      final transport = HttpAttachmentTransport(
+        baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+        client: client,
+        accessToken: () async => 'test',
+      );
+      final progress = <int>[];
+      await transport.upload(file, onProgress: progress.add);
+      await handling;
+      expect(progress.first, lessThan(expected.length));
+      expect(progress.last, expected.length);
+      expect(body.takeBytes(), expected);
+    },
+  );
+
+  test(
+    'HTTP resume sends only the missing suffix and probes a lost final response',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final client = HttpClient();
+      addTearDown(() async {
+        client.close(force: true);
+        await server.close(force: true);
+      });
+      final bytes = payload(2 * 1024 * 1024);
+      final file = await picked(bytes);
+      final cutoff = bytes.length * 85 ~/ 100;
+      final retained = BytesBuilder();
+      final offsets = <int>[];
+      final lengths = <int>[];
+      var probes = 0;
+      final key = 'K' * 43;
+      server.listen((request) async {
+        expect(request.headers.value('Authorization'), 'Bearer token');
+        expect(request.headers.value(attachmentIdempotencyKeyHeader), key);
+        expect(request.headers.value('Upload-Length'), '${bytes.length}');
+        if (request.method == 'GET') {
+          expect(request.uri.path, '/api/v1/attachments/resume/status');
+          probes++;
+          request.response.write(
+            jsonEncode({
+              'offset': retained.length,
+              if (retained.length == bytes.length) ...{
+                'id': 'A' * 43,
+                'deleteToken': 'B' * 43,
+              },
+            }),
+          );
+          await request.response.close();
+          return;
+        }
+        expect(request.uri.path, '/api/v1/attachments/resume');
+        final offset = int.parse(request.headers.value('Upload-Offset')!);
+        offsets.add(offset);
+        lengths.add(request.contentLength);
+        if (offset == 0) {
+          await for (final chunk in request) {
+            final remaining = cutoff - retained.length;
+            if (chunk.length >= remaining) {
+              retained.add(chunk.sublist(0, remaining));
+              final socket = await request.response.detachSocket(
+                writeHeaders: false,
+              );
+              socket.destroy();
+              return;
+            }
+            retained.add(chunk);
+          }
+        } else {
+          await for (final chunk in request) {
+            retained.add(chunk);
+          }
+          // The server committed the upload but the client did not receive its receipt.
+          final socket = await request.response.detachSocket(
+            writeHeaders: false,
+          );
+          socket.destroy();
+        }
+      });
+      final transport = HttpAttachmentTransport(
+        baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+        client: client,
+        accessToken: () async => 'token',
+      );
+      Future<UploadedAttachment> upload() =>
+          transport.upload(file, idempotencyKey: key);
+      for (final expectedOffset in [cutoff, bytes.length]) {
+        await expectLater(
+          upload(),
+          throwsA(anyOf(isA<HttpException>(), isA<SocketException>())),
+        );
+        expect(retained.length, expectedOffset);
+      }
+      expect((await upload()).id, 'A' * 43);
+      expect(probes, 3);
+      expect(offsets, [0, cutoff]);
+      expect(lengths, [bytes.length, bytes.length - cutoff]);
+      expect(retained.toBytes(), bytes);
+    },
+  );
+
+  test(
+    'legacy HTTP fallback only follows an unsupported status route',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final client = HttpClient();
+      addTearDown(() async {
+        client.close(force: true);
+        await server.close(force: true);
+      });
+      var probeStatus = HttpStatus.forbidden;
+      var posts = 0;
+      final bytes = payload(1024);
+      server.listen((req) async {
+        if (req.method == 'GET') {
+          req.response.statusCode = probeStatus;
+        } else {
+          posts++;
+          expect(req.uri.path, '/api/v1/attachments');
+          expect(await req.expand((chunk) => chunk).toList(), bytes);
+          req.response.statusCode = HttpStatus.created;
+          req.response.write(jsonEncode({'id': 'A' * 43}));
+        }
+        await req.response.close();
+      });
+      final file = await picked(bytes);
+      final transport = HttpAttachmentTransport(
+        baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+        client: client,
+        accessToken: () async => 'token',
+      );
+      Future<UploadedAttachment> upload() =>
+          transport.upload(file, idempotencyKey: 'K' * 43);
+      await expectLater(upload(), throwsA(isA<AttachmentTransportException>()));
+      expect(posts, 0);
+      probeStatus = HttpStatus.notFound;
+      expect((await upload()).id, 'A' * 43);
+      expect(posts, 1);
+    },
+  );
+
+  test(
+    'an account change during credential refresh never resumes under the new account',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final client = HttpClient();
+      addTearDown(() async {
+        client.close(force: true);
+        await server.close(force: true);
+      });
+      var probes = 0;
+      var account = 'original';
+      server.listen((request) async {
+        probes++;
+        expect(request.method, 'GET');
+        expect(request.headers.value('Authorization'), 'Bearer original');
+        request.response.statusCode = HttpStatus.unauthorized;
+        await request.response.close();
+      });
+      final transport = HttpAttachmentTransport(
+        baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+        client: client,
+        currentAccount: () => account,
+        accessToken: () async => account,
+        refreshAccessToken: () async {
+          account = 'next';
+          return account;
+        },
+      );
+      final file = await picked(payload(64));
+      await expectLater(
+        transport.upload(file, idempotencyKey: 'K' * 43),
+        throwsA(isA<AttachmentTransportException>()),
+      );
+      expect(probes, 1);
+    },
+  );
+
   Future<FileTransferManager> manager(
     SignalingService signaling,
     String directory, {
@@ -875,9 +1072,9 @@ void main() {
       expect(server.blobs, hasLength(1));
       expect(outbox, isEmpty);
       expect(
-        Directory('${root.path}/sender-idemp/outgoing_blobs')
-            .listSync()
-            .where((e) => e.path.endsWith('.pending')),
+        Directory(
+          '${root.path}/sender-idemp/outgoing_blobs',
+        ).listSync().where((e) => e.path.endsWith('.pending')),
         hasLength(1),
       );
       await sender1.dispose();
@@ -895,6 +1092,10 @@ void main() {
           settled.add((id, succeeded));
         },
       );
+      expect(
+        await sender2.hasPendingOutgoingAttachment('media-idemp-1'),
+        isTrue,
+      );
       await sender2.retryPendingOutgoingBlobs();
       await sender2.waitForIdle();
 
@@ -902,6 +1103,10 @@ void main() {
       expect(server.blobs, hasLength(1));
       expect(outbox, hasLength(1));
       expect(outbox.single.$2, 'media-idemp-1');
+      expect(
+        await sender2.hasPendingOutgoingAttachment('media-idemp-1'),
+        isFalse,
+      );
       expect(settled, [('media-idemp-1', true)]);
       expect(
         Directory('${root.path}/sender-idemp/outgoing_blobs').listSync(),
@@ -1003,9 +1208,9 @@ void main() {
       expect(persisted, isEmpty);
       expect(pendingIn('receiver-disk'), hasLength(1));
       expect(
-        Directory('${root.path}/receiver-disk/incoming_blobs')
-            .listSync()
-            .where((entry) => entry.path.contains('.tmp-')),
+        Directory(
+          '${root.path}/receiver-disk/incoming_blobs',
+        ).listSync().where((entry) => entry.path.contains('.tmp-')),
         isEmpty,
       );
       expect(
@@ -1072,9 +1277,9 @@ void main() {
       expect(server.uploadAttempts, 1);
       expect(outbox, isEmpty);
       expect(
-        Directory('${root.path}/sender-backoff/outgoing_blobs')
-            .listSync()
-            .where((entry) => entry.path.contains('.tmp-')),
+        Directory(
+          '${root.path}/sender-backoff/outgoing_blobs',
+        ).listSync().where((entry) => entry.path.contains('.tmp-')),
         isEmpty,
       );
 
@@ -1147,6 +1352,7 @@ class _MemoryTransport implements AttachmentTransport {
   Future<UploadedAttachment> upload(
     File sealed, {
     String? idempotencyKey,
+    void Function(int sentBytes)? onProgress,
   }) async {
     uploadAttempts++;
     if (idempotencyKey != null) {

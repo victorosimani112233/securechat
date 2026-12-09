@@ -124,7 +124,21 @@ class _MessageBubble extends StatelessWidget {
                             sender: replySenderLabel ?? replyMessage!.senderId,
                             onTap: onReplyTap,
                           ),
-                        if (message.contentType == MessageContentType.poll)
+                        if (outgoing &&
+                            message.isFileMessage &&
+                            message.status == MessageStatus.sending &&
+                            AppContainerScope.of(
+                                  context,
+                                ).mediaRuntime?.fileTransfers !=
+                                null)
+                          _ChatFileTransfers(
+                            manager: AppContainerScope.of(
+                              context,
+                            ).mediaRuntime!.fileTransfers,
+                            conversationId: message.conversationId,
+                            outgoing: message,
+                          )
+                        else if (message.contentType == MessageContentType.poll)
                           _PollMessageContent(message: message, onVote: onVote)
                         else if (message.contentType ==
                             MessageContentType.voiceNote)
@@ -213,7 +227,7 @@ class _MessageBubble extends StatelessWidget {
                                             context,
                                           ).session.shareReadReceipts
                                     ? scheme.primary
-                                    : scheme.onSurfaceVariant,
+                                    : scheme.onSurface,
                               ),
                             ],
                           ],

@@ -457,12 +457,31 @@ void main() {
       ),
     );
 
-    final recovered = await StuckMessageRecovery(fixture.database)
-        .recoverStuckMessages(
+    await fixture.database.messages.insert(
+      const MessageEntity(
+        id: 'resumable',
+        conversationId: 'alice',
+        senderId: 'me',
+        content: '',
+        contentType: StorageMessageContentType.file,
+        timestamp: 1000,
+        status: StorageMessageStatus.sending,
+        isOutgoing: true,
+      ),
+    );
+    final recovered =
+        await StuckMessageRecovery(
+          fixture.database,
+          hasPendingAttachment: (id) async => id == 'resumable',
+        ).recoverStuckMessages(
           timeout: const Duration(seconds: 30),
           now: DateTime.fromMillisecondsSinceEpoch(nowMs),
         );
     expect(recovered, 1);
+    expect(
+      (await fixture.database.messages.getById('resumable'))?.status,
+      StorageMessageStatus.sending,
+    );
     expect(
       (await fixture.database.messages.getById('old'))?.status,
       StorageMessageStatus.failed,

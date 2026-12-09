@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/background/background_tasks.dart';
 import 'package:flutter_securechat/src/core/models.dart';
+import 'package:flutter_securechat/src/chat/private_chat_control.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
 import 'package:flutter_securechat/src/incoming/incoming_message_handler.dart';
 import 'package:flutter_securechat/src/media/file_transfer_manager.dart';
@@ -143,6 +144,7 @@ void main() {
           session: session,
           mediaDirectory: Directory('${root.path}/media'),
           beforeReceive: incoming.waitForIdle,
+          sendDeliveredReceipt: incoming.sendDeliveredReceipt,
           networkKindProvider: _Cellular(),
           onAsyncFailure: (_, error, _) => failures.add(error),
         );
@@ -217,12 +219,29 @@ void main() {
           notifications: notifications,
         ).then((_) => closed = true);
         await Future<void>.delayed(Duration.zero);
-        expect(signaling.currentStatus.isConnected, isFalse);
+        expect(signaling.currentStatus.isConnected, isTrue);
         expect(closed, isFalse);
         expect(await database.messages.getById('voice-id'), isNull);
         crypto.release.complete();
         await closing.timeout(const Duration(seconds: 10));
         expect(failures, isEmpty);
+        expect(signaling.currentStatus.isConnected, isFalse);
+        final packet = signaling.sentMessages
+            .whereType<EncryptedSignalMessage>()
+            .single;
+        expect(packet.suppressPush, isTrue);
+        final receipt =
+            decodePrivateChatControl(
+                  plaintext: await crypto.decryptDirect(
+                    senderId: 'receiver',
+                    envelope: packet.envelope,
+                  ),
+                  authenticatedSenderId: 'receiver',
+                  localRecipientId: 'sender',
+                )
+                as DeliveryReceiptSignal;
+        expect(receipt.messageId, 'voice-id');
+        expect(receipt.status, 'DELIVERED');
         final stored = (await database.messages.getById('voice-id'))!;
         expect(stored.contentType, StorageMessageContentType.voiceNote);
         expect(stored.conversationId, conversationId);

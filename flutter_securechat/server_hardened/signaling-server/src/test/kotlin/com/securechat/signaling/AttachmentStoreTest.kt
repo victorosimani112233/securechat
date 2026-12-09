@@ -1,9 +1,15 @@
 package com.securechat.signaling
 
+import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.close
+import io.ktor.utils.io.writeFully
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
 import java.nio.file.attribute.PosixFilePermissions
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -19,6 +25,143 @@ class AttachmentStoreTest {
     private val directory = Files.createTempDirectory("attachments")
     private var clock = 1_000_000L
     private val store = AttachmentStore(directory, ttlMillis = 60_000L, maxBytes = 1024) { clock }
+
+    @Test
+    fun `resume survives a disconnect and a restart and completed probe needs no body`() = runBlocking {
+        val key = "a".repeat(43)
+        val data = ByteArray(1000) { it.toByte() }
+        val total = data.size.toLong()
+        assertEquals(0L, store.resumeUpload("sender", key, total).offset)
+        assertThrows(AttachmentStore.ResumeConflict::class.java) {
+            runBlocking { store.resumeUpload("sender", key, total, 0, ByteReadChannel(data.copyOf(850))) }
+        }
+        val restarted = AttachmentStore(directory, ttlMillis = 60_000L)
+        assertEquals(850L, restarted.resumeUpload("sender", key, total).offset)
+        assertEquals(0L, restarted.resumeUpload("other", key, total).offset)
+        assertFalse(Files.list(directory).use { it.anyMatch { p -> p.toString().endsWith(".blob") } })
+        assertThrows(AttachmentStore.ResumeConflict::class.java) {
+            runBlocking { restarted.resumeUpload("sender", key, total, 0, ByteReadChannel(data)) }
+        }
+        assertThrows(AttachmentStore.ResumeConflict::class.java) {
+            runBlocking { restarted.resumeUpload("sender", key, total + 1) }
+        }
+        val uploaded = restarted.resumeUpload("sender", key, total, 850, ByteReadChannel(data.copyOfRange(850, 1000)))
+        val stored = uploaded.stored!!
+        assertArrayEquals(data, Files.readAllBytes(restarted.file(stored.id)!!))
+        val after = AttachmentStore(directory, ttlMillis = 60_000L).resumeUpload("sender", key, total)
+        assertEquals(stored, after.stored)
+        assertFalse(after.published)
+        assertEquals(0L, restarted.resumeUpload("other", key, total).offset)
+        assertEquals(1L, Files.list(directory).use { it.filter { p -> p.toString().endsWith(".blob") }.count() })
+    }
+
+    @Test
+    fun `status recovers the completed file if saving its receipt was interrupted`() = runBlocking {
+        val key = "c".repeat(43)
+        val bytes = ByteArray(100) { it.toByte() }
+        val marker = directory.resolve(store.idempotencyScope("sender", key) + ".idemp")
+        Files.createDirectory(marker)
+        assertThrows(java.io.IOException::class.java) {
+            runBlocking { store.resumeUpload("sender", key, 100, 0, ByteReadChannel(bytes)) }
+        }
+        Files.delete(marker)
+        val restarted = AttachmentStore(directory, ttlMillis = 60_000L)
+        val receipt = restarted.resumeUpload("sender", key, 100)
+        assertEquals(100L, receipt.offset)
+        val stored = receipt.stored!!
+        assertArrayEquals(bytes, Files.readAllBytes(restarted.file(stored.id)!!))
+        assertEquals(1L, Files.list(directory).use { it.filter { p -> p.toString().endsWith(".blob") }.count() })
+        assertTrue(restarted.delete(stored.id, stored.deleteToken))
+    }
+
+    @Test
+    fun `a concurrent retry cannot replace the active writer`() = runBlocking {
+        val key = "r".repeat(43)
+        val channel = ByteChannel(autoFlush = true)
+        val bytes = ByteArray(100) { it.toByte() }
+        val writer = async { store.resumeUpload("sender", key, 100, 0, channel) }
+        try {
+            channel.writeFully(bytes, 0, 40)
+            val data = directory.resolve(store.idempotencyScope("sender", key) + ".resume-data")
+            withTimeout(5_000) {
+                while (!Files.exists(data) || Files.size(data) < 40) delay(5)
+            }
+            assertThrows(AttachmentStore.ResumeConflict::class.java) {
+                runBlocking { store.resumeUpload("sender", key, 100) }
+            }
+            assertThrows(AttachmentStore.ResumeConflict::class.java) {
+                runBlocking { store.resumeUpload("sender", key, 100, 40, ByteReadChannel(ByteArray(60))) }
+            }
+            channel.writeFully(bytes, 40, 60)
+        } finally {
+            channel.close()
+        }
+        val stored = writer.await().stored!!
+        assertArrayEquals(bytes, Files.readAllBytes(store.file(stored.id)!!))
+    }
+
+    @Test
+    fun `a reconnecting sender resumes an idle open writer from its saved bytes`() = runBlocking {
+        val key = "w".repeat(43)
+        val bytes = ByteArray(100) { it.toByte() }
+        val abandoned = ByteChannel(autoFlush = true)
+        val writer = async {
+            runCatching { store.resumeUpload("sender", key, 100, 0, abandoned) }
+        }
+        try {
+            abandoned.writeFully(bytes, 0, 40)
+            val data = directory.resolve(store.idempotencyScope("sender", key) + ".resume-data")
+            withTimeout(5_000) {
+                while (!Files.exists(data) || Files.size(data) < 40) delay(5)
+            }
+            delay(3_200)
+            assertEquals(0L, store.resumeUpload("other", key, 100).offset)
+            assertThrows(AttachmentStore.ResumeConflict::class.java) {
+                runBlocking { store.resumeUpload("sender", key, 101) }
+            }
+            assertThrows(AttachmentStore.ResumeConflict::class.java) {
+                runBlocking { store.resumeUpload("sender", key, 100, 40, ByteReadChannel(ByteArray(60))) }
+            }
+            assertFalse(writer.isCompleted)
+            // A slow connection may recover on its own. New bytes reset the idle window.
+            abandoned.writeFully(bytes, 40, 10)
+            withTimeout(5_000) {
+                while (Files.size(data) < 50) delay(5)
+            }
+            assertThrows(AttachmentStore.ResumeConflict::class.java) {
+                runBlocking { store.resumeUpload("sender", key, 100) }
+            }
+            delay(3_200)
+            val position = withTimeout(2_000) { store.resumeUpload("sender", key, 100) }
+            assertEquals(50L, position.offset)
+            val receipt = store.resumeUpload("sender", key, 100, position.offset, ByteReadChannel(bytes.copyOfRange(50, 100)))
+            assertTrue(withTimeout(2_000) { writer.await() }.exceptionOrNull() is AttachmentStore.ResumeConflict)
+            assertTrue(runCatching { abandoned.writeFully(ByteArray(50)) }.isFailure)
+            assertArrayEquals(bytes, Files.readAllBytes(store.file(receipt.stored!!.id)!!))
+            assertEquals(receipt.stored, store.resumeUpload("sender", key, 100).stored)
+        } finally {
+            abandoned.close()
+        }
+    }
+
+    @Test
+    fun `an abandoned reservation expires and a late writer must restart`() = runBlocking {
+        val key = "b".repeat(43)
+        assertThrows(AttachmentStore.ResumeConflict::class.java) {
+            runBlocking { store.resumeUpload("sender", key, 100, 0, ByteReadChannel(ByteArray(85))) }
+        }
+        Files.list(directory).use { entries ->
+            entries.forEach { Files.setLastModifiedTime(it, FileTime.fromMillis(clock)) }
+        }
+        clock += 2 * 60 * 60 * 1000L
+        assertTrue(store.purgeExpired() > 0)
+        assertEquals(0L, store.resumeUpload("sender", key, 100).offset)
+        assertEquals(0L, Files.list(directory).use { it.count() })
+        assertThrows(AttachmentStore.ResumeConflict::class.java) {
+            runBlocking { store.resumeUpload("sender", key, 100, 85, ByteReadChannel(ByteArray(15))) }
+        }
+        Unit
+    }
 
     @Test
     fun `an upload is stored under an unguessable id and read back`() = runBlocking {

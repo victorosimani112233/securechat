@@ -672,7 +672,11 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                 },
               ),
             ),
-            _buildActiveTransferBanner(context, container, conversation),
+            if (container.mediaRuntime?.fileTransfers case final transfers?)
+              _ChatFileTransfers(
+                manager: transfers,
+                conversationId: conversation.id,
+              ),
             if (_forwardSelection.isNotEmpty)
               SafeArea(
                 top: false,
@@ -782,91 +786,6 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildActiveTransferBanner(
-    BuildContext context,
-    AppContainer container,
-    Conversation conversation,
-  ) {
-    final transfers = container.mediaRuntime?.fileTransfers;
-    if (transfers == null) return const SizedBox.shrink();
-    final List<TransferProgress> initial;
-    final Stream<List<TransferProgress>> stream;
-    try {
-      initial = transfers.activeTransfersFor(conversation.id);
-      stream = transfers.watchActiveTransfers(conversation.id);
-    } on NoSuchMethodError {
-      return const SizedBox.shrink();
-    }
-    return StreamBuilder<List<TransferProgress>>(
-      initialData: initial,
-      stream: stream,
-      builder: (context, snapshot) {
-        final active = snapshot.data ?? const [];
-        if (active.isEmpty) return const SizedBox.shrink();
-        final current = active.firstWhere(
-          (item) => item.incoming,
-          orElse: () => active.first,
-        );
-        final scheme = Theme.of(context).colorScheme;
-        final label = current.incoming
-            ? context.l10n.file_receiving_banner
-            : context.l10n.file_sending_banner;
-        final name = current.fileName;
-        final hasRatio =
-            current.totalBytes > 0 && current.bytesTransferred > 0;
-        final ratio = hasRatio
-            ? (current.bytesTransferred / current.totalBytes).clamp(0.0, 1.0)
-            : null;
-        return Material(
-          key: const ValueKey('chat-active-transfer-banner'),
-          color: scheme.surfaceContainerHighest,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      current.incoming
-                          ? Icons.downloading_rounded
-                          : Icons.cloud_upload_outlined,
-                      size: 18,
-                      color: scheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        name != null && name.isNotEmpty
-                            ? '$label ($name)'
-                            : label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (hasRatio) ...[
-                      const SizedBox(width: 8),
-                      Text(
-                        '${current.percent}%',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                LinearProgressIndicator(value: ratio, minHeight: 3),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 

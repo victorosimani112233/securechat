@@ -1,5 +1,175 @@
 part of 'chat_screen.dart';
 
+/// Uploads live in their own message bubble. Downloads have no stored message
+/// yet, so show a small incoming attachment until persistence takes over.
+class _ChatFileTransfers extends StatefulWidget {
+  const _ChatFileTransfers({
+    required this.manager,
+    required this.conversationId,
+    this.outgoing,
+  });
+  final FileTransferManager manager;
+  final String conversationId;
+  final LocalMessage? outgoing;
+
+  @override
+  State<_ChatFileTransfers> createState() => _ChatFileTransfersState();
+}
+
+class _ChatFileTransfersState extends State<_ChatFileTransfers> {
+  Stream<List<TransferProgress>>? _stream;
+  List<TransferProgress> _initial = const [];
+
+  void _bind() {
+    try {
+      _stream = widget.manager.watchActiveTransfers(widget.conversationId);
+      _initial = widget.manager.activeTransfersFor(widget.conversationId);
+    } on NoSuchMethodError {
+      // Some lightweight containers provide only the transfer send API.
+      _stream = null;
+      _initial = const [];
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(_ChatFileTransfers oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.manager != oldWidget.manager ||
+        widget.conversationId != oldWidget.conversationId)
+      _bind();
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<TransferProgress>>(
+    key: ValueKey(widget.conversationId),
+    stream: _stream,
+    initialData: _initial,
+    builder: (context, snapshot) {
+      final entries = snapshot.data ?? const [];
+      final message = widget.outgoing;
+      if (message != null) {
+        final active = entries
+            .where((p) => !p.incoming && p.messageId == message.id)
+            .firstOrNull;
+        return _AttachmentProgressTile(
+          incoming: false,
+          name: message.isViewOnce ? context.l10n.view_once : message.fileName,
+          progress: active,
+        );
+      }
+      final downloads = entries.where((p) => p.incoming).toList();
+      if (downloads.isEmpty) return const SizedBox.shrink();
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 140),
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: downloads.length,
+          itemBuilder: (context, index) {
+            final item = downloads[index];
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Container(
+                key: ValueKey(item.transferId),
+                padding: const EdgeInsets.all(10),
+                margin: const EdgeInsetsDirectional.fromSTEB(12, 2, 48, 4),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: _AttachmentProgressTile(
+                  incoming: true,
+                  name: item.fileName,
+                  progress: item,
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    },
+  );
+}
+
+class _AttachmentProgressTile extends StatelessWidget {
+  const _AttachmentProgressTile({
+    required this.incoming,
+    required this.name,
+    required this.progress,
+  });
+  final bool incoming;
+  final String? name;
+  final TransferProgress? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = incoming
+        ? context.l10n.file_receiving_banner
+        : context.l10n.file_sending_banner;
+    final p = progress;
+    final percent = p != null && p.totalBytes > 0 && p.bytesTransferred > 0
+        ? p.percent
+        : null;
+    return SizedBox(
+      width: 232,
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 34,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    backgroundColor: theme.colorScheme.outlineVariant,
+                    value: percent == null ? null : percent / 100,
+                    semanticsLabel: label,
+                    semanticsValue: percent == null ? null : '$percent%',
+                  ),
+                ),
+                Icon(
+                  incoming
+                      ? Icons.arrow_downward_rounded
+                      : Icons.arrow_upward_rounded,
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name ?? context.l10n.file,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  percent == null ? label : '$label $percent%',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MediaMessageContent extends StatelessWidget {
   const _MediaMessageContent({required this.message, required this.outgoing});
 

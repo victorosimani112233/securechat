@@ -38,6 +38,7 @@ class MediaMessageService {
     StorageManagementService? storageManagement,
     NetworkKindProvider? networkKindProvider,
     AsyncOperationFailureHandler? onAsyncFailure,
+    this.sendDeliveredReceipt,
     PhoneNumberSharingService? phoneSharing,
     ProfileNameSharingService? profileNames,
     ViewOnceReceipts? viewOnceReceipts,
@@ -67,6 +68,8 @@ class MediaMessageService {
   final FileTransferManager _transfers;
   final SessionStore _session;
   final Directory _localMediaDirectory;
+  final Future<bool> Function(String recipientId, String messageId)?
+  sendDeliveredReceipt;
   final StorageManagementService? _storageManagement;
   final NetworkKindProvider? _networkKindProvider;
   final PhoneNumberSharingService? _phoneSharing;
@@ -111,7 +114,10 @@ class MediaMessageService {
     }
     _receivedSubscription ??= _transfers.receivedFiles.listen((received) {
       if (_handledDirectly.remove(received.transferId)) return;
-      final pending = _enqueuePersistIncoming(received);
+      final pending = _enqueuePersistIncoming(
+        received,
+        acknowledgeChunks: true,
+      );
       _operations.run('media-message.persist-incoming', pending);
     });
   }
@@ -130,25 +136,25 @@ class MediaMessageService {
     String messageId, {
     required bool succeeded,
   }) async {
-    final existing = await _database.messages.getById(messageId);
-    if (existing == null) return;
-    if (existing.status != StorageMessageStatus.sending &&
-        existing.status != StorageMessageStatus.failed) {
-      return;
-    }
-    await _database.messages.updateStatus(
+    await _database.messages.updateStatusIfSending(
       messageId,
       succeeded ? StorageMessageStatus.sent : StorageMessageStatus.failed,
+      includeFailed: true,
     );
   }
 
   Future<bool> _isIncomingMessagePersisted(String messageId) async =>
       await _database.messages.getById(messageId) != null;
 
-  Future<void> _enqueuePersistIncoming(ReceivedFile received) {
+  Future<void> _enqueuePersistIncoming(
+    ReceivedFile received, {
+    bool acknowledgeChunks = false,
+  }) {
     // Replays can use different transfer IDs; serialize the message-ID
     // deduplication and unread update, not just chunk assembly.
-    final pending = _incomingTail.then((_) => _persistIncoming(received));
+    final pending = _incomingTail.then(
+      (_) => _persistIncoming(received, acknowledgeChunks: acknowledgeChunks),
+    );
     _incomingTail = pending.then<void>((_) {}, onError: (_, _) {});
     return pending;
   }
@@ -163,14 +169,16 @@ class MediaMessageService {
   }
 
   Future<void> _close() async {
-    try {
-      _transfers.setIncomingFilePersistence(
-        persist: null,
-        isPersisted: null,
-        onOutgoingBlobSettled: null,
-      );
-    } on NoSuchMethodError {
-      // Minimal test fakes only implement receivedFiles.
+    if (_receivedSubscription != null) {
+      try {
+        _transfers.setIncomingFilePersistence(
+          persist: null,
+          isPersisted: null,
+          onOutgoingBlobSettled: null,
+        );
+      } on NoSuchMethodError {
+        // Minimal test fakes only implement receivedFiles.
+      }
     }
     _handledDirectly.clear();
     await _receivedSubscription?.cancel();
@@ -516,7 +524,10 @@ class MediaMessageService {
     );
   }
 
-  Future<void> _persistIncoming(ReceivedFile received) async {
+  Future<void> _persistIncoming(
+    ReceivedFile received, {
+    required bool acknowledgeChunks,
+  }) async {
     final expiresAt = received.absoluteExpiresAt;
     if ((expiresAt != null && !expiresAt.isAfter(DateTime.now())) ||
         await BlockList(_database.cryptoState).isBlocked(received.senderId)) {
@@ -655,6 +666,12 @@ class MediaMessageService {
         expiresAt: expiresAt?.millisecondsSinceEpoch,
       ),
     );
+    // Blob pointers are acknowledged by IncomingMessageHandler. For the chunk
+    // protocol the authenticated manifest supplies the sender's message ID.
+    if (acknowledgeChunks &&
+        received.originalMessageId?.trim().isNotEmpty == true) {
+      await sendDeliveredReceipt?.call(received.senderId, messageId);
+    }
   }
 
   Future<bool> _shouldDeferIncomingPreview(

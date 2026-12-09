@@ -755,7 +755,7 @@
   "message_info": "Mesaj Bilgisi",
   "sent": "Gönderildi",
   "read": "Okundu",
-  "delivered": "İletildi",
+  "delivered": "Alındı",
   "send_failed_no_plaintext": "Gönderim başarısız. Plaintext fallback uygulanmadı.",
   "forward_to_chat": "Sohbete ilet",
   "read_only_chat": "Salt okunur sohbet",

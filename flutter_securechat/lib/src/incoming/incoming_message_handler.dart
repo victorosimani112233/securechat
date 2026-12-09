@@ -319,7 +319,7 @@ class IncomingMessageHandler {
       if (result.processed &&
           result.deliveryReceiptRequired &&
           result.messageId != null) {
-        await _sendDeliveredReceipt(signal.senderId, result.messageId!);
+        await sendDeliveredReceipt(signal.senderId, result.messageId!);
       }
       return;
     }
@@ -330,7 +330,7 @@ class IncomingMessageHandler {
       if (previous.senderId != signal.senderId) return;
       final receiptSent = previous.messageId == null
           ? true
-          : await _sendDeliveredReceipt(signal.senderId, previous.messageId!);
+          : await sendDeliveredReceipt(signal.senderId, previous.messageId!);
       if (receiptSent) await _sendTransportAck(token);
       return;
     }
@@ -356,7 +356,7 @@ class IncomingMessageHandler {
     final receiptSent =
         !result.deliveryReceiptRequired ||
         result.messageId == null ||
-        await _sendDeliveredReceipt(signal.senderId, result.messageId!);
+        await sendDeliveredReceipt(signal.senderId, result.messageId!);
     if (receiptSent) await _sendTransportAck(token);
   }
 
@@ -401,7 +401,7 @@ class IncomingMessageHandler {
     );
   }
 
-  Future<bool> _sendDeliveredReceipt(
+  Future<bool> sendDeliveredReceipt(
     String recipientId,
     String messageId,
   ) async {

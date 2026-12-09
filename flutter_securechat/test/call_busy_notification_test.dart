@@ -103,6 +103,78 @@ void main() {
     },
   );
 
+  test(
+    'crossed offers retire both references and delayed frames leave a redial ringing',
+    () async {
+      final f = await _Fixture.open();
+      Future<bool> dial() => f.manager.initiateCall(
+        peerId: 'peer',
+        peerName: 'Peer',
+        callType: CallType.voice,
+      );
+      expect(await dial(), isTrue);
+      final local = f.signaling.sentMessages.whereType<SdpOfferSignal>().single;
+      final remote = _identifiedOffer(
+        'peer',
+        'a-00000000000000000000000000000001',
+      );
+      await f.deliver([remote, remote]);
+
+      expect(f.manager.currentSession?.state, CallState.busy);
+      expect(
+        f.busyControls.map((c) => c.offerRef),
+        unorderedEquals([local.offerRef, remote.offerRef]),
+      );
+      expect(f.native.events, contains('dismiss:${remote.offerRef}'));
+      expect(f.logs.rows.single.status, 'BUSY');
+      expect(f.missed.triggered, isEmpty);
+      expect(f.failures, isEmpty);
+
+      expect(await dial(), isTrue);
+      final nextId = f.manager.currentSession!.callId;
+      await f.deliver([
+        remote,
+        for (final ref in [local.offerRef, remote.offerRef])
+          CallControlSignal(
+            senderId: 'peer',
+            recipientId: 'me',
+            timestamp: DateTime.now(),
+            action: 'BUSY',
+            offerRef: ref,
+          ),
+      ]);
+      expect(f.manager.currentSession?.callId, nextId);
+      expect(f.manager.currentSession?.state, CallState.ringing);
+      expect(f.native.events.where((e) => e.startsWith('incoming:')), isEmpty);
+      expect(f.failures, isEmpty);
+    },
+  );
+
+  test(
+    'a previously handled incoming offer does not collide with a later outgoing call',
+    () async {
+      final f = await _Fixture.open();
+      final previous = _identifiedOffer(
+        'peer',
+        'a-00000000000000000000000000000002',
+      );
+      await f.deliver([previous]);
+      await f.manager.rejectCall();
+      expect(
+        await f.manager.initiateCall(
+          peerId: 'peer',
+          peerName: 'Peer',
+          callType: CallType.voice,
+        ),
+        isTrue,
+      );
+      await f.deliver([previous]);
+      expect(f.manager.currentSession?.state, CallState.ringing);
+      expect(f.busyControls, isEmpty);
+      expect(f.failures, isEmpty);
+    },
+  );
+
   for (final activeGroup in [false, true]) {
     test(
       'third-party stale controls do not alter active group=$activeGroup call',
@@ -353,6 +425,16 @@ SdpOfferSignal _offer(String sender, String sdp) => SdpOfferSignal(
   callType: 'VOICE',
 );
 
+SdpOfferSignal _identifiedOffer(String sender, String callId) => SdpOfferSignal(
+  senderId: sender,
+  recipientId: 'me',
+  timestamp: DateTime.now(),
+  sdp: 'offer',
+  callType: 'VOICE',
+  callId: callId,
+  offerRef: incomingDirectCallLogId(sender, callId),
+);
+
 GroupCallInviteSignal _invite(
   String callId, {
   String token = _activeToken,
@@ -498,6 +580,8 @@ class _MemoryCallLogs extends Fake implements CallLogDao {
   Iterable<CallLogEntity> get rows => _byId.values;
   int writeCount = 0;
   @override
+  Future<CallLogEntity?> getById(String id) async => _byId[id];
+  @override
   Future<void> insert(CallLogEntity row) async {
     writeCount++;
     _byId[row.id] = row;
@@ -528,6 +612,13 @@ class _FakeMedia extends Fake implements MediaEngine {
   final events = <String>[];
   @override
   Stream<MediaConnectionState> get connectionStates => states.stream;
+  @override
+  Future<String> createOffer({
+    required bool video,
+    required List<IceServerConfig> iceServers,
+    required LocalIceCandidateHandler onIceCandidate,
+  }) async => 'offer';
+
   @override
   Future<String> acceptOffer({
     required String offerSdp,
@@ -604,6 +695,11 @@ class _FakeNative extends Fake implements NativeCallIntegration {
   @override
   Future<void> reportIncoming(CallSession session) async {
     events.add('incoming:${session.callId}');
+  }
+
+  @override
+  Future<void> dismissPendingIncoming({String? callId}) async {
+    events.add('dismiss:$callId');
   }
 
   @override

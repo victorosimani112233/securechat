@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_securechat/src/media/media_record_cipher.dart';
 import 'package:flutter_securechat/src/media/media_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,6 +26,57 @@ void main() {
       List.generate(length, (_) => random.nextInt(256)),
     );
   }
+
+  test(
+    'native SCMEDIA1 records match the portable AEAD byte for byte',
+    () async {
+      final native = MediaRecordCipher.instance!;
+      final key = bytes(32);
+      final nonce = bytes(12);
+      final aad = bytes(29);
+      for (final size in [0, 1, MediaVault.recordSize]) {
+        final plain = bytes(size);
+        final reference = await Chacha20.poly1305Aead().encrypt(
+          plain,
+          secretKey: SecretKey(key),
+          nonce: nonce,
+          aad: aad,
+        );
+        final sealed = native.transform(
+          key: key,
+          nonce: nonce,
+          aad: aad,
+          input: plain,
+          open: false,
+        );
+        expect(sealed, [...reference.cipherText, ...reference.mac.bytes]);
+        expect(
+          native.transform(
+            key: key,
+            nonce: nonce,
+            aad: aad,
+            input: sealed,
+            open: true,
+          ),
+          plain,
+        );
+        sealed[sealed.length - 1] ^= 1;
+        expect(
+          () => native.transform(
+            key: key,
+            nonce: nonce,
+            aad: aad,
+            input: sealed,
+            open: true,
+          ),
+          throwsA(isA<SecretBoxAuthenticationError>()),
+        );
+      }
+    },
+    skip: MediaRecordCipher.instance == null
+        ? 'Native media library not installed'
+        : false,
+  );
 
   for (final size in [
     0,

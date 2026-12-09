@@ -25,6 +25,52 @@ const val ATTACHMENT_DELETE_TOKEN_HEADER = "X-Attachment-Delete-Token"
 /** Yanit kaybolunca ayni ek yuklemesinin ikinci bir dosya olusturmamasi icin. */
 const val ATTACHMENT_IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 
+@Serializable
+private data class UploadPosition(val offset: Long, val id: String? = null, val deleteToken: String? = null)
+
+private suspend fun ApplicationCall.resumeAttachment(store: AttachmentStore, userId: String, append: Boolean) {
+    response.header(HttpHeaders.CacheControl, "no-store")
+    val limit = if (append) "attachment_upload" else "attachment_upload_status"
+    if (!RateLimiter.allow(limit, userId)) {
+        respond(HttpStatusCode.TooManyRequests)
+        return
+    }
+    val key = request.header(ATTACHMENT_IDEMPOTENCY_KEY_HEADER).orEmpty()
+    val total = request.header("Upload-Length")?.toLongOrNull()
+    if (!store.isValidId(key) || total == null || total <= 0) {
+        respond(HttpStatusCode.BadRequest)
+        return
+    }
+    if (total > AttachmentStore.MAX_BYTES) {
+        respond(HttpStatusCode.PayloadTooLarge)
+        return
+    }
+    val offset = if (append) request.header("Upload-Offset")?.toLongOrNull() else null
+    if (append) {
+        val length = request.header(HttpHeaders.ContentLength)?.toLongOrNull()
+        if (length == null) {
+            respond(HttpStatusCode.LengthRequired)
+            return
+        }
+        if (offset == null || offset !in 0 until total || length != total - offset) {
+            respond(HttpStatusCode.BadRequest)
+            return
+        }
+        if (!RateLimiter.allowBytes("attachment_upload_bytes", userId, length.toInt())) {
+            respond(HttpStatusCode.TooManyRequests)
+            return
+        }
+    }
+    val result = try {
+        store.resumeUpload(userId, key, total, offset, if (append) receiveChannel() else null)
+    } catch (_: AttachmentStore.ResumeConflict) {
+        respond(HttpStatusCode.Conflict)
+        return
+    }
+    if (result.published) Metrics.attachmentUploads.increment()
+    respond(HttpStatusCode.OK, UploadPosition(result.offset, result.stored?.id, result.stored?.deleteToken))
+}
+
 /**
  * Sifreli ek yukleme ve indirme. Kimlik dogrulamasi zorunludur; kimlik
  * 256 bit rastgeledir ve yalniz uctan uca sifreli isaretciyle paylasilir.
@@ -33,6 +79,15 @@ fun Route.attachmentRoutes(
     store: AttachmentStore,
     requireAuth: suspend (ApplicationCall) -> String?,
 ) {
+    get("/api/v1/attachments/resume/status") {
+        val userId = requireAuth(call) ?: return@get
+        call.resumeAttachment(store, userId, append = false)
+    }
+    post("/api/v1/attachments/resume") {
+        val userId = requireAuth(call) ?: return@post
+        call.resumeAttachment(store, userId, append = true)
+    }
+
     post("/api/v1/attachments") {
         val userId = requireAuth(call) ?: return@post
         val length = call.request.header(HttpHeaders.ContentLength)?.toLongOrNull()

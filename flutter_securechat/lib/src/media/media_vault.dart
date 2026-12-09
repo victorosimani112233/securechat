@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
+import 'media_record_cipher.dart';
+
 /// Medya dosyalarinin cihazdaki sifreli (at-rest) kabi.
 ///
 /// Veritabani SQLCipher ile sifreliyken alinan ve gonderilen dosyalar
@@ -301,16 +303,15 @@ List<int> _randomNonce() {
 
 /// Duz metni kayitlara bolup yazan akis sifreleyicisi.
 class _SealWriter {
-  _SealWriter(this._key, this._sink)
-    : _baseNonce = _randomNonce(),
-      _buffer = BytesBuilder(copy: false) {
+  _SealWriter(this._key, this._sink) : _baseNonce = _randomNonce() {
     _headerBytes = _header(_baseNonce, MediaVault.recordSize);
   }
 
   final SecretKey _key;
   final RandomAccessFile _sink;
   final List<int> _baseNonce;
-  final BytesBuilder _buffer;
+  final _buffer = Uint8List(MediaVault.recordSize);
+  int _used = 0;
   late final List<int> _headerBytes;
   var _index = 0;
   var _started = false;
@@ -320,11 +321,18 @@ class _SealWriter {
       _started = true;
       await _sink.writeFrom(_headerBytes);
     }
-    _buffer.add(bytes);
-    while (_buffer.length > MediaVault.recordSize) {
-      final all = _buffer.takeBytes();
-      await _writeRecord(all.sublist(0, MediaVault.recordSize), last: false);
-      _buffer.add(all.sublist(MediaVault.recordSize));
+    var offset = 0;
+    while (offset < bytes.length) {
+      // Keep exactly one final record pending so the authenticated last flag
+      // remains correct even when the file is a multiple of the record size.
+      if (_used == _buffer.length) {
+        await _writeRecord(_buffer, last: false);
+        _used = 0;
+      }
+      final count = min(bytes.length - offset, _buffer.length - _used);
+      _buffer.setRange(_used, _used + count, bytes, offset);
+      _used += count;
+      offset += count;
     }
   }
 
@@ -334,18 +342,32 @@ class _SealWriter {
       await _sink.writeFrom(_headerBytes);
     }
     // Son kayit bos olabilir (bos dosya ya da tam kat); her zaman yazilir.
-    await _writeRecord(_buffer.takeBytes(), last: true);
+    await _writeRecord(Uint8List.sublistView(_buffer, 0, _used), last: true);
   }
 
   Future<void> _writeRecord(List<int> plain, {required bool last}) async {
-    final box = await _cipher.encrypt(
-      plain,
-      secretKey: _key,
-      nonce: _nonceFor(_baseNonce, _index),
-      aad: _aad(_headerBytes, _index, last),
-    );
-    await _sink.writeFrom(box.cipherText);
-    await _sink.writeFrom(box.mac.bytes);
+    final nonce = _nonceFor(_baseNonce, _index);
+    final aad = _aad(_headerBytes, _index, last);
+    final native = MediaRecordCipher.instance;
+    if (native != null) {
+      final sealed = native.transform(
+        key: await _key.extractBytes(),
+        nonce: nonce,
+        aad: aad,
+        input: plain,
+        open: false,
+      );
+      await _sink.writeFrom(sealed);
+    } else {
+      final box = await _cipher.encrypt(
+        plain,
+        secretKey: _key,
+        nonce: nonce,
+        aad: aad,
+      );
+      await _sink.writeFrom(box.cipherText);
+      await _sink.writeFrom(box.mac.bytes);
+    }
     _index++;
   }
 }
@@ -441,7 +463,7 @@ Future<void> _readSealed(
 Future<void> _parseSealed(
   SecretKey key,
   int total,
-  Future<List<int>> Function(int length) read,
+  Future<Uint8List> Function(int length) read,
   Future<void> Function(List<int>) emit,
 ) async {
   final header = await read(MediaVault.headerLength);
@@ -474,16 +496,26 @@ Future<void> _parseSealed(
     }
     offset += length;
     final last = offset == total;
-    final box = SecretBox(
-      bytes.sublist(0, length - MediaVault.tagLength),
-      nonce: _nonceFor(baseNonce, index),
-      mac: Mac(bytes.sublist(length - MediaVault.tagLength)),
-    );
-    final plain = await _cipher.decrypt(
-      box,
-      secretKey: key,
-      aad: _aad(header, index, last),
-    );
+    final nonce = _nonceFor(baseNonce, index);
+    final aad = _aad(header, index, last);
+    final native = MediaRecordCipher.instance;
+    final List<int> plain;
+    if (native != null) {
+      plain = native.transform(
+        key: await key.extractBytes(),
+        nonce: nonce,
+        aad: aad,
+        input: bytes,
+        open: true,
+      );
+    } else {
+      final box = SecretBox(
+        Uint8List.sublistView(bytes, 0, length - MediaVault.tagLength),
+        nonce: nonce,
+        mac: Mac(bytes.sublist(length - MediaVault.tagLength)),
+      );
+      plain = await _cipher.decrypt(box, secretKey: key, aad: aad);
+    }
     await emit(plain);
     index++;
     sawLast = last;
@@ -520,9 +552,10 @@ Future<Uint8List> _sealBuffer(List<int> keyBytes, List<int> plaintext) async {
 Future<Uint8List> _openBuffer(List<int> keyBytes, List<int> sealed) async {
   final out = BytesBuilder(copy: false);
   var position = 0;
-  await _parseSealed(SecretKey(keyBytes), sealed.length, (length) async {
+  final data = sealed is Uint8List ? sealed : Uint8List.fromList(sealed);
+  await _parseSealed(SecretKey(keyBytes), data.length, (length) async {
     final end = min(position + length, sealed.length);
-    final slice = sealed.sublist(position, end);
+    final slice = Uint8List.sublistView(data, position, end);
     position = end;
     return slice;
   }, (bytes) async => out.add(bytes));

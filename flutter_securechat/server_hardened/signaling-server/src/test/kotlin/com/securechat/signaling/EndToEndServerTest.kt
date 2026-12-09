@@ -282,6 +282,44 @@ class EndToEndServerTest {
     }
 
     @Test
+    fun `an offline recipient can later retrieve a resumed upload while status is sender scoped`() = e2e {
+        val key = "z".repeat(43)
+        val ciphertext = ByteArray(8192) { it.toByte() }
+        suspend fun status(token: String) = client.get("/api/v1/attachments/resume/status") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(ATTACHMENT_IDEMPOTENCY_KEY_HEADER, key)
+            header("Upload-Length", ciphertext.size)
+        }
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/attachments/resume/status").status)
+        // Model the durable prefix left by a broken HTTP connection.
+        val interrupted = runCatching {
+            attachmentStore.resumeUpload(alice, key, 8192, 0, io.ktor.utils.io.ByteReadChannel(ciphertext.copyOf(7000)))
+        }.exceptionOrNull()
+        assertTrue(interrupted is AttachmentStore.ResumeConflict)
+        val partial = json.parseToJsonElement(status(aliceToken).bodyAsText()).jsonObject
+        assertEquals(7000, partial["offset"]!!.jsonPrimitive.int)
+        val upload = client.post("/api/v1/attachments/resume") {
+            header(HttpHeaders.Authorization, "Bearer $aliceToken")
+            header(ATTACHMENT_IDEMPOTENCY_KEY_HEADER, key)
+            header("Upload-Length", ciphertext.size)
+            header("Upload-Offset", 7000)
+            setBody(ciphertext.copyOfRange(7000, ciphertext.size))
+        }
+        assertEquals(HttpStatusCode.OK, upload.status)
+        val done = json.parseToJsonElement(upload.bodyAsText()).jsonObject
+        val probe = status(aliceToken)
+        assertEquals("no-store", probe.headers[HttpHeaders.CacheControl])
+        assertEquals(done, json.parseToJsonElement(probe.bodyAsText()).jsonObject)
+        val other = json.parseToJsonElement(status(bobToken).bodyAsText()).jsonObject
+        assertEquals(0, other["offset"]!!.jsonPrimitive.int)
+        assertTrue(other["deleteToken"] == null || other["deleteToken"] == JsonNull)
+        val download = client.get("/api/v1/attachments/" + done["id"]!!.jsonPrimitive.content) {
+            header(HttpHeaders.Authorization, "Bearer $bobToken")
+        }
+        assertArrayEquals(ciphertext, download.readBytes())
+    }
+
+    @Test
     fun `an encrypted attachment is uploaded once and fetched by another account`() = e2e {
         val ciphertext = ByteArray(300_000) { (it * 7 % 256).toByte() }
         val upload = client.post("/api/v1/attachments") {

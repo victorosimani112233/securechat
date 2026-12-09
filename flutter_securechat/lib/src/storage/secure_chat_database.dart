@@ -1189,23 +1189,29 @@ class MessageDao {
           lastMessageStatus: status.name,
         );
       });
-  Future<void> updateStatusIfSending(String id, StorageMessageStatus status) =>
-      _db._write((s) {
-        final message = s.messages[id];
-        if (message == null || message.status != StorageMessageStatus.sending) {
-          return;
-        }
-        s.messages[id] = message.copyWith(status: status);
-        final conversation = s.conversations[message.conversationId];
-        if (conversation == null ||
-            !message.isOutgoing ||
-            conversation.lastMessageTimestamp != message.timestamp) {
-          return;
-        }
-        s.conversations[message.conversationId] = conversation.copyWith(
-          lastMessageStatus: status.name,
-        );
-      });
+  Future<void> updateStatusIfSending(
+    String id,
+    StorageMessageStatus status, {
+    bool includeFailed = false,
+  }) => _db._write((s) {
+    final message = s.messages[id];
+    if (message == null ||
+        (message.status != StorageMessageStatus.sending &&
+            !(includeFailed &&
+                message.status == StorageMessageStatus.failed))) {
+      return;
+    }
+    s.messages[id] = message.copyWith(status: status);
+    final conversation = s.conversations[message.conversationId];
+    if (conversation == null ||
+        !message.isOutgoing ||
+        conversation.lastMessageTimestamp != message.timestamp) {
+      return;
+    }
+    s.conversations[message.conversationId] = conversation.copyWith(
+      lastMessageStatus: status.name,
+    );
+  });
   Future<void> markFailedIfUndelivered(String id) => _db._write((s) {
     final message = s.messages[id];
     if (message == null ||
@@ -1569,7 +1575,10 @@ class MessageDao {
             m.isOutgoing &&
             m.timestamp < olderThan,
       );
-  Future<int> markStuckMessagesAsFailed(int cutoff) async {
+  Future<int> markStuckMessagesAsFailed(
+    int cutoff, {
+    Set<String> keepSending = const {},
+  }) async {
     var count = 0;
     await _db._write((s) {
       for (final m in s.messages.select(
@@ -1578,6 +1587,7 @@ class MessageDao {
         test: (m) =>
             m.status == StorageMessageStatus.sending && m.timestamp < cutoff,
       )) {
+        if (keepSending.contains(m.id)) continue;
         s.messages[m.id] = m.copyWith(status: StorageMessageStatus.failed);
         count++;
       }

@@ -50,6 +50,7 @@ object RateLimiter {
         "presence_subscribe" to RateLimit(120, 60),
         // Sifreli ekler: yukleme sayisi, gunluk bayt kotasi ve indirme.
         "attachment_upload" to RateLimit(200, 3600),
+        "attachment_upload_status" to RateLimit(200, 3600),
         "attachment_upload_bytes" to RateLimit(1_610_612_736, 86_400),
         "attachment_download" to RateLimit(2000, 3600),
         // Kotuye kullanim bildirimi: gercek kullanim gunde birkac adettir;

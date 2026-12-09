@@ -139,7 +139,10 @@ void main() {
       await tester.tap(find.text('Test conversation').last);
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('forward-conversation-search')), findsNothing);
+      expect(
+        find.byKey(const Key('forward-conversation-search')),
+        findsNothing,
+      );
       expect(find.byIcon(Icons.send_outlined), findsNothing);
       expect(forwardService.calls, 1);
 
@@ -151,7 +154,7 @@ void main() {
   );
 
   testWidgets(
-    'incoming file download shows a banner immediately when opening chat and clears on completion',
+    'incoming file download shows circular progress immediately when opening chat and clears on completion',
     (tester) async {
       final transfers = _FakeFileTransfers(
         initial: const [
@@ -170,19 +173,13 @@ void main() {
       addTearDown(transfers.close);
       await _open(tester, fileTransfers: transfers);
 
-      expect(
-        find.byKey(const ValueKey('chat-active-transfer-banner')),
-        findsOneWidget,
-      );
-      expect(find.text('Dosya indiriliyor… (elcim.apk)'), findsOneWidget);
-      expect(find.text('50%'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('elcim.apk'), findsOneWidget);
+      expect(find.text('Dosya indiriliyor… 50%'), findsOneWidget);
 
       transfers.emit(const []);
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('chat-active-transfer-banner')),
-        findsNothing,
-      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     },
   );
 }

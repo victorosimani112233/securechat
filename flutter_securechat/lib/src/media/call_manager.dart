@@ -1310,22 +1310,8 @@ class CallManager {
                 const Duration(seconds: 60)))
       return;
     final current = _current;
-    // An offer from the current direct peer is not a second incoming call.
-    if (_hasLiveCall &&
-        current?.isGroupCall == false &&
-        current?.peerId == signal.senderId) {
-      if (ref != null &&
-          current?.callId == ref &&
-          current?.state == CallState.ringing) {
-        await _incomingNativeReport;
-        if (!_isLiveSession(ref)) return;
-        await _sendControl(
-          signal.senderId,
-          'RINGING',
-          reliable: false,
-          offerRef: ref,
-        );
-      }
+    if (_hasDirectCallWith(signal.senderId)) {
+      await _handleSamePeerOffer(current!, signal);
       return;
     }
     final isGroupPeer =
@@ -1386,10 +1372,9 @@ class CallManager {
     }
     if (ref != null && _cancelledOffers.containsKey((signal.senderId, ref)))
       return;
-    // A second copy can pass the first check while name resolution is in flight.
-    if (_hasLiveCall &&
-        _current?.isGroupCall == false &&
-        _current?.peerId == signal.senderId) {
+    // A call can start while looking up the caller's name or history.
+    if (_hasDirectCallWith(signal.senderId)) {
+      await _handleSamePeerOffer(_current!, signal);
       return;
     }
     if (_hasLiveCall) {
@@ -1431,6 +1416,55 @@ class CallManager {
     _applyEarlyNativeDecision(incoming);
     _startRingTimeout();
   }
+
+  bool _hasDirectCallWith(String peerId) =>
+      _hasLiveCall && !_current!.isGroupCall && _current!.peerId == peerId;
+
+  Future<void> _handleSamePeerOffer(
+    CallSession current,
+    SdpOfferSignal signal,
+  ) async {
+    final ref = signal.offerRef;
+    if (ref == null) return;
+    if (current.direction == CallDirection.incoming) {
+      if (current.callId == ref && current.state == CallState.ringing) {
+        await _incomingNativeReport;
+        if (_isLiveSession(ref) && _current?.state == CallState.ringing) {
+          await _sendControl(
+            signal.senderId,
+            'RINGING',
+            reliable: false,
+            offerRef: ref,
+          );
+        }
+      }
+      return;
+    }
+    if (!_awaitingDirectAnswer(current) ||
+        _isBlocked?.call(signal.senderId) == true) return;
+    // A replay from a completed incoming call must not interrupt a new dial.
+    if (await _callLogs.getById(ref) != null ||
+        !_isLiveSession(current.callId) ||
+        !_awaitingDirectAnswer(_current!) ||
+        _cancelledOffers.containsKey((signal.senderId, ref))) return;
+
+    _rememberCancelledOffer(signal.senderId, ref);
+    // Each caller created its own offer. End both references so a late offer,
+    // push or terminal control cannot ring again or terminate the next call.
+    await Future.wait<void>([
+      _finish(CallState.busy, action: 'BUSY'),
+      _sendControl(
+        signal.senderId,
+        'BUSY',
+        reliable: true,
+        offerRef: ref,
+      ).then<void>((_) {}),
+      _dismissBlockedRing(ref),
+    ]);
+  }
+
+  bool _awaitingDirectAnswer(CallSession session) =>
+      session.state == CallState.initiating || session.state == CallState.ringing;
 
   Future<void> _dismissBlockedRing([String? ref]) async {
     try {
@@ -1554,6 +1588,15 @@ class CallManager {
     }
   }
 
+  void _rememberCancelledOffer(String peerId, String ref) {
+    final key = (peerId, ref);
+    _cancelledOffers.remove(key);
+    if (_cancelledOffers.length >= 128) {
+      _cancelledOffers.remove(_cancelledOffers.keys.first);
+    }
+    _cancelledOffers[key] = DateTime.now();
+  }
+
   Future<void> _handleControl(CallControlSignal signal) async {
     final session = _current;
     final ref = signal.offerRef;
@@ -1565,9 +1608,7 @@ class CallManager {
           'REJECT',
           'BUSY',
         }.contains(signal.action.toUpperCase())) {
-      if (_cancelledOffers.length >= 128)
-        _cancelledOffers.remove(_cancelledOffers.keys.first);
-      _cancelledOffers[(signal.senderId, ref)] = DateTime.now();
+      _rememberCancelledOffer(signal.senderId, ref);
       if (session != null &&
           !session.isTerminal &&
           _directRef(session) != ref) {

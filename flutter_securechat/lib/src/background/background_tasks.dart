@@ -307,6 +307,7 @@ class SecureChatBackgroundRuntime {
         mediaDirectory: Directory('${support.path}/media'),
         mediaKeyBytes: await storageCrypto.deriveMediaKeyBytes(),
         beforeReceive: incomingMessages.waitForIdle,
+        sendDeliveredReceipt: incomingMessages.sendDeliveredReceipt,
         networkKindProvider: networkMonitor,
         identityResolver: contactIdentityResolver,
         strings: serviceStrings,
@@ -316,6 +317,7 @@ class SecureChatBackgroundRuntime {
         attachments: HttpAttachmentTransport(
           baseUri: Uri.parse(config.apiBaseUrl),
           client: httpClients.create(),
+          currentAccount: () => session.userId,
           accessToken: () async => session.accessToken,
           refreshAccessToken: refreshAccessToken,
         ),
@@ -388,7 +390,11 @@ class SecureChatBackgroundRuntime {
           signaling: signaling,
           session: session,
         ),
-        stuckRecovery: StuckMessageRecovery(database),
+        stuckRecovery: StuckMessageRecovery(
+          database,
+          hasPendingAttachment:
+              mediaReceiver.transfers.hasPendingOutgoingAttachment,
+        ),
         session: session,
         incomingMessages: incomingMessages,
         mediaReceiver: mediaReceiver,
@@ -536,15 +542,16 @@ Future<void> closeBackgroundReception({
   required BackgroundMediaReceiver mediaReceiver,
   required MessageNotificationCoordinator notifications,
 }) async {
+  // Finish receipts for frames already accepted while the socket can still write.
   try {
-    await signaling.disconnect();
+    await incomingMessages.waitForIdle();
+    await incomingMessages.close();
   } finally {
     try {
-      await incomingMessages.waitForIdle();
-      await incomingMessages.close();
+      await mediaReceiver.close();
     } finally {
       try {
-        await mediaReceiver.close();
+        await signaling.disconnect();
       } finally {
         await notifications.waitForIdle();
       }
@@ -563,6 +570,7 @@ class BackgroundMediaReceiver {
     required SessionStore session,
     required Directory mediaDirectory,
     required Future<void> Function() beforeReceive,
+    Future<bool> Function(String, String)? sendDeliveredReceipt,
     required NetworkKindProvider networkKindProvider,
     List<int>? mediaKeyBytes,
     ContactIdentityResolver? identityResolver,
@@ -577,6 +585,7 @@ class BackgroundMediaReceiver {
         : MediaVault(keyBytes: mediaKeyBytes, mediaDirectory: mediaDirectory);
     transfers = FileTransferManager(
       signaling: signaling,
+      currentAccount: () => session.userId,
       crypto: crypto,
       metadataCrypto: metadataCrypto,
       filesDirectory: mediaDirectory,
@@ -591,6 +600,7 @@ class BackgroundMediaReceiver {
     messages = MediaMessageService(
       database: database,
       transfers: transfers,
+      sendDeliveredReceipt: sendDeliveredReceipt,
       session: session,
       localMediaDirectory: mediaDirectory,
       storageManagement: StorageManagementService(

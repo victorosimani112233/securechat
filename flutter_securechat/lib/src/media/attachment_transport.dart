@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 /// Sifreli eklerin sunucuya yuklenmesi ve indirilmesi.
 ///
 /// Sunucu yalniz istemcide muhurlenmis baytlari ve rastgele kimligi gorur;
@@ -11,7 +13,11 @@ abstract interface class AttachmentTransport {
   ///
   /// [idempotencyKey] ayni mesajin yeniden denemesinde sunucunun ikinci bir
   /// ek olusturmadan ilk kimligi dondurmesini saglar.
-  Future<UploadedAttachment> upload(File sealed, {String? idempotencyKey});
+  Future<UploadedAttachment> upload(
+    File sealed, {
+    String? idempotencyKey,
+    void Function(int sentBytes)? onProgress,
+  });
 
   /// Eki [target]'a indirir; [maxBytes]'tan buyukse vazgecer.
   Future<void> download(
@@ -89,55 +95,153 @@ class HttpAttachmentTransport implements AttachmentTransport {
     required Uri baseUri,
     required HttpClient client,
     required Future<String?> Function() accessToken,
+    String? Function()? currentAccount,
     Future<String?> Function()? refreshAccessToken,
   }) : _baseUri = baseUri,
        _client = client,
        _accessToken = accessToken,
+       _currentAccount = currentAccount,
        _refreshAccessToken = refreshAccessToken;
 
   final Uri _baseUri;
   final HttpClient _client;
   final Future<String?> Function() _accessToken;
+  final String? Function()? _currentAccount;
   final Future<String?> Function()? _refreshAccessToken;
 
   static const _timeout = Duration(seconds: 30);
 
   @override
-  Future<UploadedAttachment> upload(File sealed, {String? idempotencyKey}) =>
-      _withAuth((token) async {
+  Future<UploadedAttachment> upload(
+    File sealed, {
+    String? idempotencyKey,
+    void Function(int sentBytes)? onProgress,
+  }) => _withAuth((token) async {
     final length = await sealed.length();
+    final key = idempotencyKey;
+    final position = key != null && isAttachmentId(key)
+        ? await _uploadPosition(token, key, length)
+        : null;
+    final resumable = position != null;
+    final offset = position?.offset ?? 0;
+    if (resumable &&
+        const bool.fromEnvironment('SECURECHAT_ATTACHMENT_RESUME_TRACE')) {
+      debugPrint(
+        'SC-ATTACHMENT resume offset=$offset remaining=${length - offset}',
+      );
+    }
+    if (offset > 0) onProgress?.call(offset);
+    final completed = position?.completed;
+    if (completed != null) return completed;
+    final path = resumable
+        ? '/api/v1/attachments/resume'
+        : '/api/v1/attachments';
     final request = await _client
-        .postUrl(_baseUri.resolve('/api/v1/attachments'))
+        .postUrl(_baseUri.resolve(path))
         .timeout(_timeout);
+    request.followRedirects = false;
     request.headers
       ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
       ..contentType = ContentType.binary
-      ..contentLength = length;
-    if (idempotencyKey != null && isAttachmentId(idempotencyKey)) {
-      request.headers.set(attachmentIdempotencyKeyHeader, idempotencyKey);
+      ..contentLength = length - offset;
+    if (key != null && isAttachmentId(key)) {
+      request.headers.set(attachmentIdempotencyKeyHeader, key);
     }
-    await request.addStream(sealed.openRead());
+    if (resumable) {
+      request.headers
+        ..set('Upload-Length', length)
+        ..set('Upload-Offset', offset);
+    }
+    var written = offset;
+    await request.addStream(
+      sealed.openRead(offset).map((chunk) {
+        written += chunk.length;
+        onProgress?.call(written);
+        return chunk;
+      }),
+    );
     final response = await request.close().timeout(const Duration(minutes: 5));
     final body = await utf8.decoder.bind(response).join().timeout(_timeout);
-    if (response.statusCode != HttpStatus.created) {
+    if (response.statusCode !=
+        (resumable ? HttpStatus.ok : HttpStatus.created)) {
+      if (resumable &&
+          (response.statusCode == HttpStatus.notFound ||
+              response.statusCode == HttpStatus.methodNotAllowed)) {
+        throw const AttachmentTransportException(
+          'resume endpoint changed; recheck upload status',
+        );
+      }
       throw AttachmentTransportException(
         'upload rejected',
         statusCode: response.statusCode,
       );
     }
     final json = jsonDecode(body) as Map;
+    if (resumable && json['offset'] != length) {
+      throw const AttachmentTransportException('upload incomplete');
+    }
+    return _uploaded(json, requireDeleteToken: resumable);
+  });
+
+  Future<({int offset, UploadedAttachment? completed})?> _uploadPosition(
+    String token,
+    String key,
+    int length,
+  ) async {
+    final probe = await _client
+        .getUrl(_baseUri.resolve('/api/v1/attachments/resume/status'))
+        .timeout(_timeout);
+    probe.followRedirects = false;
+    probe.headers
+      ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
+      ..set(attachmentIdempotencyKeyHeader, key)
+      ..set('Upload-Length', length);
+    final status = await probe.close().timeout(_timeout);
+    if (const bool.fromEnvironment('SECURECHAT_ATTACHMENT_RESUME_TRACE')) {
+      debugPrint('SC-ATTACHMENT probe status=${status.statusCode}');
+    }
+    if (status.statusCode != HttpStatus.ok) {
+      await status.drain<void>().timeout(_timeout);
+      if (status.statusCode == HttpStatus.notFound ||
+          status.statusCode == HttpStatus.methodNotAllowed)
+        return null;
+      throw AttachmentTransportException(
+        'upload status unavailable',
+        statusCode: status.statusCode,
+      );
+    }
+    final state =
+        jsonDecode(await utf8.decoder.bind(status).join().timeout(_timeout))
+            as Map;
+    final offset = state['offset'];
+    if (offset is! int || offset < 0 || offset > length) {
+      throw const AttachmentTransportException('invalid upload offset');
+    }
+    if (offset == length)
+      return (
+        offset: offset,
+        completed: _uploaded(state, requireDeleteToken: true),
+      );
+    if (state['id'] != null || state['deleteToken'] != null) {
+      throw const AttachmentTransportException('invalid partial upload');
+    }
+    return (offset: offset, completed: null);
+  }
+
+  UploadedAttachment _uploaded(Map json, {required bool requireDeleteToken}) {
     final id = json['id'];
     if (id is! String || !isAttachmentId(id)) {
       throw const AttachmentTransportException('invalid upload response');
     }
     final deleteToken = json['deleteToken'];
-    return UploadedAttachment(
-      id,
-      deleteToken: deleteToken is String && isAttachmentId(deleteToken)
-          ? deleteToken
-          : null,
-    );
-  });
+    final validToken = deleteToken is String && isAttachmentId(deleteToken)
+        ? deleteToken
+        : null;
+    if (requireDeleteToken && validToken == null) {
+      throw const AttachmentTransportException('invalid upload receipt');
+    }
+    return UploadedAttachment(id, deleteToken: validToken);
+  }
 
   @override
   Future<void> delete(String id, String deleteToken) {
@@ -195,14 +299,16 @@ class HttpAttachmentTransport implements AttachmentTransport {
       final sink = partial.openWrite();
       var received = 0;
       try {
-        await for (final chunk in response.timeout(_timeout)) {
-          received += chunk.length;
-          if (received > maxBytes) {
-            throw const AttachmentTransportException('attachment too large');
-          }
-          sink.add(chunk);
-          onProgress?.call(received);
-        }
+        await sink.addStream(
+          response.timeout(_timeout).map((chunk) {
+            received += chunk.length;
+            if (received > maxBytes) {
+              throw const AttachmentTransportException('attachment too large');
+            }
+            onProgress?.call(received);
+            return chunk;
+          }),
+        );
         await sink.close();
       } catch (_) {
         await sink.close();
@@ -215,7 +321,17 @@ class HttpAttachmentTransport implements AttachmentTransport {
 
   /// Gecersiz erisim jetonunda bir kez yenileyip tekrar dener.
   Future<T> _withAuth<T>(Future<T> Function(String token) send) async {
+    final account = _currentAccount?.call();
+    void checkAccount() {
+      if (_currentAccount != null &&
+          (account == null || _currentAccount() != account)) {
+        throw const AttachmentTransportException('attachment session changed');
+      }
+    }
+
+    checkAccount();
     final token = await _accessToken();
+    checkAccount();
     if (token == null || token.isEmpty) {
       throw const AttachmentTransportException('not signed in');
     }
@@ -226,7 +342,9 @@ class HttpAttachmentTransport implements AttachmentTransport {
       if (error.statusCode != HttpStatus.unauthorized || refresh == null) {
         rethrow;
       }
+      checkAccount();
       final renewed = await refresh();
+      checkAccount();
       if (renewed == null || renewed.isEmpty) rethrow;
       return send(renewed);
     }
