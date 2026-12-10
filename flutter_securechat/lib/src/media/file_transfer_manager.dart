@@ -20,6 +20,7 @@ import '../services/signaling_service.dart';
 import 'attachment_transport.dart';
 import 'media_vault.dart';
 
+part 'blob_pointer_delivery.part.dart';
 part 'pending_blob_store.part.dart';
 
 sealed class FileTransferResult {
@@ -1373,92 +1374,12 @@ class FileTransferManager {
           retryable: true,
         );
       }
-      final pointer =
-          blobPointerPrefix +
-          jsonEncode(<String, Object?>{
-            'v': 1,
-            'id': uploaded.id,
-            'key': base64Encode(job.key),
-            'size': job.sealedSize,
-            // Silme jetonu yalniz 1:1'de verilir: tek alici indirip
-            // dogrulayinca eki sunucudan siler. Grupta bir uye digerleri
-            // indirmeden silebilirdi; orada ek TTL ile silinir.
-            if (!job.isGroup && uploaded.deleteToken != null)
-              'del': uploaded.deleteToken,
-            'manifest': _PrivateFileManifest(
-              fileName: job.fileName,
-              mimeType: job.mimeType,
-              fileSize: job.fileSize,
-              caption: job.caption,
-              isViewOnce: job.isViewOnce,
-              originalMessageId: job.messageId,
-              absoluteExpiresAt: job.absoluteExpiresAt,
-            ).toJson(),
-          });
-      final timestamp = DateTime.now();
-      Future<bool> sendReliably(EncryptedSignalMessage signal) => reliable(
-        EncryptedSignalMessage(
-          senderId: signal.senderId,
-          recipientId: signal.recipientId,
-          timestamp: signal.timestamp,
-          envelope: signal.envelope,
-          deliveryId: signal.deliveryId ?? _newDeliveryId(),
-          soundTag: signal.soundTag,
-          suppressPush: signal.suppressPush,
-        ),
-        messageId: job.messageId,
+      final delivery = _BlobPointerDelivery(
+        crypto: _crypto,
+        newDeliveryId: _newDeliveryId,
+        send: reliable,
       );
-      if (job.isGroup) {
-        // Grup anahtari da isaretci gibi makbuza kadar tutulur; anahtar
-        // ulasmadan gelen isaretci cozulemez.
-        await distributeGroupSenderKey(
-          crypto: _crypto,
-          senderId: job.localUserId,
-          groupId: job.recipientId,
-          members: job.groupMembers,
-          timestamp: timestamp,
-          send: sendReliably,
-        );
-      }
-      // Grupta isaretci bir kez grup oturumuyla sifrelenir; her uyeye
-      // yalniz yonlendirme sarmali ayri sifrelenir.
-      final groupEnvelope = job.isGroup
-          ? await _crypto.encryptGroup(
-              senderId: job.localUserId,
-              groupId: job.recipientId,
-              plaintext: pointer,
-            )
-          : null;
-      for (final target in job.recipients) {
-        final envelope = groupEnvelope != null
-            ? await _crypto.encryptDirect(
-                recipientId: target,
-                plaintext: encodePrivateGroupRoute(
-                  groupId: job.recipientId,
-                  groupEnvelope: groupEnvelope,
-                ),
-              )
-            : await _crypto.encryptDirect(
-                recipientId: target,
-                plaintext: pointer,
-              );
-        // Kuyruk kaydi atomik olarak yazilinca gonderim kesindir; soket o an
-        // kapaliysa kuyruk baglaninca gonderir.
-        final deliveryId = _newDeliveryId();
-        await sendReliably(
-          EncryptedSignalMessage(
-            deliveryId: deliveryId,
-            soundTag: remoteSoundTag(
-              deliveryId,
-              group: job.isGroup ? job.recipientId : null,
-            ),
-            senderId: job.localUserId,
-            recipientId: target,
-            timestamp: timestamp,
-            envelope: envelope,
-          ),
-        );
-      }
+      await delivery.queue(job, uploaded);
       await cleanupLocal();
       _outgoingRetryAttempt = 0;
       await _onOutgoingBlobSettled?.call(job.messageId, succeeded: true);

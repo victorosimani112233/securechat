@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
+import 'package:flutter_securechat/src/groups/private_group_route.dart';
 import 'package:flutter_securechat/src/incoming/incoming_message_handler.dart';
 import 'package:flutter_securechat/src/media/attachment_transport.dart';
 import 'package:flutter_securechat/src/media/file_transfer_manager.dart';
@@ -1193,6 +1194,7 @@ void main() {
   });
 
   test('a group file is uploaded once for every member', () async {
+    crypto = _GroupAttachmentCrypto();
     final server = _MemoryTransport();
     final outbox = <(EncryptedSignalMessage, String)>[];
     final signaling = await socket('me');
@@ -1213,14 +1215,56 @@ void main() {
     );
     expect(result, isA<FileTransferSuccess>());
     expect(server.blobs, hasLength(1));
-    // Grup anahtari ve isaretci ayni mesaja bagli; ikisi de makbuza kadar
-    // tutulur.
     expect(outbox.map((entry) => entry.$2).toSet(), {'media-g'});
-    expect(outbox.map((entry) => entry.$1.recipientId).toSet(), {
-      'a',
-      'b',
-      'c',
-    });
+    final messages = outbox.map((entry) => entry.$1).toList();
+    expect(messages.map((message) => message.suppressPush), [
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(
+      messages.map((message) => message.deliveryId),
+      everyElement(isNotNull),
+    );
+    expect(messages.map((message) => message.deliveryId).toSet(), hasLength(6));
+    final keys = messages.take(3);
+    expect(keys.map((message) => message.recipientId), ['a', 'b', 'c']);
+    for (final key in keys) {
+      expect(key.soundTag, isNull);
+      expect(
+        await crypto.decryptDirect(
+          senderId: key.recipientId,
+          envelope: key.envelope,
+        ),
+        'test-sender-key:group-1:me',
+      );
+    }
+    final deliveries = messages.skip(3);
+    expect(deliveries.map((message) => message.recipientId), ['a', 'b', 'c']);
+    final groupEnvelopes = <String>{};
+    for (final message in deliveries) {
+      expect(message.soundTag, isNotNull);
+      final plaintext = await crypto.decryptDirect(
+        senderId: message.recipientId,
+        envelope: message.envelope,
+      );
+      final route = await decodePrivateGroupRoute(plaintext);
+      expect(route.groupId, 'group-1');
+      groupEnvelopes.add(route.groupEnvelope);
+    }
+    final pointer = await crypto.decryptGroup(
+      senderId: 'me',
+      groupId: 'group-1',
+      envelope: groupEnvelopes.single,
+    );
+    expect(pointer, startsWith(blobPointerPrefix));
+    final data = jsonDecode(pointer.substring(blobPointerPrefix.length)) as Map;
+    expect(data['id'], server.blobs.keys.single);
+    expect(data.containsKey('del'), isFalse);
+    expect(data['manifest']['messageId'], 'media-g');
     expect(signaling.sentMessages.whereType<FileTransferSignal>(), isEmpty);
   });
 
@@ -1946,6 +1990,20 @@ class _DiskFullOnceMediaVault extends MediaVault {
     }
     await super.resealFrom(sealedSource, sourceKeyBytes, target);
   }
+}
+
+class _GroupAttachmentCrypto extends LocalAeadCryptoService
+    implements GroupCryptoService {
+  _GroupAttachmentCrypto() : super(SecretKey(List<int>.filled(32, 3)));
+
+  @override
+  Future<String> createSenderKeyDistribution({
+    required String groupId,
+    required String senderId,
+  }) async => 'test-sender-key:$groupId:$senderId';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _MemoryTransport implements AttachmentTransport {
