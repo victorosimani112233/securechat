@@ -11,7 +11,9 @@ Otorite sunucudur. Her route icin **kodda calisan guard** ayristirilir ve tablod
 | `DELETE /api/v1/attachments/{id}` | `auth` | COVERED | `flutter_securechat/lib/src/media/attachment_transport.dart` | 1:1 alici eki dogrulayinca silme jetonuyla siler; yanlis jeton ve olmayan ek ayni 404. |
 | `GET /` | `public` | SERVER_ONLY | `flutter_securechat/server_hardened/signaling-server/src/main/kotlin/com/securechat/signaling/HttpRoutes.kt` | Servis karsilama yolu; sabit cevap, kimlik tasimaz. |
 | `GET /api/v1/admin/reports` | `adminToken` | SERVER_ONLY | `flutter_securechat/server_hardened/docs/ABUSE_REPORTS.md` | Moderasyon listesi; istemci cagirmaz, kullanici token'i gecmez. |
+| `GET /api/v1/attachments/resume/status` | `auth` | COVERED | `flutter_securechat/lib/src/media/attachment_transport.dart` | Gönderen kendi yükleme anahtarıyla sunucudaki ilerlemeyi sorgular. |
 | `GET /api/v1/attachments/{id}` | `auth` | COVERED | `flutter_securechat/lib/src/media/attachment_transport.dart` | Sifreli ek indirme; kimlik yalniz E2EE isaretcide paylasilir. |
+| `GET /api/v1/attachments/{id}/prefetch` | `auth` | COVERED | `flutter_securechat/lib/src/media/attachment_prefetch.part.dart` | Alıcı, şifreli ipucundaki kapsamla yüklemenin hazır bölümünü okur. |
 | `GET /api/v1/directory/config` | `public` | COVERED | `flutter_securechat/lib/src/contacts/private_contact_discovery.dart` | Pinlenmis blind-RSA OPRF acik yapilandirmasi; kayit oncesi gerektigi icin public. |
 | `GET /api/v1/directory/snapshot` | `auth` | COVERED | `flutter_securechat/lib/src/contacts/private_contact_discovery.dart` | Token-etiketli ve token-sealed uyelik anlik goruntusu. |
 | `GET /api/v1/ice/config` | `auth` | COVERED | `flutter_securechat/lib/src/media/ice_server_fetcher.dart` | Kisa omurlu TURN yapilandirmasi. |
@@ -34,6 +36,8 @@ Otorite sunucudur. Her route icin **kodda calisan guard** ayristirilir ve tablod
 | `POST /api/v1/apns/voip/register` | `auth` | SERVER_ONLY | `flutter_securechat/server_hardened/signaling-server/src/main/kotlin/com/securechat/signaling/HttpRoutes.kt` | PushKit cihaz tokeni kaydi. Henuz SERVER_ONLY: sunucu yolu hazir ama istemci tarafindaki iOS kaydi ayri bir adimda eklenecek. Istemci cagirmaya basladiginda COVERED olur. Push ipucu anahtari burada ISTENMEZ; ipucu kullanicinin FCM kaydindaki anahtarla muhurlenir, iki kayitta iki ayri sir tutulmaz. |
 | `POST /api/v1/apns/voip/unregister` | `auth` | SERVER_ONLY | `flutter_securechat/server_hardened/signaling-server/src/main/kotlin/com/securechat/signaling/HttpRoutes.kt` | PushKit tokeni silme. Cikista ve Apple token'i reddettiginde de sunucu kendiliginden siler; bu route istemcinin acik iptali. |
 | `POST /api/v1/attachments` | `auth` | COVERED | `flutter_securechat/lib/src/media/attachment_transport.dart` | Istemcide muhurlenmis ek yuklemesi; sunucu rastgele kimlik ve tek seferlik silme jetonu doner, jetonun yalniz ozetini tutar. |
+| `POST /api/v1/attachments/resume` | `auth` | COVERED | `flutter_securechat/lib/src/media/attachment_transport.dart` | Şifreli dosyanın kalan baytları doğrulanan konumdan yüklenir. |
+| `POST /api/v1/attachments/resume/part` | `auth` | COVERED | `flutter_securechat/lib/src/media/attachment_transport.dart` | Paralel yüklemede her bölüm kendi konumundan devam eder. |
 | `POST /api/v1/auth/device/challenge` | `public` | COVERED | `flutter_securechat/lib/src/auth/auth_api.dart` | R3-3: refresh zinciri kaybolan cihaz, cihaz anahtariyla imzalayacagi tek kullanimlik bir meydan okuma alir. Token istemez; meydan okuma tek basina hicbir yetki vermez. |
 | `POST /api/v1/auth/device/verify` | `public` | COVERED | `flutter_securechat/lib/src/auth/auth_api.dart` | Meydan okumanin cihaz anahtariyla imzasini dogrular ve yeni oturum verir. Kayitli cihaz anahtari olmadan gecilemez. |
 | `POST /api/v1/auth/login/complete` | `preAuth` | COVERED | `flutter_securechat/lib/src/auth/auth_api.dart` | Dogrulanmis giristen sonra access+refresh basar. |
@@ -55,7 +59,7 @@ Otorite sunucudur. Her route icin **kodda calisan guard** ayristirilir ve tablod
 ## Signal codec
 
 - Sunucunun siniflandirdigi tur: 11 (`MessageTypes.kt`: TRANSIENT, PENDING_CALL, FILE_TRANSFER)
-- Flutter istemcisinin urettigi tur: 35
+- Flutter istemcisinin urettigi tur: 36
 - Sunucu siniflandiriyor ama istemci uretmiyor: audio_data, video_data
 
 ### Acikca reddedilen turler
@@ -72,7 +76,7 @@ Otorite sunucudur. Her route icin **kodda calisan guard** ayristirilir ve tablod
 
 ## Sonuc
 
-- Route: 43/43 eslenmis
+- Route: 47/47 eslenmis
 - Eslenmemis: yok
 - Guard uyusmazligi: yok
 

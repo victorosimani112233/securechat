@@ -71,6 +71,8 @@ typedef RouteContract = ({
 const _serverRoot =
     'flutter_securechat/server_hardened/signaling-server/src/main/kotlin/'
     'com/securechat/signaling/HttpRoutes.kt';
+const _attachmentTransport =
+    'flutter_securechat/lib/src/media/attachment_transport.dart';
 
 /// HttpRoutes.kt disinda route tanimlayan ve denetime giren dosyalar.
 /// Route taranacak paket dizini.
@@ -262,21 +264,45 @@ const _routeContracts = <String, RouteContract>{
   'POST /api/v1/attachments': (
     status: 'COVERED',
     guard: Guard.auth,
-    evidence: 'flutter_securechat/lib/src/media/attachment_transport.dart',
+    evidence: _attachmentTransport,
     note:
         'Istemcide muhurlenmis ek yuklemesi; sunucu rastgele kimlik ve tek '
         'seferlik silme jetonu doner, jetonun yalniz ozetini tutar.',
   ),
+  'GET /api/v1/attachments/resume/status': (
+    status: 'COVERED',
+    guard: Guard.auth,
+    evidence: _attachmentTransport,
+    note: 'Gönderen kendi yükleme anahtarıyla sunucudaki ilerlemeyi sorgular.',
+  ),
+  'POST /api/v1/attachments/resume': (
+    status: 'COVERED',
+    guard: Guard.auth,
+    evidence: _attachmentTransport,
+    note: 'Şifreli dosyanın kalan baytları doğrulanan konumdan yüklenir.',
+  ),
+  'POST /api/v1/attachments/resume/part': (
+    status: 'COVERED',
+    guard: Guard.auth,
+    evidence: _attachmentTransport,
+    note: 'Paralel yüklemede her bölüm kendi konumundan devam eder.',
+  ),
+  'GET /api/v1/attachments/{id}/prefetch': (
+    status: 'COVERED',
+    guard: Guard.auth,
+    evidence: 'flutter_securechat/lib/src/media/attachment_prefetch.part.dart',
+    note: 'Alıcı, şifreli ipucundaki kapsamla yüklemenin hazır bölümünü okur.',
+  ),
   'GET /api/v1/attachments/{id}': (
     status: 'COVERED',
     guard: Guard.auth,
-    evidence: 'flutter_securechat/lib/src/media/attachment_transport.dart',
+    evidence: _attachmentTransport,
     note: 'Sifreli ek indirme; kimlik yalniz E2EE isaretcide paylasilir.',
   ),
   'DELETE /api/v1/attachments/{id}': (
     status: 'COVERED',
     guard: Guard.auth,
-    evidence: 'flutter_securechat/lib/src/media/attachment_transport.dart',
+    evidence: _attachmentTransport,
     note:
         '1:1 alici eki dogrulayinca silme jetonuyla siler; yanlis jeton ve '
         'olmayan ek ayni 404.',
