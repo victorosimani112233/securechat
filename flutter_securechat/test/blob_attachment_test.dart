@@ -460,6 +460,122 @@ void main() {
     );
   }
 
+  test(
+    'recovers existing v1 upload and download queues after an upgrade',
+    () async {
+      const messageId = 'queued-before-update';
+      // Önceki sürümün bu mesaj için kullandığı disk kimlikleri.
+      const jobId =
+          'ob-780ef5ebe879544b386f5fcb11aa978515a0d7c644fa934222e070638c6c5690';
+      const transferId =
+          'bp-c6b3d8d319119975a36960e831408fc88edd944040a03e53422a29d30e3c04c4';
+      final id = 'a' * 43;
+      final deleteToken = 'd' * 43;
+      final key = base64Encode(List.filled(32, 7));
+      final data = payload(32);
+      final server = _MemoryTransport();
+      final outbox = <(EncryptedSignalMessage, String)>[];
+      final sender = await manager(
+        await socket('me'),
+        'sender',
+        transport: server,
+        outbox: outbox,
+      );
+      final vault = MediaVault(
+        keyBytes: List.filled(32, 9),
+        mediaDirectory: Directory('${root.path}/receiver'),
+      );
+      final receiver = await manager(
+        await socket('peer'),
+        'receiver',
+        transport: server,
+        vault: vault,
+      );
+
+      // Eski disk biçimini, güncel kayıt kodunu kullanmadan oluştur.
+      final pendingUpload = File(
+        '${root.path}/sender/outgoing_blobs/$jobId.pending',
+      );
+      await pendingUpload.parent.create(recursive: true);
+      final sealedData = await vault.sealBytes(data);
+      await pendingUpload.writeAsString(
+        await crypto.encryptStorageJson(
+          jsonEncode({
+            'v': 1,
+            'jobId': jobId,
+            'localUserId': 'me',
+            'recipientId': 'peer',
+            'recipients': ['peer'],
+            'messageId': messageId,
+            'fileName': 'report.pdf',
+            'mimeType': 'application/pdf',
+            'fileSize': data.length,
+            'sealedSize': sealedData.length,
+            'key': key,
+            'uploadKey': 'u' * 43,
+            'uploaded': {'id': id, 'del': deleteToken},
+          }),
+        ),
+      );
+      final pointer = {
+        'v': 1,
+        'id': id,
+        'key': key,
+        'size': sealedData.length,
+        'del': deleteToken,
+        'manifest': {
+          'v': 2,
+          'name': 'report.pdf',
+          'mime': 'application/pdf',
+          'size': data.length,
+          'messageId': messageId,
+          'viewOnce': false,
+        },
+      };
+      final verified = File('${root.path}/receiver/received_files/report.pdf');
+      await verified.parent.create(recursive: true);
+      await verified.writeAsBytes(sealedData);
+      final pendingDownload = File(
+        '${root.path}/receiver/incoming_blobs/$transferId.pending',
+      );
+      await pendingDownload.parent.create(recursive: true);
+      await pendingDownload.writeAsString(
+        await crypto.encryptStorageJson(
+          jsonEncode({
+            'senderId': 'me',
+            'groupId': null,
+            'pointer': pointer,
+            'stagedOutput': verified.path,
+          }),
+        ),
+      );
+
+      expect(await sender.hasPendingOutgoingAttachment(messageId), isTrue);
+      await sender.retryPendingOutgoingBlobs();
+      expect(server.uploadAttempts, 0);
+      final (message, deliveredId) = outbox.single;
+      expect(deliveredId, messageId);
+      expect(message.recipientId, 'peer');
+      expect(jsonDecode(await pointerOf(message)), pointer);
+      expect(await pendingUpload.exists(), isFalse);
+
+      final files = <ReceivedFile>[];
+      receiver.receivedFiles.listen(files.add);
+      await receiver.retryPendingBlobs();
+      await receiver.waitForIdle();
+      expect(server.downloadCount, 0);
+      expect(files.single.transferId, transferId);
+      expect(files.single.originalMessageId, messageId);
+      expect(files.single.file.path, verified.path);
+      expect(
+        await (await vault.openForUse(files.single.file)).readAsBytes(),
+        data,
+      );
+      expect(await pendingDownload.exists(), isFalse);
+      expect(server.deleteAttempts, [id]);
+    },
+  );
+
   test('a file is uploaded once and the pointer goes to the outbox', () async {
     final server = _MemoryTransport();
     final signaling = await socket('me');
