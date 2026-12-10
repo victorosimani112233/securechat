@@ -6,6 +6,7 @@ import 'package:flutter_securechat/src/features/chat/chat_screen.dart';
 import 'package:flutter_securechat/src/features/chat/media_viewer_screen.dart';
 import 'package:flutter_securechat/src/features/chat/shared_content_browser.dart';
 import 'package:flutter_securechat/src/l10n/generated/app_localizations.dart';
+import 'package:flutter_securechat/src/media/file_transfer_manager.dart';
 import 'package:flutter_securechat/src/media/local_file_actions.dart';
 import 'package:flutter_securechat/src/media/media_attachment.dart';
 import 'package:flutter_securechat/src/media/media_message_service.dart';
@@ -193,11 +194,22 @@ class _Runtime implements AppMediaRuntime {
   @override
   final mediaSelection = _Selection();
   @override
+  final fileTransfers = _IdleTransfers();
+  @override
   final callHistory = _History();
   @override
   final localFiles = _Files();
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _IdleTransfers extends Fake implements FileTransferManager {
+  @override
+  List<TransferProgress> activeTransfersFor(String conversationId) => const [];
+
+  @override
+  Stream<List<TransferProgress>> watchActiveTransfers(String conversationId) =>
+      const Stream.empty();
 }
 
 class _Selection implements MediaSelectionService {

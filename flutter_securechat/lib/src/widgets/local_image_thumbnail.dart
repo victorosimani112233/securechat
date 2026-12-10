@@ -1,8 +1,9 @@
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+
+import 'local_thumbnail_decoder.dart';
 
 /// Keeps storage previews out of the global image cache, like video thumbnails.
 class LocalImageThumbnail extends StatefulWidget {
@@ -57,24 +58,7 @@ class _LocalImageThumbnailState extends State<LocalImageThumbnail> {
       late final ui.Image image;
       try {
         if (!mounted || generation != _generation) return;
-        final descriptor = await ui.ImageDescriptor.encoded(buffer);
-        try {
-          final scale = math.min(
-            1.0,
-            384 / math.max(descriptor.width, descriptor.height),
-          );
-          final codec = await descriptor.instantiateCodec(
-            targetWidth: math.max(1, (descriptor.width * scale).round()),
-            targetHeight: math.max(1, (descriptor.height * scale).round()),
-          );
-          try {
-            image = (await codec.getNextFrame()).image;
-          } finally {
-            codec.dispose();
-          }
-        } finally {
-          descriptor.dispose();
-        }
+        image = await decodeLocalThumbnail(buffer, maxDimension: 384);
       } finally {
         buffer.dispose();
       }

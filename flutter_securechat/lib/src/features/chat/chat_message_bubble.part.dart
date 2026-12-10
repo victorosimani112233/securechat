@@ -35,6 +35,13 @@ class _MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final outgoing = message.isOutgoing;
+    final uploadingFile =
+        outgoing &&
+        message.isFileMessage &&
+        message.status == MessageStatus.sending;
+    final transfers = uploadingFile
+        ? AppContainerScope.of(context).mediaRuntime?.fileTransfers
+        : null;
     final scheme = Theme.of(context).colorScheme;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadiusDirectional.only(
@@ -124,17 +131,9 @@ class _MessageBubble extends StatelessWidget {
                             sender: replySenderLabel ?? replyMessage!.senderId,
                             onTap: onReplyTap,
                           ),
-                        if (outgoing &&
-                            message.isFileMessage &&
-                            message.status == MessageStatus.sending &&
-                            AppContainerScope.of(
-                                  context,
-                                ).mediaRuntime?.fileTransfers !=
-                                null)
+                        if (transfers != null)
                           _ChatFileTransfers(
-                            manager: AppContainerScope.of(
-                              context,
-                            ).mediaRuntime!.fileTransfers,
+                            manager: transfers,
                             conversationId: message.conversationId,
                             outgoing: message,
                           )

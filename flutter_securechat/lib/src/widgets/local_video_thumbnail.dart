@@ -1,9 +1,9 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../platform/native_bridge.dart';
+import 'local_thumbnail_decoder.dart';
 
 /// Owns a decoded frame without adding it to Flutter's global image cache.
 class LocalVideoThumbnail extends StatefulWidget {
@@ -61,25 +61,10 @@ class _LocalVideoThumbnailState extends State<LocalVideoThumbnail> {
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       late final ui.Image image;
       try {
-        final descriptor = await ui.ImageDescriptor.encoded(buffer);
-        try {
-          final scale = math.min(
-            1.0,
-            NativeBridge.videoThumbnailMaxSize /
-                math.max(descriptor.width, descriptor.height),
-          );
-          final codec = await descriptor.instantiateCodec(
-            targetWidth: math.max(1, (descriptor.width * scale).round()),
-            targetHeight: math.max(1, (descriptor.height * scale).round()),
-          );
-          try {
-            image = (await codec.getNextFrame()).image;
-          } finally {
-            codec.dispose();
-          }
-        } finally {
-          descriptor.dispose();
-        }
+        image = await decodeLocalThumbnail(
+          buffer,
+          maxDimension: NativeBridge.videoThumbnailMaxSize,
+        );
       } finally {
         buffer.dispose();
       }
