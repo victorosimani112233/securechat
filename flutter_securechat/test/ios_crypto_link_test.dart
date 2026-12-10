@@ -23,14 +23,17 @@ void main() {
     final forced = RegExp(
       r'-Wl,-u,_(sc_[a-z_0-9]+)',
     ).allMatches(xcconfig).map((match) => match[1]!).toSet();
-    final dartLookups = RegExp(r"'(sc_[a-z_0-9]+)'")
-        .allMatches(
-          File(
-            'lib/src/crypto/vodozemac/securechat_crypto_ffi.dart',
-          ).readAsStringSync(),
-        )
-        .map((match) => match[1]!)
-        .toSet();
+    final symbolLiteral = RegExp(r"'(sc_[a-z_0-9]+)'");
+    final dartLookups = {
+      for (final path in [
+        'lib/src/crypto/vodozemac/securechat_crypto_ffi.dart',
+        'lib/src/media/media_record_cipher.dart',
+      ])
+        for (final match in symbolLiteral.allMatches(
+          File(path).readAsStringSync(),
+        ))
+          match[1]!,
+    };
 
     expect(headerSymbols(), isNotEmpty);
     expect(forced, headerSymbols());

@@ -240,6 +240,18 @@ void main() {
       );
     });
 
+    test('a missing CallKit audio sync handler fails iOS readiness', () {
+      replace(
+        'ios/Runner/AppDelegate.swift',
+        'case "syncCallAudioEngine":',
+        'case "removedAudioSync":',
+      );
+      expect(
+        auditIosReadiness(root).failures,
+        contains('Swift channel eksigi: {syncCallAudioEngine}'),
+      );
+    });
+
     test('missing outgoing CallKit capability fails, even in a comment', () {
       replace(
         'ios/Runner/Info.plist',

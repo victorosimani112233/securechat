@@ -27,12 +27,13 @@ void main() {
   Future<ProcessResult> run(String executable, List<String> args) =>
       Process.run(executable, args, workingDirectory: fixture.path);
 
-  String section(String begin, String end) {
-    final start = script.indexOf(begin);
-    final finish = script.indexOf(end, start);
+  String section(String begin, String end, {String? source}) {
+    final contents = source ?? script;
+    final start = contents.indexOf(begin);
     expect(start, greaterThanOrEqualTo(0));
+    final finish = contents.indexOf(end, start);
     expect(finish, greaterThan(start));
-    return script.substring(start, finish);
+    return contents.substring(start, finish);
   }
 
   const helpers = '''
@@ -47,8 +48,11 @@ die() { echo "\$1" >&2; exit 1; }
     'TestFlight passes the selected team and credentials at archive and export',
     () async {
       final release = File('tool/ios_testflight.sh').readAsStringSync();
-      final start = release.indexOf('step "Arsiv"');
-      final end = release.indexOf('step "IPA: Dart FFI', start);
+      final archiveAndExport = section(
+        'defines=()',
+        r'bash "$script_directory/verify_ios_ipa_symbols.sh"',
+        source: release,
+      );
       final result = await run('bash', [
         '-c',
         '''
@@ -69,7 +73,7 @@ xcodebuild() {
     -exportArchive) mkdir -p build/ios/ipa; touch build/ios/ipa/test.ipa ;;
   esac
 }
-${release.substring(start, end)}
+$archiveAndExport
 ''',
       ]);
       expect(result.exitCode, 0, reason: '${result.stderr}');

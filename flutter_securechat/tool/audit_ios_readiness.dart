@@ -3,6 +3,7 @@ import 'dart:io';
 const dartBridgeSources = [
   'lib/src/platform/native_bridge.dart',
   'lib/src/media/native_call_integration.dart',
+  'lib/src/media/media_engine.dart',
   'lib/src/media/call_tone_service.dart',
   'lib/src/diagnostics/crash_reporter.dart',
   'lib/src/storage/legacy_room_importer.dart',
@@ -25,6 +26,7 @@ const _androidOnlyMethods = {
 
 /// Android uses FCM for calls and FLAG_SECURE for chat screens.
 const _iosOnlyMethods = {
+  'syncCallAudioEngine',
   'getVoipPushToken',
   'drainVoipPushes',
   'publishSoundPolicy',
