@@ -1,19 +1,26 @@
 package com.securechat.signaling
 
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.parseRangesSpecifier
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
+import io.ktor.server.http.content.LocalFileContent
 import io.ktor.server.request.header
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondFile
+import io.ktor.server.response.respondBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.utils.io.discard
+import java.io.File
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -26,10 +33,41 @@ const val ATTACHMENT_DELETE_TOKEN_HEADER = "X-Attachment-Delete-Token"
 const val ATTACHMENT_IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 
 @Serializable
-private data class UploadPosition(val offset: Long, val id: String? = null, val deleteToken: String? = null)
+private data class UploadPosition(
+    val offset: Long, val id: String? = null, val deleteToken: String? = null, val partOffsets: List<Long>? = null,
+)
 
-private suspend fun ApplicationCall.resumeAttachment(store: AttachmentStore, userId: String, append: Boolean) {
+private suspend fun ApplicationCall.respondAttachment(file: File) {
+    val content = LocalFileContent(file, ContentType.Application.OctetStream)
     response.header(HttpHeaders.CacheControl, "no-store")
+    response.header(HttpHeaders.AcceptRanges, "bytes")
+    val requested = request.header(HttpHeaders.Range)?.let(::parseRangesSpecifier)
+    // Serve one range. A full response also lets clients restart on an unverified If-Range.
+    if (requested == null || requested.ranges.size != 1 || request.header(HttpHeaders.IfRange) != null) {
+        respond(content)
+        return
+    }
+    val size = content.contentLength
+    val range = requested.mergeToSingle(size)
+    if (range == null) {
+        response.header(HttpHeaders.ContentRange, "bytes */$size")
+        respond(HttpStatusCode.RequestedRangeNotSatisfiable)
+        return
+    }
+    response.header(HttpHeaders.ContentRange, "bytes ${range.first}-${range.last}/$size")
+    respond(object : OutgoingContent.ReadChannelContent() {
+        override val status = HttpStatusCode.PartialContent
+        override val contentType = content.contentType
+        override val contentLength = range.last - range.first + 1
+        override fun readFrom() = content.readFrom(range)
+    })
+}
+
+private enum class UploadRequest { STATUS, APPEND, PART }
+
+private suspend fun ApplicationCall.resumeAttachment(store: AttachmentStore, userId: String, operation: UploadRequest) {
+    response.header(HttpHeaders.CacheControl, "no-store")
+    val append = operation != UploadRequest.STATUS
     val limit = if (append) "attachment_upload" else "attachment_upload_status"
     if (!RateLimiter.allow(limit, userId)) {
         respond(HttpStatusCode.TooManyRequests)
@@ -45,6 +83,11 @@ private suspend fun ApplicationCall.resumeAttachment(store: AttachmentStore, use
         respond(HttpStatusCode.PayloadTooLarge)
         return
     }
+    val part = if (operation == UploadRequest.PART) request.header("Upload-Part")?.toIntOrNull() else null
+    if (operation == UploadRequest.PART && (part !in 0..1 || total < 2)) {
+        respond(HttpStatusCode.BadRequest)
+        return
+    }
     val offset = if (append) request.header("Upload-Offset")?.toLongOrNull() else null
     if (append) {
         val length = request.header(HttpHeaders.ContentLength)?.toLongOrNull()
@@ -52,7 +95,12 @@ private suspend fun ApplicationCall.resumeAttachment(store: AttachmentStore, use
             respond(HttpStatusCode.LengthRequired)
             return
         }
-        if (offset == null || offset !in 0 until total || length != total - offset) {
+        val partLength = when (part) {
+            0 -> total / 2
+            1 -> total - total / 2
+            else -> total
+        }
+        if (offset == null || offset !in 0 until partLength || length != partLength - offset) {
             respond(HttpStatusCode.BadRequest)
             return
         }
@@ -62,13 +110,24 @@ private suspend fun ApplicationCall.resumeAttachment(store: AttachmentStore, use
         }
     }
     val result = try {
-        store.resumeUpload(userId, key, total, offset, if (append) receiveChannel() else null)
+        if (part != null) {
+            store.appendPart(userId, key, total, part, requireNotNull(offset), receiveChannel())
+            respond(HttpStatusCode.NoContent)
+            return
+        }
+        val prefetch = !append && request.header("Upload-Prefetch") == "1"
+        val parallel = !prefetch && !append && total >= 2 && request.header("Upload-Mode") == "parallel-2"
+        store.resumeUpload(userId, key, total, offset, if (append) receiveChannel() else null, parallel, prefetch)
     } catch (_: AttachmentStore.ResumeConflict) {
         respond(HttpStatusCode.Conflict)
         return
     }
+    result.prefetchId?.let {
+        response.header("X-Attachment-Prefetch-Id", it)
+        response.header("X-Attachment-Prefetch-Scope", store.idempotencyScope(userId, key))
+    }
     if (result.published) Metrics.attachmentUploads.increment()
-    respond(HttpStatusCode.OK, UploadPosition(result.offset, result.stored?.id, result.stored?.deleteToken))
+    respond(HttpStatusCode.OK, UploadPosition(result.offset, result.stored?.id, result.stored?.deleteToken, result.partOffsets))
 }
 
 /**
@@ -81,11 +140,15 @@ fun Route.attachmentRoutes(
 ) {
     get("/api/v1/attachments/resume/status") {
         val userId = requireAuth(call) ?: return@get
-        call.resumeAttachment(store, userId, append = false)
+        call.resumeAttachment(store, userId, UploadRequest.STATUS)
     }
     post("/api/v1/attachments/resume") {
         val userId = requireAuth(call) ?: return@post
-        call.resumeAttachment(store, userId, append = true)
+        call.resumeAttachment(store, userId, UploadRequest.APPEND)
+    }
+    post("/api/v1/attachments/resume/part") {
+        val userId = requireAuth(call) ?: return@post
+        call.resumeAttachment(store, userId, UploadRequest.PART)
     }
 
     post("/api/v1/attachments") {
@@ -145,6 +208,31 @@ fun Route.attachmentRoutes(
         )
     }
 
+    get("/api/v1/attachments/{id}/prefetch") {
+        val userId = requireAuth(call) ?: return@get
+        if (!RateLimiter.allow("attachment_prefetch", userId)) {
+            call.respond(HttpStatusCode.TooManyRequests)
+            return@get
+        }
+        val offset = call.request.header("X-Attachment-Offset")?.toLongOrNull()
+        val scope = call.request.header("X-Attachment-Prefetch-Scope").orEmpty()
+        val id = call.parameters["id"].orEmpty()
+        if (offset == null || offset < 0 || !store.isValidId(id) || !store.isValidId(scope)) {
+            call.respond(HttpStatusCode.BadRequest)
+            return@get
+        }
+        call.response.header(HttpHeaders.CacheControl, "no-store")
+        val range = withContext(Dispatchers.IO) { store.prefetchRange(scope, id, offset) }
+        when {
+            range == null -> call.respond(HttpStatusCode.NotFound)
+            range.bytes.isEmpty() -> call.respond(HttpStatusCode.NoContent)
+            else -> {
+                call.response.header(HttpHeaders.ContentRange, "bytes $offset-${offset + range.bytes.size - 1}/${range.total}")
+                call.respondBytes(range.bytes, ContentType.Application.OctetStream, HttpStatusCode.PartialContent)
+            }
+        }
+    }
+
     get("/api/v1/attachments/{id}") {
         val userId = requireAuth(call) ?: return@get
         if (!RateLimiter.allow("attachment_download", userId)) {
@@ -156,9 +244,7 @@ fun Route.attachmentRoutes(
             call.respond(HttpStatusCode.NotFound, mapOf("error" to "attachment_not_found"))
             return@get
         }
-        call.response.header(HttpHeaders.CacheControl, "no-store")
-        // Icerik sifreli ve opaktir; tur bilgisi isaretcidedir.
-        call.respondFile(path.toFile())
+        call.respondAttachment(path.toFile())
     }
 
     // Jetonu bilen (isaretciyi cozebilen) her hesap silebilir; sunucu kimin

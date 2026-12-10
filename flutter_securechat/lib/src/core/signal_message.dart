@@ -37,6 +37,7 @@ sealed class SignalMessage {
       'file_transfer' => FileTransferSignal.fromJson(data),
       'group_notification' => GroupNotificationSignal.fromJson(data),
       'admin_encrypted_log' => AdminEncryptedLogSignal.fromJson(data),
+      'attachment_prefetch' => AttachmentPrefetchSignal.fromJson(data),
       'delivery_receipt' => DeliveryReceiptSignal.fromJson(data),
       'message_delete' => MessageDeleteSignal.fromJson(data),
       'message_edit' => MessageEditSignal.fromJson(data),
@@ -136,6 +137,43 @@ class SharedProfileNameSignal extends SignalMessage {
 
   @override
   Map<String, Object?> toJson() => {..._base(this), 'displayName': displayName};
+}
+
+/// Encrypted, live-only hint. It carries no decryption key or message metadata.
+class AttachmentPrefetchSignal extends SignalMessage {
+  const AttachmentPrefetchSignal({
+    required super.senderId,
+    required super.recipientId,
+    required super.timestamp,
+    required this.id,
+    required this.scope,
+    required this.size,
+  });
+
+  final String id;
+  final String scope;
+  final int size;
+
+  @override
+  String get type => 'attachment_prefetch';
+
+  factory AttachmentPrefetchSignal.fromJson(Map<String, Object?> json) =>
+      AttachmentPrefetchSignal(
+        senderId: json['senderId'] as String,
+        recipientId: json['recipientId'] as String,
+        timestamp: _dt(json['timestamp']),
+        id: json['id'] as String,
+        scope: json['scope'] as String,
+        size: json['size'] as int,
+      );
+
+  @override
+  Map<String, Object?> toJson() => {
+    ..._base(this),
+    'id': id,
+    'scope': scope,
+    'size': size,
+  };
 }
 
 /// Alici tek gosterimlik mesaji acti. Yalniz sifreli ozel kontrol icinde,

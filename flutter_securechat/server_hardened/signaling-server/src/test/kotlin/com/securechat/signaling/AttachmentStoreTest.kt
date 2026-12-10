@@ -27,6 +27,75 @@ class AttachmentStoreTest {
     private val store = AttachmentStore(directory, ttlMillis = 60_000L, maxBytes = 1024) { clock }
 
     @Test
+    fun `parallel writers retain independent offsets and publish one blob after restart`() = runBlocking {
+        val key = "p".repeat(43)
+        val bytes = ByteArray(1001) { (it % 251).toByte() }
+        val total = bytes.size.toLong()
+        val start = store.resumeUpload("sender", key, total, parallel = true)
+        assertEquals(listOf(0L, 0L), start.partOffsets)
+        val head = ByteChannel(autoFlush = true)
+        val tail = ByteChannel(autoFlush = true)
+        val a = async { runCatching { store.appendPart("sender", key, total, 0, 0, head) } }
+        val b = async { runCatching { store.appendPart("sender", key, total, 1, 0, tail) } }
+        val scope = store.idempotencyScope("sender", key)
+        try {
+            head.writeFully(bytes, 0, 77)
+            tail.writeFully(bytes, 500, 401)
+            withTimeout(5_000) {
+                while (directory.resolve("$scope.resume-data").toFile().length() != 77L ||
+                    directory.resolve("$scope.resume-tail").toFile().length() != 401L) delay(5)
+            }
+            assertThrows(AttachmentStore.ResumeConflict::class.java) {
+                runBlocking { store.appendPart("sender", key, total, 1, 401, ByteReadChannel(bytes)) }
+            }
+            assertFalse(Files.list(directory).use { it.anyMatch { p -> p.toString().endsWith(".blob") } })
+        } finally {
+            head.close()
+            tail.close()
+        }
+        assertTrue(a.await().exceptionOrNull() is AttachmentStore.ResumeConflict)
+        assertTrue(b.await().exceptionOrNull() is AttachmentStore.ResumeConflict)
+        val restarted = AttachmentStore(directory, ttlMillis = 60_000L)
+        assertEquals(listOf(77L, 401L), restarted.resumeUpload("sender", key, total, parallel = true).partOffsets)
+        assertThrows(AttachmentStore.ResumeConflict::class.java) {
+            runBlocking { restarted.appendPart("other", key, total, 0, 77, ByteReadChannel(bytes)) }
+        }
+        restarted.appendPart("sender", key, total, 1, 401, ByteReadChannel(bytes.copyOfRange(901, 1001)))
+        restarted.appendPart("sender", key, total, 0, 77, ByteReadChannel(bytes.copyOfRange(77, 500)))
+        // Process stopped after appending only some of the tail during publication.
+        directory.resolve("$scope.resume-data").toFile().appendBytes(bytes.copyOfRange(500, 653))
+        val done = restarted.resumeUpload("sender", key, total, parallel = true)
+        assertTrue(done.published)
+        val stored = requireNotNull(done.stored)
+        assertArrayEquals(bytes, Files.readAllBytes(restarted.file(stored.id)!!))
+        val again = restarted.resumeUpload("sender", key, total)
+        assertEquals(done.stored, again.stored)
+        assertFalse(again.published)
+        assertTrue(Files.list(directory).use { it.noneMatch { p -> p.fileName.toString().contains(".resume") } })
+        assertTrue(restarted.delete(stored.id, stored.deleteToken))
+    }
+
+    @Test
+    fun `legacy upload can finish a parallel reservation and an idle tail is purged`() = runBlocking {
+        val key = "l".repeat(43)
+        val bytes = ByteArray(100) { it.toByte() }
+        store.resumeUpload("sender", key, 100, parallel = true)
+        store.appendPart("sender", key, 100, 0, 0, ByteReadChannel(bytes.copyOf(50)))
+        assertThrows(AttachmentStore.ResumeConflict::class.java) {
+            runBlocking { store.appendPart("sender", key, 100, 1, 0, ByteReadChannel(bytes.copyOfRange(50, 73))) }
+        }
+        assertEquals(73L, store.resumeUpload("sender", key, 100).offset)
+        val done = store.resumeUpload("sender", key, 100, 73, ByteReadChannel(bytes.copyOfRange(73, 100)))
+        assertArrayEquals(bytes, Files.readAllBytes(store.file(done.stored!!.id)!!))
+        val abandoned = "e".repeat(43)
+        store.resumeUpload("sender", abandoned, 100, parallel = true)
+        store.appendPart("sender", abandoned, 100, 1, 0, ByteReadChannel(bytes.copyOfRange(50, 100)))
+        clock = System.currentTimeMillis() + 2 * 60 * 60 * 1000L
+        store.purgeExpired()
+        assertEquals(listOf(0L, 0L), store.resumeUpload("sender", abandoned, 100, parallel = true).partOffsets)
+    }
+
+    @Test
     fun `resume survives a disconnect and a restart and completed probe needs no body`() = runBlocking {
         val key = "a".repeat(43)
         val data = ByteArray(1000) { it.toByte() }

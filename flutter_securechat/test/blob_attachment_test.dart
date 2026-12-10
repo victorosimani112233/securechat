@@ -97,7 +97,7 @@ void main() {
         client.close(force: true);
         await server.close(force: true);
       });
-      final bytes = payload(2 * 1024 * 1024);
+      final bytes = payload(8 * 1024 * 1024);
       final file = await picked(bytes);
       final cutoff = bytes.length * 85 ~/ 100;
       final retained = BytesBuilder();
@@ -110,6 +110,8 @@ void main() {
         expect(request.headers.value(attachmentIdempotencyKeyHeader), key);
         expect(request.headers.value('Upload-Length'), '${bytes.length}');
         if (request.method == 'GET') {
+          // A previous server ignores the negotiation header and keeps the serial protocol.
+          expect(request.headers.value('Upload-Mode'), 'parallel-2');
           expect(request.uri.path, '/api/v1/attachments/resume/status');
           probes++;
           request.response.write(
@@ -171,6 +173,158 @@ void main() {
       expect(offsets, [0, cutoff]);
       expect(lengths, [bytes.length, bytes.length - cutoff]);
       expect(retained.toBytes(), bytes);
+    },
+  );
+
+  test(
+    'large upload overlaps two HTTP connections and resumes only the missing bytes',
+    () async {
+      final data = Uint8List(8 * 1024 * 1024 + 1);
+      for (var i = 0; i < data.length; i++) {
+        data[i] = i % 251;
+      }
+      final file = await picked(data);
+      final split = data.length ~/ 2;
+      final received = Uint8List(data.length);
+      final offsets = [0, 0];
+      final posts = <(int, int)>[];
+      final ports = <int>{};
+      final bothConnected = Completer<void>();
+      var loseReceipt = true;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        expect(
+          request.headers.value(HttpHeaders.authorizationHeader),
+          'Bearer token',
+        );
+        expect(request.headers.value('Upload-Length'), '${data.length}');
+        expect(request.headers.value(attachmentIdempotencyKeyHeader), 'P' * 43);
+        if (request.method == 'GET') {
+          expect(request.headers.value('Upload-Mode'), 'parallel-2');
+          if (offsets[0] + offsets[1] == data.length) {
+            if (loseReceipt) {
+              loseReceipt = false;
+              request.response.statusCode = HttpStatus.serviceUnavailable;
+            } else {
+              request.response.write(
+                jsonEncode({
+                  'offset': data.length,
+                  'id': 'A' * 43,
+                  'deleteToken': 'B' * 43,
+                }),
+              );
+            }
+          } else {
+            request.response.write(
+              jsonEncode({'offset': offsets[0], 'partOffsets': offsets}),
+            );
+          }
+          await request.response.close();
+          return;
+        }
+        expect(request.uri.path, '/api/v1/attachments/resume/part');
+        final part = int.parse(request.headers.value('Upload-Part')!);
+        final offset = int.parse(request.headers.value('Upload-Offset')!);
+        final base = part == 0 ? 0 : split;
+        final size = part == 0 ? split : data.length - split;
+        expect(request.contentLength, size - offset);
+        expect(offset, offsets[part]);
+        posts.add((part, offset));
+        ports.add(request.connectionInfo!.remotePort);
+        if (ports.length == 2 && !bothConnected.isCompleted)
+          bothConnected.complete();
+        await bothConnected.future.timeout(const Duration(seconds: 5));
+        const cutoff = 70001;
+        await for (final chunk in request) {
+          final stop =
+              part == 0 &&
+              offset == 0 &&
+              offsets[part] + chunk.length >= cutoff;
+          final count = stop ? cutoff - offsets[part] : chunk.length;
+          final start = base + offsets[part];
+          received.setRange(start, start + count, chunk);
+          offsets[part] += count;
+          if (stop) {
+            (await request.response.detachSocket(
+              writeHeaders: false,
+            )).destroy();
+            return;
+          }
+        }
+        request.response.statusCode = HttpStatus.noContent;
+        await request.response.close();
+      });
+      Future<UploadedAttachment> upload(List<int> progress) async {
+        final client = HttpClient();
+        try {
+          return await HttpAttachmentTransport(
+            baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+            client: client,
+            accessToken: () async => 'token',
+          ).upload(file, idempotencyKey: 'P' * 43, onProgress: progress.add);
+        } finally {
+          client.close(force: true);
+        }
+      }
+
+      await expectLater(upload([]), throwsA(isA<IOException>()));
+      expect(offsets, [70001, data.length - split]);
+      expect(posts, unorderedEquals([(0, 0), (1, 0)]));
+      final progress = <int>[];
+      await expectLater(
+        upload(progress),
+        throwsA(isA<AttachmentTransportException>()),
+      );
+      expect(progress.first, 70001 + data.length - split);
+      expect(progress, orderedEquals([...progress]..sort()));
+      expect(progress.last, data.length);
+      expect((await upload([])).id, 'A' * 43);
+      expect(posts.skip(2), [(0, 70001)]);
+      expect(received, data);
+    },
+  );
+
+  test(
+    'invalid parallel offsets never start a body or trigger a serial fallback',
+    () async {
+      const length = 8 * 1024 * 1024;
+      final file = File('${root.path}/large.blob');
+      final handle = await file.open(mode: FileMode.write);
+      await handle.truncate(length);
+      await handle.close();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final client = HttpClient();
+      addTearDown(() async {
+        client.close(force: true);
+        await server.close(force: true);
+      });
+      final transport = HttpAttachmentTransport(
+        baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+        client: client,
+        accessToken: () async => 'token',
+      );
+      var invalid = <Object>[];
+      server.listen((request) async {
+        expect(request.method, 'GET');
+        request.response.write(
+          jsonEncode({'offset': 0, 'partOffsets': invalid}),
+        );
+        await request.response.close();
+      });
+      for (final value in <List<Object>>[
+        [0],
+        [1, 0],
+        [0, -1],
+        [0, length],
+        [0, '0'],
+      ]) {
+        invalid = value;
+        await expectLater(
+          transport.upload(file, idempotencyKey: 'P' * 43),
+          throwsA(isA<AttachmentTransportException>()),
+        );
+      }
     },
   );
 
@@ -256,6 +410,7 @@ void main() {
     String directory, {
     AttachmentTransport? transport,
     bool capable = true,
+    Future<bool> Function(Set<String>)? canPrefetchBlobs,
     MediaVault? vault,
     List<(EncryptedSignalMessage, String)>? outbox,
     ReliableSignalSender? reliableSender,
@@ -273,6 +428,7 @@ void main() {
       vault: vault,
       attachments: transport,
       canReceiveBlobs: (_) async => capable,
+      canPrefetchBlobs: canPrefetchBlobs,
       reliableSender:
           reliableSender ??
           (signal, {required messageId}) async {
@@ -379,6 +535,7 @@ void main() {
 
   Future<(_MemoryTransport, String)> sentPointer({
     bool issuesDeleteTokens = true,
+    int payloadSize = 5000,
   }) async {
     final server = _MemoryTransport(issuesDeleteTokens: issuesDeleteTokens);
     final outbox = <(EncryptedSignalMessage, String)>[];
@@ -391,11 +548,209 @@ void main() {
     await sender.sendFile(
       localUserId: 'me',
       recipientId: 'peer',
-      file: await picked(payload(5000)),
+      file: await picked(payload(payloadSize)),
       mimeType: 'image/jpeg',
       originalMessageId: 'media-del',
     );
     return (server, await pointerOf(outbox.single.$1));
+  }
+
+  for (final scenario in [
+    'resume',
+    'old server',
+    'wrong offset',
+    'short chunked response',
+    'tampered suffix',
+    'expired',
+  ]) {
+    test('interrupted HTTP download after receiver restart: $scenario', () async {
+      const size = 180000;
+      const cutoff = 70321; // Inside the second AEAD record.
+      final (store, pointer) = await sentPointer(
+        issuesDeleteTokens: false,
+        payloadSize: size,
+      );
+      final ciphertext = store.blobs.values.single;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final ranges = <String?>[];
+      var restarted = false;
+      server.listen((request) async {
+        expect(
+          request.headers.value(HttpHeaders.authorizationHeader),
+          'Bearer token',
+        );
+        ranges.add(request.headers.value(HttpHeaders.rangeHeader));
+        if (ranges.length == 1) {
+          if (scenario == 'short chunked response') {
+            request.response.add(ciphertext.sublist(0, cutoff));
+            await request.response.close();
+            return;
+          }
+          final socket = await request.response.detachSocket(
+            writeHeaders: false,
+          );
+          socket.add(
+            ascii.encode(
+              'HTTP/1.1 200 OK\r\nContent-Length: ${ciphertext.length}\r\n\r\n',
+            ),
+          );
+          socket.add(ciphertext.sublist(0, cutoff));
+          await socket.flush();
+          await socket.close();
+          return;
+        }
+        final response = request.response;
+        if (!restarted) {
+          response.statusCode = HttpStatus.serviceUnavailable;
+        } else if (scenario == 'expired') {
+          response.statusCode = HttpStatus.notFound;
+        } else if (scenario == 'old server' || ranges.last == null) {
+          response.contentLength = ciphertext.length;
+          response.add(ciphertext);
+        } else {
+          final suffix = ciphertext.sublist(cutoff);
+          if (scenario == 'tampered suffix') suffix[0] ^= 1;
+          response.statusCode = HttpStatus.partialContent;
+          final start = scenario == 'wrong offset' ? cutoff - 1 : cutoff;
+          response.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-${ciphertext.length - 1}/${ciphertext.length}',
+          );
+          response.contentLength = suffix.length;
+          response.add(suffix);
+        }
+        await response.close();
+      });
+
+      final vault = MediaVault(
+        keyBytes: List.filled(32, 7),
+        mediaDirectory: Directory('${root.path}/receiver'),
+      );
+      Future<FileTransferManager> openReceiver() async {
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        return manager(
+          await socket('peer'),
+          'receiver',
+          vault: vault,
+          transport: HttpAttachmentTransport(
+            baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+            client: client,
+            accessToken: () async => 'token',
+          ),
+        );
+      }
+
+      final first = await openReceiver();
+      await first.acceptBlobPointer(
+        senderId: 'me',
+        groupId: null,
+        payload: pointer,
+      );
+      await first.waitForIdle();
+      await first.dispose();
+      final staging = pendingIn('receiver').single.parent;
+      final prefix = staging.listSync().whereType<File>().singleWhere(
+        (f) => f.path.endsWith('.download'),
+      );
+      expect(await prefix.readAsBytes(), ciphertext.sublist(0, cutoff));
+
+      restarted = true;
+      final second = await openReceiver();
+      final delivered = <ReceivedFile>[];
+      second.receivedFiles.listen(delivered.add);
+      await second.retryPendingBlobs();
+      await second.waitForIdle();
+      expect(ranges, [
+        null,
+        'bytes=$cutoff-',
+        'bytes=$cutoff-',
+        if (scenario == 'wrong offset') null,
+      ]);
+      expect(staging.listSync(), isEmpty);
+      if (scenario == 'expired' || scenario == 'tampered suffix') {
+        expect(delivered, isEmpty);
+      } else {
+        final stored = delivered.single.file;
+        expect(await MediaVault.isSealed(stored), isTrue);
+        expect(
+          await (await vault.openForUse(stored)).readAsBytes(),
+          payload(size),
+        );
+      }
+    });
+  }
+
+  for (final canonicalValid in [true, false]) {
+    test(
+      'a corrupt range is rechecked once, canonical valid=$canonicalValid',
+      () async {
+        const size = 8 * 1024 * 1024;
+        final (store, pointer) = await sentPointer(
+          issuesDeleteTokens: false,
+          payloadSize: size,
+        );
+        final sealed = store.blobs.values.single;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final client = HttpClient();
+        addTearDown(() async {
+          client.close(force: true);
+          await server.close(force: true);
+        });
+        var ranges = 0, fullGets = 0;
+        server.listen((request) async {
+          final range = request.headers.value(HttpHeaders.rangeHeader);
+          if (range == null) {
+            fullGets++;
+            final bytes = Uint8List.fromList(sealed);
+            if (!canonicalValid) bytes[bytes.length - 1] ^= 1;
+            request.response.contentLength = bytes.length;
+            request.response.add(bytes);
+          } else {
+            ranges++;
+            final match = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(range)!;
+            final start = int.parse(match[1]!), end = int.parse(match[2]!);
+            final bytes = sealed.sublist(start, end + 1);
+            if (end + 1 == sealed.length) bytes[bytes.length - 1] ^= 1;
+            request.response.statusCode = HttpStatus.partialContent;
+            request.response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes $start-$end/${sealed.length}',
+            );
+            request.response.contentLength = bytes.length;
+            request.response.add(bytes);
+          }
+          await request.response.close();
+        });
+        final receiver = await manager(
+          await socket('peer'),
+          'checked-rx',
+          transport: HttpAttachmentTransport(
+            baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+            client: client,
+            accessToken: () async => 'test',
+            prefetchDirectory: Directory('${root.path}/scratch'),
+          ),
+        );
+        final files = <ReceivedFile>[];
+        final events = receiver.receivedFiles.listen(files.add);
+        addTearDown(events.cancel);
+        await receiver.acceptBlobPointer(
+          senderId: 'me',
+          groupId: null,
+          payload: pointer,
+        );
+        await receiver.waitForIdle();
+        expect(ranges, 4);
+        expect(fullGets, 1);
+        if (canonicalValid) {
+          expect(await files.single.file.readAsBytes(), payload(size));
+        } else {
+          expect(files, isEmpty);
+        }
+      },
+    );
   }
 
   test('the 1:1 receiver deletes the attachment once it is verified', () async {
@@ -802,8 +1157,13 @@ void main() {
     late SecureChatDatabase database;
     late InMemorySignalingService signaling;
     final failures = <Object>[];
+    setUp(failures.clear);
 
-    Future<IncomingMessageHandler> handler(BlobPointerReceiver? accept) async {
+    Future<IncomingMessageHandler> handler(
+      BlobPointerReceiver? accept, {
+      void Function(AttachmentPrefetchSignal)? onPrefetch,
+      Future<void> Function(String)? onUndecryptable,
+    }) async {
       database = await SecureChatDatabase.open(
         file: File('${root.path}/handler-db'),
         crypto: crypto,
@@ -816,6 +1176,8 @@ void main() {
         database: database,
         session: SessionStore(userId: 'me', accessToken: 'token'),
         acceptBlobPointer: accept,
+        onAttachmentPrefetch: onPrefetch,
+        onUndecryptableMessage: onUndecryptable,
         onAsyncFailure: (operation, error, stackTrace) async {
           failures.add('$operation $error\n$stackTrace');
         },
@@ -848,6 +1210,146 @@ void main() {
         deliveryToken: List.filled(43, 'P').join(),
       );
     }
+
+    test(
+      'only the final pointer enters the outbox or produces a receipt',
+      () async {
+        final hints = <AttachmentPrefetchSignal>[];
+        final pointers = <String>[];
+        final incoming = await handler(({
+          required senderId,
+          required groupId,
+          required payload,
+        }) async {
+          pointers.add(payload);
+          return 'media-overlap';
+        }, onPrefetch: hints.add);
+        final peer = await socket('peer');
+        final outbox = <(EncryptedSignalMessage, String)>[];
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final client = HttpClient();
+        final completeUpload = Completer<void>();
+        addTearDown(() async {
+          if (!completeUpload.isCompleted) completeUpload.complete();
+          client.close(force: true);
+          await server.close(force: true);
+        });
+        final id = 'a' * 43, scope = 'b' * 43;
+        server.listen((request) async {
+          if (request.uri.path.endsWith('/status')) {
+            expect(request.headers.value('Upload-Prefetch'), '1');
+            request.response.headers.set('X-Attachment-Prefetch-Id', id);
+            request.response.headers.set('X-Attachment-Prefetch-Scope', scope);
+            request.response.write('{"offset":0}');
+          } else {
+            await request.drain<void>();
+            await completeUpload.future;
+            request.response.write(
+              jsonEncode({
+                'offset': request.contentLength,
+                'id': id,
+                'deleteToken': 'd' * 43,
+              }),
+            );
+          }
+          await request.response.close();
+        });
+        final sender = await manager(
+          peer,
+          'hint-sender',
+          transport: HttpAttachmentTransport(
+            baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+            client: client,
+            accessToken: () async => 'test',
+          ),
+          canPrefetchBlobs: (ids) async =>
+              ids.length == 1 && ids.contains('me'),
+          outbox: outbox,
+        );
+        final sending = sender.sendFile(
+          localUserId: 'peer',
+          recipientId: 'me',
+          file: await picked(Uint8List(8 * 1024 * 1024)),
+          fileName: 'private-name.zip',
+          mimeType: 'application/zip',
+          originalMessageId: 'media-overlap',
+        );
+        await Future<void>(() async {
+          while (peer.sentMessages
+              .whereType<EncryptedSignalMessage>()
+              .isEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        }).timeout(const Duration(seconds: 15));
+        final wire = peer.sentMessages
+            .whereType<EncryptedSignalMessage>()
+            .single;
+        expect(wire.liveOnly, isTrue);
+        expect(wire.suppressPush, isTrue);
+        expect(wire.deliveryId, isNull);
+        expect(wire.soundTag, isNull);
+        final control = await decryptTestPrivateChatControl(
+          crypto: crypto,
+          wire: wire,
+        );
+        expect(control.toJson().keys.toSet(), {
+          'type',
+          'senderId',
+          'recipientId',
+          'timestamp',
+          'id',
+          'scope',
+          'size',
+        });
+        signaling.addIncoming(control);
+        await incoming.waitForIdle();
+        expect(hints, isEmpty);
+        signaling.addIncoming(wire);
+        await incoming.waitForIdle();
+        expect(hints.single.id, id);
+        expect(hints.single.scope, scope);
+        expect(pointers, isEmpty);
+        expect(outbox, isEmpty);
+        expect(signaling.sentMessages, isEmpty);
+        expect(await database.messages.getMessageCount('peer'), 0);
+        completeUpload.complete();
+        expect(await sending, isA<FileTransferSuccess>());
+        final (pointer, messageId) = outbox.single;
+        expect(messageId, 'media-overlap');
+        signaling.addIncoming(pointer);
+        await incoming.waitForIdle();
+        expect((jsonDecode(pointers.single) as Map)['id'], id);
+        expect(
+          signaling.sentMessages.whereType<EncryptedSignalMessage>(),
+          hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'a damaged live-only control cannot create an unreadable chat message',
+      () async {
+        final notices = <String>[];
+        final incoming = await handler(
+          null,
+          onUndecryptable: (id) async => notices.add(id),
+        );
+        for (final liveOnly in [true, false]) {
+          signaling.addIncoming(
+            EncryptedSignalMessage(
+              senderId: 'peer',
+              recipientId: 'me',
+              timestamp: DateTime.now(),
+              envelope: 'invalid',
+              liveOnly: liveOnly,
+              suppressPush: true,
+            ),
+          );
+          await incoming.waitForIdle();
+          expect(notices, liveOnly ? isEmpty : ['peer']);
+        }
+      },
+    );
 
     test('a stored pointer is acknowledged with a delivery receipt', () async {
       final accepted = <(String, String?)>[];
@@ -1407,6 +1909,7 @@ class _MemoryTransport implements AttachmentTransport {
     String id,
     File target, {
     required int maxBytes,
+    bool requireExactSize = false,
     void Function(int receivedBytes)? onProgress,
   }) async {
     downloadCount++;
@@ -1417,6 +1920,9 @@ class _MemoryTransport implements AttachmentTransport {
     }
     if (bytes.length > maxBytes) {
       throw const AttachmentTransportException('too large');
+    }
+    if (requireExactSize && bytes.length != maxBytes) {
+      throw const AttachmentTransportException('incomplete download');
     }
     target.writeAsBytesSync(bytes);
     onProgress?.call(bytes.length);

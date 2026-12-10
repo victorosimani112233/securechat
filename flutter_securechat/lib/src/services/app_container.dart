@@ -565,6 +565,7 @@ class AppContainer {
                 payload: payload,
               );
             },
+        onAttachmentPrefetch: (hint) => blobReceiver?.prefetch(hint),
         acceptBlobPointer:
             ({
               required String senderId,
@@ -923,7 +924,16 @@ class AppContainer {
         beforeReceive: incomingMessages.waitForIdle,
         onAsyncFailure: reportAsyncFailure,
         vault: mediaVault,
+        canPrefetchBlobs: attachmentOverlapEnabled
+            ? (recipients) => peerCapabilities.allSupport(
+                recipients,
+                attachmentPrefetchCapability,
+              )
+            : null,
         attachments: HttpAttachmentTransport(
+          prefetchDirectory: attachmentOverlapEnabled
+              ? Directory('${mediaDirectory.path}/attachment_prefetch')
+              : null,
           baseUri: Uri.parse(config.apiBaseUrl),
           client: httpClients.create(),
           currentAccount: () => session.userId,

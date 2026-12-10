@@ -6,6 +6,8 @@ import io.ktor.utils.io.core.readBytes
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readRemaining
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -164,7 +166,13 @@ class AttachmentStore(
 
     private val activeResumes = ConcurrentHashMap<String, ResumeReservation>()
     class ResumeConflict : Exception()
-    data class ResumeResult(val offset: Long, val stored: Stored? = null, val published: Boolean = false)
+    data class ResumeResult(
+        val offset: Long,
+        val stored: Stored? = null,
+        val published: Boolean = false,
+        val partOffsets: List<Long>? = null,
+        val prefetchId: String? = null,
+    )
 
     private class ResumeReservation(private val total: Long? = null) {
         val released = CompletableDeferred<Unit>()
@@ -194,77 +202,171 @@ class AttachmentStore(
         }
     }
 
-    suspend fun resumeUpload(
-        userId: String,
-        key: String,
-        total: Long,
-        offset: Long? = null,
-        body: ByteReadChannel? = null,
-    ): ResumeResult = withContext(Dispatchers.IO) {
-        require(isValidId(key) && total in 1..maxBytes)
-        require((offset == null && body == null) || (offset != null && offset in 0 until total && body != null))
-        val scope = idempotencyScope(userId, key)
+    private suspend fun <T> withReservation(
+        scope: String, total: Long, probe: Boolean, action: suspend (ResumeReservation) -> T,
+    ): T {
         val reservation = ResumeReservation(total)
         val previous = activeResumes.putIfAbsent(scope, reservation)
         if (previous != null) {
             // Only a status probe for the same sender, key and length may interrupt
             // a stalled body read. Wait for the old output stream to close before
             // reading the checkpoint. A POST must still match that exact offset.
-            if (offset != null || !previous.interruptIdleRead(total)) throw ResumeConflict()
+            if (!probe || !previous.interruptIdleRead(total)) throw ResumeConflict()
             withTimeoutOrNull(RESUME_RELEASE_WAIT_MILLIS) { previous.released.await() }
             if (activeResumes.putIfAbsent(scope, reservation) != null) throw ResumeConflict()
         }
         try {
-            val state = directory.resolve("$scope.resume")
-            val data = directory.resolve("$scope.resume-data")
-            findIdempotent(userId, key)?.let { stored ->
-                val path = file(stored.id) ?: throw ResumeConflict()
-                if (Files.size(path) != total) throw ResumeConflict()
-                clearResume(scope)
-                return@withContext ResumeResult(total, stored)
-            }
-            expireResume(scope)
-            if (!Files.exists(state)) {
-                if (offset == null) return@withContext ResumeResult(0)
-                if (offset != 0L) throw ResumeConflict()
-                // An orphaned prefix without its reservation cannot be attributed to this file.
-                Files.deleteIfExists(data)
-                val id = newId()
-                val token = sealDeleteToken(scope, id, userId, key, newId())
-                // Install the reservation before accepting any ciphertext.
-                val tmp = directory.resolve("$scope.resume-init")
-                Files.writeString(tmp, "$total\n$id\n$token")
-                Files.move(tmp, state, StandardCopyOption.ATOMIC_MOVE)
-            }
-            val lines = Files.readAllLines(state, Charsets.US_ASCII)
-            if (lines.size != 3 || !isValidId(lines[1])) throw IOException("Invalid upload reservation")
-            if (lines[0].toLongOrNull() != total) throw ResumeConflict()
-            val id = lines[1]
-            val token = openDeleteToken(scope, id, userId, key, lines[2])
-                ?: throw IOException("Invalid upload reservation")
-            // If publication was interrupted after the atomic rename, finish its
-            // idempotency record without reading or uploading the ciphertext again.
-            val complete = directory.resolve("$id.blob")
-            if (!Files.exists(complete)) {
-                val received = if (Files.exists(data)) Files.size(data) else 0L
-                if (received !in 0..total) throw IOException("Invalid stored upload length")
-                if (received < total) {
-                    if (offset == null) return@withContext ResumeResult(received)
-                    if (received != offset) throw ResumeConflict()
-                    appendSuffix(data, requireNotNull(body), total - received, reservation)
-                }
-                Files.write(directory.resolve("$id.owner"), tokenDigest(token))
-                Files.move(data, complete, StandardCopyOption.ATOMIC_MOVE)
-            }
-            if (Files.size(complete) != total) throw IOException("Invalid completed upload length")
-            val stored = rememberIdempotent(userId, key, Stored(id, token))
-            clearResume(scope)
-            ResumeResult(total, stored, published = true)
+            return action(reservation)
         } finally {
             activeResumes.remove(scope, reservation)
             reservation.released.complete(Unit)
         }
     }
+
+    suspend fun resumeUpload(
+        userId: String,
+        key: String,
+        total: Long,
+        offset: Long? = null,
+        body: ByteReadChannel? = null,
+        parallel: Boolean = false,
+        prefetch: Boolean = false,
+    ): ResumeResult = withContext(Dispatchers.IO) {
+        require(isValidId(key) && total in 1..maxBytes)
+        require((offset == null && body == null) || (offset != null && offset in 0 until total && body != null))
+        require(!parallel || (offset == null && total >= 2))
+        require(!prefetch || (offset == null && !parallel))
+        val scope = idempotencyScope(userId, key)
+        // Publication, a serial write and status all require a stable view of both parts.
+        withReservation(scope, total, offset == null) { writer ->
+            withReservation("$scope:tail", total, offset == null) {
+                resumeLocked(scope, userId, key, total, offset, body, parallel, prefetch, writer)
+            }
+        }
+    }
+
+    private suspend fun resumeLocked(
+        scope: String, userId: String, key: String, total: Long, offset: Long?,
+        body: ByteReadChannel?, parallel: Boolean, prefetch: Boolean, reservation: ResumeReservation,
+    ): ResumeResult {
+        val state = directory.resolve("$scope.resume")
+        val data = directory.resolve("$scope.resume-data")
+        findIdempotent(userId, key)?.let { stored ->
+            val path = file(stored.id) ?: throw ResumeConflict()
+            if (Files.size(path) != total) throw ResumeConflict()
+            clearResume(scope)
+            return ResumeResult(total, stored)
+        }
+        expireResume(scope)
+        if (!Files.exists(state)) {
+            if (offset == null && !parallel && !prefetch) return ResumeResult(0)
+            if (offset != null && offset != 0L) throw ResumeConflict()
+            // An orphaned prefix without its reservation cannot be attributed to this file.
+            clearResume(scope)
+            val id = newId()
+            val token = sealDeleteToken(scope, id, userId, key, newId())
+            // Install the reservation before accepting any ciphertext.
+            val tmp = directory.resolve("$scope.resume-init")
+            Files.writeString(tmp, "$total\n$id\n$token")
+            Files.move(tmp, state, StandardCopyOption.ATOMIC_MOVE)
+        }
+        val lines = Files.readAllLines(state, Charsets.US_ASCII)
+        if (lines.size != 3 || !isValidId(lines[1])) throw IOException("Invalid upload reservation")
+        if (lines[0].toLongOrNull() != total) throw ResumeConflict()
+        val id = lines[1]
+        val token = openDeleteToken(scope, id, userId, key, lines[2])
+            ?: throw IOException("Invalid upload reservation")
+        // If publication was interrupted after the atomic rename, finish its
+        // idempotency record without reading or uploading the ciphertext again.
+        val complete = directory.resolve("$id.blob")
+        if (!Files.exists(complete)) {
+            var received = sizeOrZero(data)
+            val split = total / 2
+            val tail = directory.resolve("$scope.resume-tail")
+            val tailBytes = sizeOrZero(tail)
+            if (received > total || tailBytes > total - split) throw IOException("Invalid stored upload length")
+            if (parallel && received <= split && (received < split || tailBytes < total - split)) {
+                return ResumeResult(received, partOffsets = listOf(received, tailBytes))
+            }
+            if (received >= split && received < split + tailBytes) {
+                // A crash during the join leaves a contiguous prefix. Append only the still missing tail.
+                Files.newInputStream(tail).use { input ->
+                    input.skipNBytes(received - split)
+                    Files.newOutputStream(data, StandardOpenOption.APPEND).use { output -> input.copyTo(output) }
+                }
+                received = split + tailBytes
+            }
+            if (received < total) {
+                if (offset == null) return ResumeResult(received, prefetchId = id.takeIf { prefetch })
+                if (received != offset) throw ResumeConflict()
+                appendSuffix(data, requireNotNull(body), total - received, reservation)
+            }
+            Files.write(directory.resolve("$id.owner"), tokenDigest(token))
+            Files.move(data, complete, StandardCopyOption.ATOMIC_MOVE)
+        }
+        if (Files.size(complete) != total) throw IOException("Invalid completed upload length")
+        val stored = rememberIdempotent(userId, key, Stored(id, token))
+        clearResume(scope)
+        return ResumeResult(total, stored, published = true)
+    }
+
+    /** Each part advances its own durable prefix; the status request publishes the finished blob. */
+    suspend fun appendPart(userId: String, key: String, total: Long, part: Int, offset: Long, body: ByteReadChannel) {
+        require(isValidId(key) && total in 2..maxBytes && part in 0..1)
+        val length = if (part == 0) total / 2 else total - total / 2
+        require(offset in 0 until length)
+        val scope = idempotencyScope(userId, key)
+        val tail = part == 1
+        withContext(Dispatchers.IO) {
+            withReservation(if (tail) "$scope:tail" else scope, total, false) { writer ->
+                val state = directory.resolve("$scope.resume")
+                if (!Files.exists(state) || resumeExpired(scope) ||
+                    Files.newBufferedReader(state).use { it.readLine() } != total.toString()) {
+                    throw ResumeConflict()
+                }
+                val data = directory.resolve(if (tail) "$scope.resume-tail" else "$scope.resume-data")
+                if (sizeOrZero(data) != offset) throw ResumeConflict()
+                appendSuffix(data, body, length - offset, writer)
+            }
+        }
+    }
+
+    data class PrefetchRange(val total: Long, val bytes: ByteArray)
+
+    /** Read only an immutable prefix. The upload key and delete token stay with the sender. */
+    fun prefetchRange(scope: String, id: String, offset: Long): PrefetchRange? {
+        if (!isValidId(scope) || !isValidId(id) || offset !in 0 until maxBytes) return null
+        val state = directory.resolve("$scope.resume")
+        val data = directory.resolve("$scope.resume-data")
+        try {
+            // Open first and then validate the reservation. An expired/reused scope
+            // cannot substitute a different inode for an already validated one.
+            val channel = try {
+                FileChannel.open(data, StandardOpenOption.READ)
+            } catch (_: NoSuchFileException) {
+                null
+            }
+            channel.use {
+                val lines = Files.readAllLines(state, Charsets.US_ASCII)
+                val total = lines.firstOrNull()?.toLongOrNull() ?: return null
+                if (lines.getOrNull(1) != id || total !in 1..maxBytes || offset >= total || resumeExpired(scope)) return null
+                val count = minOf(PREFETCH_BLOCK_BYTES, total - offset).toInt()
+                if (it == null || it.size() < offset + count) return PrefetchRange(total, byteArrayOf())
+                val bytes = ByteArray(count)
+                val buffer = ByteBuffer.wrap(bytes)
+                while (buffer.hasRemaining()) {
+                    if (it.read(buffer, offset + buffer.position()) <= 0) return null
+                }
+                return PrefetchRange(total, bytes)
+            }
+        } catch (_: NoSuchFileException) {
+            // Published, expired or purged while being inspected. The final GET
+            // resolves the immutable blob through its normal bearer ID.
+            return null
+        }
+    }
+
+    private fun sizeOrZero(path: Path): Long = if (Files.exists(path)) Files.size(path) else 0L
 
     private suspend fun appendSuffix(path: Path, body: ByteReadChannel, length: Long, reservation: ResumeReservation) {
         val buffer = ByteArray(CHUNK_BYTES.toInt())
@@ -281,20 +383,24 @@ class AttachmentStore(
 
     private fun clearResume(scope: String) {
         // Metadata is removed last so interrupted cleanup can be retried.
-        for (suffix in listOf(".resume-data", ".resume-init", ".resume")) {
+        for (suffix in RESUME_SUFFIXES) {
             Files.deleteIfExists(directory.resolve(scope + suffix))
         }
     }
 
-    private fun expireResume(scope: String): Boolean {
-        val latest = listOf(".resume", ".resume-data", ".resume-init").mapNotNull { suffix ->
+    private fun resumeExpired(scope: String): Boolean {
+        val latest = RESUME_SUFFIXES.mapNotNull { suffix ->
             try {
                 Files.getLastModifiedTime(directory.resolve(scope + suffix)).toMillis()
             } catch (_: NoSuchFileException) {
                 null
             }
         }.maxOrNull() ?: return false
-        if (now() - latest <= PARTIAL_TTL_MILLIS) return false
+        return now() - latest > PARTIAL_TTL_MILLIS
+    }
+
+    private fun expireResume(scope: String): Boolean {
+        if (!resumeExpired(scope)) return false
         clearResume(scope)
         return true
     }
@@ -338,7 +444,14 @@ class AttachmentStore(
                     val reservation = ResumeReservation()
                     if (activeResumes.putIfAbsent(scope, reservation) == null) {
                         try {
-                            if (expireResume(scope)) removed++
+                            val tail = "$scope:tail"
+                            if (activeResumes.putIfAbsent(tail, reservation) == null) {
+                                try {
+                                    if (expireResume(scope)) removed++
+                                } finally {
+                                    activeResumes.remove(tail, reservation)
+                                }
+                            }
                         } finally {
                             activeResumes.remove(scope, reservation)
                         }
@@ -519,6 +632,8 @@ class AttachmentStore(
         private const val CHUNK_BYTES = 64L * 1024
         private val RESUME_IDLE_NANOS = TimeUnit.SECONDS.toNanos(3)
         private const val RESUME_RELEASE_WAIT_MILLIS = 1_000L
+        private const val PREFETCH_BLOCK_BYTES = 1024L * 1024
+        private val RESUME_SUFFIXES = listOf(".resume-data", ".resume-tail", ".resume-init", ".resume")
         private const val PARTIAL_TTL_MILLIS = 60 * 60 * 1000L
         private const val GCM_IV_BYTES = 12
         private const val GCM_TAG_BYTES = 16

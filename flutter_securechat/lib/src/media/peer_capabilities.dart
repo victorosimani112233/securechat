@@ -1,6 +1,12 @@
 import '../crypto/plaintext_padding.dart';
 import '../storage/secure_chat_database.dart';
 
+/// Only test builds opt in to downloading ciphertext before publication.
+const attachmentOverlapEnabled = bool.fromEnvironment(
+  'SECURECHAT_ATTACHMENT_OVERLAP',
+);
+const attachmentPrefetchCapability = 'blob-prefetch-v1';
+
 /// HTTP uzerinden sifreli ek alabilme yetenegi: isaretci teslim onayli
 /// sifreli mesaj olarak gelir (`BLOBPTR:v1:`).
 const blobAttachmentCapability = 'blob-v2';
@@ -16,6 +22,7 @@ const callSignalEncryptionCapability = 'call-e2ee-v1';
 const localPeerCapabilities = <String>[
   legacyBlobAttachmentCapability,
   blobAttachmentCapability,
+  if (attachmentOverlapEnabled) attachmentPrefetchCapability,
   callSignalEncryptionCapability,
   plaintextPaddingCapability,
 ];

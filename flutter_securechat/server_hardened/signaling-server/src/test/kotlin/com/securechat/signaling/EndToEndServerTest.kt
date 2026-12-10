@@ -22,6 +22,11 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import java.util.Base64
 import java.util.UUID
+import io.ktor.utils.io.close
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -320,6 +325,100 @@ class EndToEndServerTest {
     }
 
     @Test
+    fun `an opted in reader can fetch only complete ciphertext blocks before publication`() = e2e {
+        val key = "H".repeat(43)
+        val block = 1024 * 1024
+        val bytes = ByteArray(block + 97) { (it % 239).toByte() }
+        suspend fun status(early: Boolean) = client.get("/api/v1/attachments/resume/status") {
+            header(HttpHeaders.Authorization, "Bearer $aliceToken")
+            header(ATTACHMENT_IDEMPOTENCY_KEY_HEADER, key)
+            header("Upload-Length", bytes.size)
+            if (early) header("Upload-Prefetch", "1")
+        }
+        assertNull(status(false).headers["X-Attachment-Prefetch-Id"])
+        val start = status(true)
+        val id = requireNotNull(start.headers["X-Attachment-Prefetch-Id"])
+        val scope = requireNotNull(start.headers["X-Attachment-Prefetch-Scope"])
+        suspend fun read(offset: Int, handle: String = scope, authenticated: Boolean = true) =
+            client.get("/api/v1/attachments/$id/prefetch") {
+                if (authenticated) header(HttpHeaders.Authorization, "Bearer $bobToken")
+                header("X-Attachment-Prefetch-Scope", handle)
+                header("X-Attachment-Offset", offset)
+            }
+        assertEquals(HttpStatusCode.Unauthorized, read(0, authenticated = false).status)
+        assertEquals(HttpStatusCode.NotFound, read(0, "X".repeat(43)).status)
+        assertEquals(HttpStatusCode.NoContent, read(0).status)
+        val stream = io.ktor.utils.io.ByteChannel(autoFlush = true)
+        val writer = kotlinx.coroutines.coroutineScope {
+            val upload = async {
+                attachmentStore.resumeUpload(alice, key, bytes.size.toLong(), 0, stream)
+            }
+            try {
+                stream.writeFully(bytes, 0, block)
+                val response = withTimeout(5000) {
+                    var r = read(0)
+                    while (r.status == HttpStatusCode.NoContent) { delay(10); r = read(0) }
+                    r
+                }
+                assertEquals(HttpStatusCode.PartialContent, response.status)
+                assertEquals("bytes 0-${block - 1}/${bytes.size}", response.headers[HttpHeaders.ContentRange])
+                assertArrayEquals(bytes.copyOf(block), response.readBytes())
+                assertEquals(HttpStatusCode.NoContent, read(block).status)
+                assertNull(attachmentStore.file(id))
+                stream.writeFully(bytes, block, bytes.size - block)
+            } finally { stream.close() }
+            upload.await()
+        }
+        assertEquals(id, writer.stored?.id)
+        assertEquals(HttpStatusCode.NotFound, read(0).status)
+        val late = client.get("/api/v1/attachments/$id") { header(HttpHeaders.Authorization, "Bearer $bobToken") }
+        assertArrayEquals(bytes, late.readBytes())
+    }
+
+    @Test
+    fun `parallel part requests assemble a single attachment for existing recipients`() = e2e {
+        val key = "P".repeat(43)
+        val bytes = ByteArray(65537) { (it % 251).toByte() }
+        val split = bytes.size / 2
+        suspend fun status(): JsonObject {
+            val response = client.get("/api/v1/attachments/resume/status") {
+                header(HttpHeaders.Authorization, "Bearer $aliceToken")
+                header(ATTACHMENT_IDEMPOTENCY_KEY_HEADER, key)
+                header("Upload-Length", bytes.size)
+                header("Upload-Mode", "parallel-2")
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+            return json.parseToJsonElement(response.bodyAsText()).jsonObject
+        }
+        suspend fun part(n: Int, token: String, body: ByteArray) = client.post("/api/v1/attachments/resume/part") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(ATTACHMENT_IDEMPOTENCY_KEY_HEADER, key)
+            header("Upload-Length", bytes.size)
+            header("Upload-Part", n)
+            header("Upload-Offset", 0)
+            setBody(body)
+        }
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/api/v1/attachments/resume/part").status)
+        assertEquals("[0,0]", status()["partOffsets"].toString())
+        val tail = bytes.copyOfRange(split, bytes.size)
+        assertEquals(HttpStatusCode.Conflict, part(1, bobToken, tail).status)
+        assertEquals(HttpStatusCode.BadRequest, part(2, aliceToken, tail).status)
+        assertEquals(HttpStatusCode.BadRequest, part(1, aliceToken, tail.copyOf(10)).status)
+        assertEquals(HttpStatusCode.NoContent, part(1, aliceToken, tail).status)
+        val mid = status()
+        assertEquals("[0,${tail.size}]", mid["partOffsets"].toString())
+        assertTrue(mid["id"] == null || mid["id"] == JsonNull)
+        assertEquals(HttpStatusCode.NoContent, part(0, aliceToken, bytes.copyOf(split)).status)
+        val done = status()
+        assertEquals(bytes.size, done["offset"]!!.jsonPrimitive.int)
+        assertEquals(done, status())
+        val download = client.get("/api/v1/attachments/" + done["id"]!!.jsonPrimitive.content) {
+            header(HttpHeaders.Authorization, "Bearer $bobToken")
+        }
+        assertArrayEquals(bytes, download.readBytes())
+    }
+
+    @Test
     fun `an encrypted attachment is uploaded once and fetched by another account`() = e2e {
         val ciphertext = ByteArray(300_000) { (it * 7 % 256).toByte() }
         val upload = client.post("/api/v1/attachments") {
@@ -336,7 +435,26 @@ class EndToEndServerTest {
         }
         assertEquals(HttpStatusCode.OK, download.status)
         assertEquals("no-store", download.headers[HttpHeaders.CacheControl])
+        assertEquals("bytes", download.headers[HttpHeaders.AcceptRanges])
         assertTrue(ciphertext.contentEquals(download.readBytes()))
+
+        suspend fun resume(offset: Int) = client.get("/api/v1/attachments/$id") {
+            header(HttpHeaders.Authorization, "Bearer $bobToken")
+            header(HttpHeaders.Range, "bytes=$offset-")
+        }
+        val offset = 123_457
+        val suffix = resume(offset)
+        assertEquals(HttpStatusCode.PartialContent, suffix.status)
+        assertEquals("no-store", suffix.headers[HttpHeaders.CacheControl])
+        assertEquals("bytes $offset-${ciphertext.lastIndex}/${ciphertext.size}", suffix.headers[HttpHeaders.ContentRange])
+        assertEquals((ciphertext.size - offset).toString(), suffix.headers[HttpHeaders.ContentLength])
+        assertArrayEquals(ciphertext.copyOfRange(offset, ciphertext.size), suffix.readBytes())
+        val beyondEnd = resume(ciphertext.size)
+        assertEquals(HttpStatusCode.RequestedRangeNotSatisfiable, beyondEnd.status)
+        assertEquals("bytes */${ciphertext.size}", beyondEnd.headers[HttpHeaders.ContentRange])
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/attachments/$id") {
+            header(HttpHeaders.Range, "bytes=$offset-")
+        }.status)
     }
 
     @Test

@@ -8,6 +8,8 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import '../background/background_run_guard.dart';
+import '../chat/private_chat_control.dart';
 import '../core/signal_message.dart';
 import '../crypto/group_sender_key_distribution.dart';
 import '../groups/private_group_route.dart';
@@ -124,6 +126,7 @@ class FileTransferManager {
     MediaVault? vault,
     AttachmentTransport? attachments,
     Future<bool> Function(Set<String> recipients)? canReceiveBlobs,
+    Future<bool> Function(Set<String> recipients)? canPrefetchBlobs,
     ReliableSignalSender? reliableSender,
     this.blobDownloadDelays = const [
       Duration.zero,
@@ -142,6 +145,7 @@ class FileTransferManager {
        _vault = vault,
        _attachments = attachments,
        _canReceiveBlobs = canReceiveBlobs,
+       _canPrefetchBlobs = canPrefetchBlobs,
        _reliableSender = reliableSender,
        _crypto = crypto,
        _filesDirectory = filesDirectory,
@@ -183,6 +187,7 @@ class FileTransferManager {
 
   /// Ek isaretcisini teslim makbuzuna kadar yeniden gonderen kuyruk.
   final ReliableSignalSender? _reliableSender;
+  final Future<bool> Function(Set<String>)? _canPrefetchBlobs;
   StreamSubscription<SignalingStatus>? _statusSubscription;
   Future<void>? _blobRetry;
   Future<void>? _outgoingBlobRetry;
@@ -1227,6 +1232,83 @@ class FileTransferManager {
     }
   }
 
+  /// A hint may disappear with the socket. Only the final pointer carries the
+  /// file key, creates a chat entry and participates in reliable delivery.
+  Future<UploadedAttachment> _uploadBlob(
+    _OutgoingBlobJob job,
+    AttachmentTransport transport,
+    File sealed,
+    void Function(int) progress,
+  ) async {
+    final capable = _canPrefetchBlobs;
+    if (transport is HttpAttachmentTransport &&
+        capable != null &&
+        job.sealedSize >= HttpAttachmentTransport.overlapThreshold) {
+      var supported = false;
+      try {
+        supported = await capable(job.recipients.toSet());
+      } catch (_) {
+        // Capability storage is optional for the optimization.
+      }
+      if (supported && !_closing && _currentAccount() == job.localUserId) {
+        return transport.upload(
+          sealed,
+          idempotencyKey: job.uploadKey,
+          onProgress: progress,
+          onPrefetchReady: (id, scope) {
+            if (_closing || _currentAccount() != job.localUserId) return;
+            _operations.run(
+              'file-transfer.prefetch-hint',
+              _announcePrefetch(job, id, scope),
+            );
+          },
+        );
+      }
+    }
+    return transport.upload(
+      sealed,
+      idempotencyKey: job.uploadKey,
+      onProgress: progress,
+    );
+  }
+
+  Future<void> _announcePrefetch(
+    _OutgoingBlobJob job,
+    String id,
+    String scope,
+  ) async {
+    for (final recipient in job.recipients) {
+      if (_closing || _currentAccount() != job.localUserId) return;
+      await sendPrivateChatControl(
+        crypto: _crypto,
+        signaling: _signaling,
+        liveOnly: true,
+        control: AttachmentPrefetchSignal(
+          senderId: job.localUserId,
+          recipientId: recipient,
+          timestamp: DateTime.now(),
+          id: id,
+          scope: scope,
+          size: job.sealedSize,
+        ),
+      );
+    }
+  }
+
+  void prefetch(AttachmentPrefetchSignal hint) {
+    final transport = _attachments;
+    if (transport is! HttpAttachmentTransport ||
+        _closing ||
+        _disposed ||
+        _currentAccount() != hint.recipientId ||
+        hint.size >
+            maximumFileSize +
+                MediaVault.headerLength +
+                (maximumFileSize ~/ 1024))
+      return;
+    transport.prefetch(hint.id, hint.scope, hint.size);
+  }
+
   Future<FileTransferResult?> _executeOutgoingBlob({
     required _OutgoingBlobJob job,
     required AttachmentTransport transport,
@@ -1282,11 +1364,7 @@ class FileTransferManager {
           return const FileTransferFailure('Sifreli dosya kopyasi bulunamadi');
         }
         try {
-          uploaded = await transport.upload(
-            sealed,
-            idempotencyKey: job.uploadKey,
-            onProgress: reportUpload,
-          );
+          uploaded = await _uploadBlob(job, transport, sealed, reportUpload);
           final withUpload = job.withUploaded(uploaded);
           if (await pending.exists()) {
             await _writeOutgoingJob(pending, withUpload);
@@ -1567,7 +1645,6 @@ class FileTransferManager {
     _touchReceivingActivity(transferId);
     final staging = Directory('${_filesDirectory.path}/incoming_blobs');
     final pending = File('${staging.path}/$transferId.pending');
-    final sealed = File('${staging.path}/$transferId.blob');
     try {
       await staging.create(recursive: true);
       String? groupId;
@@ -1608,13 +1685,12 @@ class FileTransferManager {
         'senderId': signal.senderId,
         'groupId': groupId,
       });
-      return await _completeBlob(
+      return await _downloadPending(
         transport: transport,
         transferId: transferId,
         pointer: pointer,
         senderId: signal.senderId,
         groupId: groupId,
-        sealed: sealed,
         pending: pending,
       );
     } catch (error, stackTrace) {
@@ -1703,6 +1779,7 @@ class FileTransferManager {
               pointer.id,
               sealed,
               maxBytes: pointer.sealedSize,
+              requireExactSize: true,
               onProgress: (receivedBytes) => _setActiveTransfer(
                 TransferProgress(
                   transferId: transferId,
@@ -1747,27 +1824,38 @@ class FileTransferManager {
         // Kap dogrulanamazsa (yanlis anahtar, degistirilmis dosya) hata atilir
         // ve cikti olusmaz. Gecici disk/G-C hatasinda `.pending` ve sunucu
         // kopyasi korunur; kripto/bicim hatasinda kalici olarak silinir.
-        try {
-          if (vault != null) {
-            await vault.resealFrom(sealed, pointer.key, candidate);
-          } else {
-            await MediaVault.openWithKey(pointer.key, sealed, candidate);
+        var canonicalRetry = false;
+        while (true) {
+          try {
+            if (vault != null) {
+              await vault.resealFrom(sealed, pointer.key, candidate);
+            } else {
+              await MediaVault.openWithKey(pointer.key, sealed, candidate);
+            }
+            break;
+          } on IOException {
+            if (await candidate.exists()) await candidate.delete();
+            rethrow;
+          } catch (_) {
+            if (await candidate.exists()) await candidate.delete();
+            if (canonicalRetry ||
+                transport is! HttpAttachmentTransport ||
+                !transport.overlapEnabled ||
+                pointer.sealedSize < HttpAttachmentTransport.overlapThreshold) {
+              if (await pending.exists()) await pending.delete();
+              rethrow;
+            }
+            // Confirm an integrity failure once from the published object without
+            // any speculative prefix or range files. A transport error keeps pending.
+            canonicalRetry = true;
+            await transport.download(
+              pointer.id,
+              sealed,
+              maxBytes: pointer.sealedSize,
+              requireExactSize: true,
+              canonicalOnly: true,
+            );
           }
-        } on IOException {
-          if (await candidate.exists()) {
-            try {
-              await candidate.delete();
-            } catch (_) {}
-          }
-          rethrow;
-        } catch (_) {
-          if (await candidate.exists()) {
-            try {
-              await candidate.delete();
-            } catch (_) {}
-          }
-          if (await pending.exists()) await pending.delete();
-          rethrow;
         }
         final length = await candidate.length();
         final plaintextLength = vault == null
@@ -1880,7 +1968,7 @@ class FileTransferManager {
     return messageId;
   }
 
-  Future<void> _downloadPending({
+  Future<ReceivedFile?> _downloadPending({
     required AttachmentTransport transport,
     required String transferId,
     required _BlobPointer pointer,
@@ -1889,21 +1977,30 @@ class FileTransferManager {
     required File pending,
     String? stagedOutputPath,
   }) async {
-    if (_closing || _disposed || !_blobDownloads.add(transferId)) return;
+    if (_closing || _disposed || !_blobDownloads.add(transferId)) return null;
     try {
-      _touchReceivingActivity(transferId);
-      await _completeBlob(
-        transport: transport,
-        transferId: transferId,
-        pointer: pointer,
-        senderId: senderId,
-        groupId: groupId,
-        sealed: File('${pending.parent.path}/$transferId.blob'),
-        pending: pending,
-        stagedOutputPath: stagedOutputPath,
+      // The foreground and push engines share these files. Only one may append
+      // ciphertext, verify it and commit the received message at a time.
+      return await BackgroundRunGuard.run<ReceivedFile?>(
+        () {
+          _touchReceivingActivity(transferId);
+          return _completeBlob(
+            transport: transport,
+            transferId: transferId,
+            pointer: pointer,
+            senderId: senderId,
+            groupId: groupId,
+            sealed: File('${pending.parent.path}/$transferId.blob'),
+            pending: pending,
+            stagedOutputPath: stagedOutputPath,
+          );
+        },
+        name: 'securechat.attachment:${pending.absolute.path}',
+        wait: Duration.zero,
       );
     } catch (error, stackTrace) {
       await _reportFailure('file-transfer.blob-receive', error, stackTrace);
+      return null;
     } finally {
       _blobDownloads.remove(transferId);
     }
@@ -2082,6 +2179,8 @@ class FileTransferManager {
     _cancelOutgoingBlobRetry(resetAttempt: true);
     await _subscription.cancel();
     await _statusSubscription?.cancel();
+    final transport = _attachments;
+    if (transport is HttpAttachmentTransport) await transport.closePrefetch();
     await _operations.close();
     while (_receiveTails.isNotEmpty) {
       await Future.wait(_receiveTails.values.toList(growable: false));

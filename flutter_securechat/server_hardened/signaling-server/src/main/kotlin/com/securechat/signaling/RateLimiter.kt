@@ -53,6 +53,7 @@ object RateLimiter {
         "attachment_upload_status" to RateLimit(200, 3600),
         "attachment_upload_bytes" to RateLimit(1_610_612_736, 86_400),
         "attachment_download" to RateLimit(2000, 3600),
+        "attachment_prefetch" to RateLimit(2000, 3600),
         // Kotuye kullanim bildirimi: gercek kullanim gunde birkac adettir;
         // sinir, bir hesabin inceleme kuyrugunu doldurmasini engeller.
         AbuseReports.SUBMIT_RATE_BUCKET to RateLimit(20, 86_400),

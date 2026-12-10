@@ -77,11 +77,15 @@ class _InterruptibleAttachmentTransport implements AttachmentTransport {
     String id,
     File destination, {
     required int maxBytes,
+    bool requireExactSize = false,
     void Function(int receivedBytes)? onProgress,
   }) async {
     downloadAttempts++;
     final data = stored[id];
     if (data == null) throw StateError('Not found: $id');
+    if (data.length > maxBytes || (requireExactSize && data.length != maxBytes)) {
+      throw const AttachmentTransportException('invalid download size');
+    }
     if (failDownloadOnceWithDisconnect) {
       failDownloadOnceWithDisconnect = false;
       // Yarim kalmis indirme dosyasi yazip kanal kesilmesini simule et.

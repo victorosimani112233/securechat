@@ -10,6 +10,7 @@ const _privateChatControlPrefix = 'CHATCTRL:v2:';
 const _privateControlPacketBytes = 16 * 1024;
 const _privateControlLengthBytes = 4;
 const _privateControlTypes = <String>{
+  'attachment_prefetch',
   'delivery_receipt',
   'message_delete',
   'message_edit',

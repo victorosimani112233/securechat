@@ -23,6 +23,7 @@ export SECURECHAT_FIREBASE_IOS_APP_ID="${SECURECHAT_FIREBASE_IOS_APP_ID:-1:79182
 # Butun betiklerin ayni sirayla verdigi define listesi.
 securechat_dart_defines() {
   printf '%s\n' \
+    "--dart-define=SECURECHAT_ATTACHMENT_OVERLAP=${SECURECHAT_ATTACHMENT_OVERLAP:-false}" \
     "--dart-define=SECURECHAT_API_BASE_URL=$SECURECHAT_API_BASE_URL" \
     "--dart-define=SECURECHAT_SIGNALING_URL=$SECURECHAT_SIGNALING_URL" \
     "--dart-define=SECURECHAT_CERT_PIN_HOST=$SECURECHAT_CERT_PIN_HOST" \

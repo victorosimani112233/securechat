@@ -60,6 +60,31 @@ void main() {
     }
   });
 
+  test(
+    'a named transfer can run during a background job and releases its own guard',
+    () async {
+      const name = 'securechat.test-transfer';
+      await BackgroundRunGuard.run(() async {
+        await BackgroundRunGuard.run(() async {
+          expect(IsolateNameServer.lookupPortByName(name), isNotNull);
+          expect(
+            await BackgroundRunGuard.run(
+              () async => true,
+              name: name,
+              wait: Duration.zero,
+            ),
+            isNull,
+          );
+        }, name: name);
+        expect(IsolateNameServer.lookupPortByName(name), isNull);
+        expect(
+          IsolateNameServer.lookupPortByName(BackgroundRunGuard.portName),
+          isNotNull,
+        );
+      });
+    },
+  );
+
   test('an owner that no longer answers is taken over', () async {
     // Coken bir motorun birakmadigi kayit: port var ama kimse yanitlamiyor.
     final dead = ReceivePort();

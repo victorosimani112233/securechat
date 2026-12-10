@@ -11,7 +11,7 @@ mkdir -p "$SYMBOL_DIR"
 # Store build'i kodun icindeki gelistirme varsayilanlarina sessizce
 # dusmemeli: varsayilan sunucu degisir veya kapanirsa yayinlanan uygulama
 # hic baglanamaz. iOS yolu (verify_ios_on_macos.sh) ile ayni kural.
-defines=()
+defines=("--dart-define=SECURECHAT_ATTACHMENT_OVERLAP=${SECURECHAT_ATTACHMENT_OVERLAP:-false}")
 for name in \
   SECURECHAT_API_BASE_URL \
   SECURECHAT_SIGNALING_URL \

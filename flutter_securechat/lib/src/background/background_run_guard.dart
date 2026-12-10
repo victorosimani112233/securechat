@@ -15,20 +15,22 @@ import 'dart:ui' show IsolateNameServer;
 /// sayilir ve kayit devralinir. Boylece coken bir motor kilidi kalici olarak
 /// tutamaz.
 class BackgroundRunGuard {
-  BackgroundRunGuard._(this._port);
+  BackgroundRunGuard._(this._port, this._name);
 
   static const portName = 'securechat.background-runner';
 
   final ReceivePort _port;
+  final String _name;
 
-  /// [action]'i surecteki diger arka plan calismalariyla siraya sokarak
-  /// kosturur. [wait] icinde sira gelmezse `null` doner ve eylem kosmaz.
+  /// Ayni [name] ile calisan isleri isolate'ler arasinda siraya alir.
+  /// [wait] icinde sira gelmezse `null` doner ve eylem kosmaz.
   static Future<T?> run<T>(
     Future<T> Function() action, {
+    String name = portName,
     Duration wait = const Duration(minutes: 2),
     Duration probe = const Duration(seconds: 1),
   }) async {
-    final guard = await _acquire(wait: wait, probe: probe);
+    final guard = await _acquire(name: name, wait: wait, probe: probe);
     if (guard == null) return null;
     try {
       return await action();
@@ -38,6 +40,7 @@ class BackgroundRunGuard {
   }
 
   static Future<BackgroundRunGuard?> _acquire({
+    required String name,
     required Duration wait,
     required Duration probe,
   }) async {
@@ -45,18 +48,18 @@ class BackgroundRunGuard {
     var delay = const Duration(milliseconds: 50);
     while (true) {
       final port = ReceivePort();
-      if (IsolateNameServer.registerPortWithName(port.sendPort, portName)) {
-        final guard = BackgroundRunGuard._(port);
+      if (IsolateNameServer.registerPortWithName(port.sendPort, name)) {
+        final guard = BackgroundRunGuard._(port, name);
         port.listen(guard._answer);
         return guard;
       }
       port.close();
-      final owner = IsolateNameServer.lookupPortByName(portName);
+      final owner = IsolateNameServer.lookupPortByName(name);
       if (owner != null && !await _isAlive(owner, probe)) {
         // Sahip yanit vermedi: motoru kapanmis. Yalniz hala ayni kayitsa
         // sil; arada baskasi devraldiysa onun kaydina dokunma.
-        if (IsolateNameServer.lookupPortByName(portName) == owner) {
-          IsolateNameServer.removePortNameMapping(portName);
+        if (IsolateNameServer.lookupPortByName(name) == owner) {
+          IsolateNameServer.removePortNameMapping(name);
         }
         continue;
       }
@@ -84,8 +87,8 @@ class BackgroundRunGuard {
   }
 
   void _release() {
-    if (IsolateNameServer.lookupPortByName(portName) == _port.sendPort) {
-      IsolateNameServer.removePortNameMapping(portName);
+    if (IsolateNameServer.lookupPortByName(_name) == _port.sendPort) {
+      IsolateNameServer.removePortNameMapping(_name);
     }
     _port.close();
   }

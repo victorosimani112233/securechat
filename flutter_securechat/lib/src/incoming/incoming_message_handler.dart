@@ -118,6 +118,7 @@ class IncomingMessageHandler {
     ServiceStrings? strings,
     CallMediaKeyReceiver? applyCallMediaKey,
     this.onMissedCall,
+    this.onAttachmentPrefetch,
     BlobPointerReceiver? acceptBlobPointer,
     AsyncOperationFailureHandler? onAsyncFailure,
     Future<void> Function(String conversationId)? onUndecryptableMessage,
@@ -146,6 +147,7 @@ class IncomingMessageHandler {
   final CallMediaKeyReceiver? _applyCallMediaKey;
   final Future<void> Function(CallLogEntity)? onMissedCall;
   final BlobPointerReceiver? _acceptBlobPointer;
+  final void Function(AttachmentPrefetchSignal)? onAttachmentPrefetch;
   final Future<void> Function(String conversationId)? _onUndecryptableMessage;
   final BlockList _blockList;
   final AsyncOperationTracker _operations;
@@ -288,6 +290,8 @@ class IncomingMessageHandler {
         await _pin(signal);
       case DisappearingTimerSignal() when privateChatControl:
         await _timer(signal);
+      case AttachmentPrefetchSignal() when privateChatControl:
+        onAttachmentPrefetch?.call(signal);
       case TypingIndicatorSignal() when privateChatControl:
         await _typingIfAllowed(signal);
       case MissedCallSignal() when privateChatControl:
@@ -556,7 +560,16 @@ class IncomingMessageHandler {
   }) async {
     // Kullanici mesajin dustugunu GORMELI. Aksi halde gonderen "gonderdim",
     // alan "gelmedi" der ve kimse kaybi fark etmez.
-    await _onUndecryptableMessage?.call(conversationId);
+    // A live-only silent control (typing or a speculative attachment hint)
+    // has no chat message to recover or display. Still diagnose and repair
+    // the session below so the following durable message can be decrypted.
+    final silentControl =
+        signal.liveOnly &&
+        signal.suppressPush &&
+        signal.soundTag == null &&
+        signal.deliveryToken == null &&
+        signal.deliveryId == null;
+    if (!silentControl) await _onUndecryptableMessage?.call(conversationId);
     if (!_closed && !_operations.isClosed) {
       _operations.run(
         'incoming-message.decrypt',
