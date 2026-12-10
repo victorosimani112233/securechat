@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_securechat/src/contacts/contact_service.dart';
+import 'package:flutter_securechat/src/l10n/service_strings.dart';
 import 'package:flutter_securechat/src/services/crypto_service.dart';
 import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
 import 'package:flutter_securechat/src/storage/storage_entities.dart';
@@ -13,6 +14,59 @@ import 'package:flutter_test/flutter_test.dart';
 /// yalniz bu testler kaldi.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'call display uses the chat title, contact or localized fallback',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.close);
+      final db = fixture.database;
+      final resolver = ContactIdentityResolver(database: db);
+      final strings = ServiceStrings.fixed('tr');
+      Future<String> callName(String id) =>
+          resolver.callDisplayName(id, strings);
+      await db.contacts.insert(
+        const ContactEntity(
+          id: 'caller',
+          displayName: 'Rehber',
+          phoneNumber: '+905550000000',
+          phoneHash: 'registered',
+          isRegistered: true,
+        ),
+      );
+      expect(await callName('caller'), 'Rehber');
+      await db.conversations.insert(
+        const ConversationEntity(
+          id: 'caller',
+          peerId: 'caller',
+          peerName: 'Sohbet adı',
+          peerPhone: '',
+        ),
+      );
+      expect(await callName('caller'), 'Sohbet adı');
+      await db.conversations.insert(
+        const ConversationEntity(
+          id: 'group',
+          peerId: 'group',
+          peerName: 'Grup adı',
+          peerPhone: '',
+          isGroup: true,
+        ),
+      );
+      expect(await callName('group'), 'Grup adı');
+      const uuid = '11223344-5566-7788-99aa-bbccddeeff00';
+      await db.conversations.insert(
+        const ConversationEntity(
+          id: uuid,
+          peerId: uuid,
+          peerName: uuid,
+          peerPhone: '+905550000001',
+        ),
+      );
+      expect(await callName(uuid), '+905550000001');
+      expect(await callName('missing'), (await strings.load()).unknown_contact);
+    },
+  );
 
   test(
     'a private-number call uses only a current exact device contact match',

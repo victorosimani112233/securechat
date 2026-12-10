@@ -11,7 +11,7 @@ void main() {
     'Android CallStyle keeps one notification across call states',
     (tester) async {
       await tester.runAsync(() async {
-        final native = MethodChannelNativeCallIntegration();
+        final native = await MethodChannelNativeCallIntegration.open();
         const session = CallSession(
           callId: 'device-call-notification-qa',
           peerId: 'private-device-peer',
@@ -21,7 +21,6 @@ void main() {
           state: CallState.ringing,
         );
         try {
-          await native.initialize();
           await native.reportIncoming(session);
           debugPrint('[device-call-notification] incoming-posted');
           await Future<void>.delayed(const Duration(seconds: 12));

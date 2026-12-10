@@ -62,6 +62,24 @@ class MethodChannelNativeCallIntegration implements NativeCallIntegration {
     _channel.setMethodCallHandler(_handleNativeCall);
   }
 
+  /// Own the channel from the first native action, including during registration.
+  static Future<MethodChannelNativeCallIntegration> open({
+    MethodChannel? channel,
+    bool Function()? redactIdentity,
+  }) async {
+    final integration = MethodChannelNativeCallIntegration(
+      channel: channel,
+      redactIdentity: redactIdentity,
+    );
+    try {
+      await integration.initialize();
+      return integration;
+    } catch (_) {
+      await integration.dispose();
+      rethrow;
+    }
+  }
+
   final MethodChannel _channel;
   final bool Function() _redactIdentity;
   late final StreamController<NativeCallAction> _actions;

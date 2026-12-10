@@ -2,11 +2,19 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
+import 'package:flutter_securechat/src/media/call_manager.dart';
+import 'package:flutter_securechat/src/media/call_models.dart';
+import 'package:flutter_securechat/src/media/encrypted_call_signaling.dart';
+import 'package:flutter_securechat/src/media/ice_server_fetcher.dart';
+import 'package:flutter_securechat/src/media/media_engine.dart';
 import 'package:flutter_securechat/src/push/push_service.dart';
 import 'package:flutter_securechat/src/push/voip_push_service.dart';
 import 'package:flutter_securechat/src/services/session_store.dart';
+import 'package:flutter_securechat/src/services/crypto_service.dart';
 import 'package:flutter_securechat/src/services/signaling_service.dart';
+import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -180,24 +188,61 @@ void main() {
     expect(harness.signaling.currentUserId, 'me');
   });
 
-  test('a wake that arrived before the listener is still handled', () async {
-    final harness = await _Harness.start();
-    addTearDown(harness.close);
-    harness.signaling.setConnected(false);
-    // Uygulama oldurulmusken gelen push: native taraf olayi tamponladi,
-    // Dart handler'i henuz bagli degildi. Tampon cekilmezse kapali
-    // uygulamaya gelen arama hic baglanmaz.
-    harness.transport.pendingWakes.add(
-      const VoipCallWake(callId: 'call-cold', hint: 'sealed'),
-    );
-
-    await harness.coordinator.initialize();
-    await pumpEventQueue();
-
-    expect(harness.signaling.currentStatus.isConnected, isTrue);
-    expect(harness.signaling.currentUserId, 'me');
-    expect(harness.transport.pendingWakes, isEmpty);
-  });
+  test(
+    'a buffered cold-start wake receives the first offer and replies RINGING',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('voip_cold_offer_');
+      final crypto = LocalAeadCryptoService(SecretKey(List.filled(32, 1)));
+      final db = await SecureChatDatabase.open(
+        file: File('${dir.path}/db'),
+        crypto: crypto,
+      );
+      addTearDown(() async {
+        await db.close();
+        await dir.delete(recursive: true);
+      });
+      final socket = _RecordingSignaling(
+        offerOnConnect: SdpOfferSignal(
+          senderId: 'caller',
+          recipientId: 'me',
+          callId: 'call-cold',
+          timestamp: DateTime.now(),
+          sdp: 'test-offer',
+          callType: 'VOICE',
+        ),
+      );
+      addTearDown(socket.dispose);
+      final session = SessionStore(userId: 'me', accessToken: 'access');
+      final signaling = EncryptedCallSignaling(
+        inner: socket,
+        crypto: crypto,
+        cryptoState: db.cryptoState,
+      );
+      addTearDown(signaling.dispose);
+      final calls = CallManager(
+        session: session,
+        signaling: signaling,
+        media: WebRtcMediaEngine(),
+        iceServers: const StaticIceServerProvider([]),
+        callLogs: db.callLogs,
+      );
+      addTearDown(calls.dispose);
+      final harness = await _Harness.start(session: session, signaling: socket);
+      addTearDown(harness.close);
+      harness.transport.pendingWakes.add(
+        const VoipCallWake(callId: 'call-cold', hint: 'sealed'),
+      );
+      await harness.coordinator.initialize();
+      final response = await socket.ringing.future.timeout(
+        const Duration(seconds: 5),
+      );
+      expect(response.recipientId, 'caller');
+      expect(calls.currentSession?.state, CallState.ringing);
+      expect(calls.currentSession?.peerId, 'caller');
+      expect(socket.currentUserId, 'me');
+      expect(harness.transport.pendingWakes, isEmpty);
+    },
+  );
 
   test(
     'a wake on an existing session reconnects without resetting it',
@@ -625,6 +670,10 @@ class _FakeVoipTransport implements VoipPushTransport {
 }
 
 class _RecordingSignaling extends InMemorySignalingService {
+  _RecordingSignaling({this.offerOnConnect});
+
+  final SdpOfferSignal? offerOnConnect;
+  final ringing = Completer<CallControlSignal>();
   int connectCalls = 0;
   int retryCalls = 0;
 
@@ -637,13 +686,27 @@ class _RecordingSignaling extends InMemorySignalingService {
     AccessTokenProvider? refreshToken,
   }) {
     connectCalls++;
-    return super.connect(
+    final connection = super.connect(
       userId: userId,
       url: url,
       accessToken: accessToken,
       tokenProvider: tokenProvider,
       refreshToken: refreshToken,
     );
+    if (offerOnConnect case final offer?) addIncoming(offer);
+    return connection;
+  }
+
+  @override
+  Future<bool> send(SignalMessage message) async {
+    final sent = await super.send(message);
+    if (sent &&
+        message is CallControlSignal &&
+        message.action == 'RINGING' &&
+        !ringing.isCompleted) {
+      ringing.complete(message);
+    }
+    return sent;
   }
 
   @override

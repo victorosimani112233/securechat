@@ -151,6 +151,32 @@ class EncryptedCallSignaling implements SignalingService {
       signal is SdpAnswerSignal ||
       signal is IceCandidateSignal;
 
+  /// Frame encryption can start only after the recipient's key was sent.
+  Future<bool> sendMediaKey({
+    required String? senderId,
+    required String recipientId,
+    required String payload,
+  }) async {
+    if (senderId == null) return false;
+    try {
+      final envelope = await _crypto.encryptDirect(
+        recipientId: recipientId,
+        plaintext: payload,
+      );
+      return await _inner.send(
+        EncryptedSignalMessage(
+          senderId: senderId,
+          recipientId: recipientId,
+          timestamp: DateTime.now(),
+          envelope: envelope,
+          suppressPush: true,
+        ),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
   static String? _envelopeOf(SignalMessage signal) => switch (signal) {
     SdpOfferSignal(:final e2ee) => e2ee,
     SdpAnswerSignal(:final e2ee) => e2ee,

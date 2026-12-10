@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../auth/phone_privacy.dart';
+import '../core/peer_display_name.dart';
 import '../groups/private_group_control.dart';
+import '../l10n/service_strings.dart';
 import '../network/network_resilience.dart';
 import '../platform/native_bridge.dart';
 import '../services/session_store.dart';
@@ -103,6 +105,23 @@ class ContactIdentityResolver {
     : _database = database;
 
   final SecureChatDatabase _database;
+
+  Future<String> callDisplayName(String peerId, ServiceStrings strings) async {
+    final conversation = await _database.conversations.getById(peerId);
+    if (conversation != null && conversation.isGroup) {
+      return conversation.peerName;
+    }
+    final contact = await _database.contacts.getById(peerId);
+    final title = conversation?.peerName ?? '';
+    return peerDisplayName(
+      isOpaquePeerName(title, peerId: peerId)
+          ? contact?.displayName ?? ''
+          : title,
+      peerId: peerId,
+      phone: conversation?.peerPhone ?? contact?.phoneNumber ?? '',
+      unknown: (await strings.load()).unknown_contact,
+    );
+  }
 
   Future<String?> deviceCallName(String userId) async {
     final contact = await _database.contacts.getById(userId);

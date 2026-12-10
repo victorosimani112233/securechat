@@ -298,6 +298,46 @@ void main() {
 
   group('MethodChannelNativeCallIntegration & CallManager early actions', () {
     test(
+      'failed native registration releases the handler before a retry',
+      () async {
+        const channel = MethodChannel('com.securechat/test-call-registration');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final action = channel.codec.encodeMethodCall(
+          const MethodCall('nativeCallAction', {
+            'action': 'answer',
+            'callId': 'call-2',
+          }),
+        );
+        var attempts = 0;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'registerCallIntegration');
+          if (++attempts == 1) throw PlatformException(code: 'unavailable');
+          // The OS may deliver an answer before registration returns to Dart.
+          await messenger.handlePlatformMessage(channel.name, action, null);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await expectLater(
+          MethodChannelNativeCallIntegration.open(channel: channel),
+          throwsA(isA<PlatformException>()),
+        );
+        expect(
+          await messenger.handlePlatformMessage(channel.name, action, null),
+          isNull,
+        );
+
+        final retry = await MethodChannelNativeCallIntegration.open(
+          channel: channel,
+        );
+        addTearDown(retry.dispose);
+        final answer = await retry.actions.first;
+        expect(answer.type, NativeCallActionType.answer);
+        expect(answer.callId, 'call-2');
+      },
+    );
+
+    test(
       'parses native wake action and keeps nativeCallArguments redacted',
       () async {
         const channel = MethodChannel('com.securechat/test-native-wake');

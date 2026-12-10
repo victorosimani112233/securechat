@@ -46,6 +46,33 @@ void main() {
     return (wrapper, inner, PeerCapabilities(database.cryptoState));
   }
 
+  test(
+    'call media keys use one private envelope without a notification',
+    () async {
+      final (calls, transport, _) = await side('alice');
+      Future<bool> sendKey(String? sender) => calls.sendMediaKey(
+        senderId: sender,
+        recipientId: 'bob',
+        payload: 'test-media-key',
+      );
+      expect(await sendKey(null), isFalse);
+      expect(transport.sentMessages, isEmpty);
+      expect(await sendKey('alice'), isTrue);
+      final wire = transport.sentMessages.single as EncryptedSignalMessage;
+      expect(wire.senderId, 'alice');
+      expect(wire.recipientId, 'bob');
+      expect(wire.suppressPush, isTrue);
+      expect(wire.toJson().toString(), isNot(contains('test-media-key')));
+      expect(
+        await crypto.decryptDirect(senderId: 'bob', envelope: wire.envelope),
+        'test-media-key',
+      );
+      transport.setConnected(false);
+      expect(await sendKey('alice'), isFalse);
+      expect(transport.sentMessages, hasLength(1));
+    },
+  );
+
   SdpOfferSignal offer() => SdpOfferSignal(
     senderId: 'alice',
     recipientId: 'bob',

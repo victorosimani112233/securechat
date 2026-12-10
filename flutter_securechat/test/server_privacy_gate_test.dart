@@ -601,8 +601,10 @@ void main() {
       final calls = source('lib/src/media/call_manager.dart');
       expect(calls, contains('participants: const []'));
       final app = source('lib/src/services/app_container.dart');
-      expect(app, contains('newOpaqueRoutingNonce()'));
-      expect(app, contains('privateGroupCallPreparationAction'));
+      expect(app, contains('groupCallRoutes.prepare('));
+      final routes = source('lib/src/groups/private_group_call_routes.dart');
+      expect(routes, contains('newOpaqueRoutingNonce()'));
+      expect(routes, contains('privateGroupCallPreparationAction'));
 
       final push = source('lib/src/push/push_service.dart');
       expect(push, contains("type == 'securechat_wake_v2'"));

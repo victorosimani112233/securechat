@@ -123,6 +123,36 @@ void main() {
     expect(app, contains('widget.container.dispose()'));
     expect(background, contains('await _resources.dispose()'));
   });
+
+  test(
+    'production starts mobile call wakes after the call listener and token refresh',
+    () {
+      final source = File(
+        'lib/src/services/app_container.dart',
+      ).readAsStringSync();
+      int position(String expression) {
+        expect(_occurrences(source, expression), 1, reason: expression);
+        return source.indexOf(expression);
+      }
+
+      final listener = position('callManager = CallManager(');
+      final refresh = position(
+        'refreshAuthenticatedSession = authCoordinator.refreshAccessToken',
+      );
+      final dismiss = position(
+        'voipPushCoordinator.onConnectFailed(nativeCalls.dismissPendingIncoming)',
+      );
+      final iosWake = position('voipPushCoordinator.initialize()');
+      final androidWake = position(
+        'androidCallWake = AndroidCallWakeCoordinator(',
+      );
+      for (final wake in [iosWake, androidWake]) {
+        expect(listener, lessThan(wake));
+        expect(refresh, lessThan(wake));
+      }
+      expect(dismiss, lessThan(iosWake));
+    },
+  );
 }
 
 Iterable<File> _dartFiles(Directory root) sync* {

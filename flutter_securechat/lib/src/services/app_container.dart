@@ -30,8 +30,6 @@ import '../contacts/phone_number_sharing_service.dart';
 import '../contacts/directory_token_cache.dart';
 import '../contacts/private_contact_discovery.dart';
 import '../contacts/profile_name_sharing_service.dart';
-import '../core/peer_display_name.dart';
-import '../core/signal_message.dart';
 import '../crypto/vodozemac/olm_pre_key_bundle_api.dart';
 import '../crypto/vodozemac/olm_pre_key_publisher.dart';
 import '../crypto/vodozemac/securechat_crypto_ffi.dart';
@@ -653,24 +651,20 @@ class AppContainer {
         );
         resources.register('push-coordinator', pushCoordinator.close);
       }
-      // iOS'ta arama uyandirmasi FCM ile gelmiyor: Apple `background`
-      // push'u kapatilmis uygulamaya teslim etmiyor, bu yuzden cagrilar
-      // ayri bir PushKit tokeni uzerinden gelir. Android'de boyle bir
-      // tasima yok; kanal da yok.
-      // Uyandirmanin soketi acmasina, arama dinleyicisi KURULDUKTAN sonra
-      // izin verilir. `initialize()` burada baslatilmaz: bkz. asagidaki
-      // `startVoipPush`.
-      Future<void> Function()? startVoipPush;
-      // Uyandirma baglanamazsa bekleyen CallKit calmasi kapatilir; kanca
-      // `nativeCalls` kuruldugunda baglanir.
-      Future<void> Function()? voipConnectFailed;
-      // Bekleyen uyandirmayi yasam dongusune bildiren YUKLEM. Geri cagri
-      // DEGIL: ilk uyandirma `initialize()` icinde, yani kurulum bitmeden
-      // gelebiliyor ve o anda bir kanca henuz baglanmamis olurdu.
+      bool hasIncomingCall() {
+        final call = callManager.currentSession;
+        return call != null &&
+            !call.isTerminal &&
+            call.direction == CallDirection.incoming;
+      }
+
+      // Kanal erken kurulur. Bekleyen PushKit olayları CallManager ve
+      // oturum yenileme hazır olduğunda initialize() ile alınır.
       VoipPushCoordinator? voipPushCoordinator;
       if (!kIsWeb && Platform.isIOS) {
         final voipTransport = MethodChannelVoipPushTransport();
-        final voipCoordinator = VoipPushCoordinator(
+        resources.register('voip-push-transport', voipTransport.close);
+        voipPushCoordinator = VoipPushCoordinator(
           transport: voipTransport,
           api: PushTokenApi(
             baseUrl: config.apiBaseUrl,
@@ -679,37 +673,16 @@ class AppContainer {
           session: session,
           signaling: signaling,
           refreshToken: () async => refreshAuthenticatedSession?.call(),
-          hasIncomingCall: () {
-            final call = callManager.currentSession;
-            return call != null &&
-                !call.isTerminal &&
-                call.direction == CallDirection.incoming;
-          },
+          hasIncomingCall: hasIncomingCall,
           onAsyncFailure: reportAsyncFailure,
         );
-        voipCoordinator.onConnectFailed(() async {
-          await voipConnectFailed?.call();
-        });
-        voipPushCoordinator = voipCoordinator;
-        startVoipPush = () async {
-          await voipCoordinator.initialize().catchError(
-            (Object error, StackTrace stackTrace) =>
-                reportAsyncFailure('voip.initialize', error, stackTrace),
-          );
-        };
-        resources.register('voip-push-coordinator', () async {
-          await voipCoordinator.close();
-          await voipTransport.close();
-        });
+        resources.register('voip-push-coordinator', voipPushCoordinator.close);
       }
-      final mediaEngine = WebRtcMediaEngine(
-        onAsyncFailure: reportAsyncFailure,
-      );
-      final nativeCalls = MethodChannelNativeCallIntegration(
+      final mediaEngine = WebRtcMediaEngine(onAsyncFailure: reportAsyncFailure);
+      onStage?.call('native-calls');
+      final nativeCalls = await MethodChannelNativeCallIntegration.open(
         redactIdentity: () => !session.showNotificationContent,
       );
-      onStage?.call('native-calls');
-      await nativeCalls.initialize();
       resources.register('native-call-integration', nativeCalls.dispose);
       final missedCalls = MissedCallTracker(
         callLogs: database.callLogs,
@@ -730,91 +703,6 @@ class AppContainer {
         signaling: signaling,
       );
       final groupCallRoutes = PrivateGroupCallRoutes(database, session);
-
-      // Arama ekrani, Telecom bildirimi, cevapsiz arama ve arama kaydi bu
-      // adi kullanir: ic kimlik (UUID) asla ad olarak donmez.
-      Future<String> resolvePeerName(String peerId) async {
-        final conversation = await database.conversations.getById(peerId);
-        if (conversation != null && conversation.isGroup) {
-          return conversation.peerName;
-        }
-        final contact = await database.contacts.getById(peerId);
-        final name =
-            !isOpaquePeerName(conversation?.peerName ?? '', peerId: peerId)
-            ? conversation!.peerName
-            : contact?.displayName ?? '';
-        return peerDisplayName(
-          name,
-          peerId: peerId,
-          phone: conversation?.peerPhone ?? contact?.phoneNumber ?? '',
-          unknown: (await serviceStrings.load()).unknown_contact,
-        );
-      }
-
-      Future<String> preparePrivateGroupCall({
-        required String groupId,
-        required String groupName,
-        required List<String> peerIds,
-      }) async {
-        final localUserId = session.userId;
-        final group = await database.conversations.getById(groupId);
-        if (localUserId == null || group == null || !group.isGroup) {
-          throw StateError('Private group call has no authenticated group');
-        }
-        final members = (group.groupMembers ?? '')
-            .split(',')
-            .map((id) => id.trim())
-            .where((id) => id.isNotEmpty)
-            .toSet();
-        final requested = peerIds.where((id) => id != localUserId).toSet();
-        if (!members.contains(localUserId) ||
-            requested.any((id) => !members.contains(id))) {
-          throw StateError('Private group call contains a non-member');
-        }
-        final callRoutingToken = newOpaqueRoutingNonce();
-        await privateGroupControls.send(
-          senderId: localUserId,
-          groupId: group.id,
-          groupName: group.peerName,
-          memberIds: members,
-          recipients: requested,
-          action: privateGroupCallPreparationAction,
-          targetMemberId: callRoutingToken,
-        );
-        await groupCallRoutes.remember(callRoutingToken, group.id);
-        return callRoutingToken;
-      }
-
-      /// Cagri medya anahtarini tek aliciya E2EE olarak ulastirir.
-      ///
-      /// Anahtar sunucudan gecmez: grup kontrolleriyle ayni yolu kullanir ve
-      /// sunucu ordinary bir `encrypted_message` gorur. Teslim edilemezse
-      /// `false` doner; cagri yoneticisi o durumda frame sifrelemesini
-      /// acmaz ve arama mesh'te kalir.
-      Future<bool> distributeCallMediaKey({
-        required String recipientId,
-        required String payload,
-      }) async {
-        final localUserId = session.userId;
-        if (localUserId == null) return false;
-        try {
-          final envelope = await crypto.encryptDirect(
-            recipientId: recipientId,
-            plaintext: payload,
-          );
-          return await signaling.send(
-            EncryptedSignalMessage(
-              senderId: localUserId,
-              recipientId: recipientId,
-              timestamp: DateTime.now(),
-              envelope: envelope,
-              suppressPush: true,
-            ),
-          );
-        } catch (_) {
-          return false;
-        }
-      }
 
       // Birebir aramanin SDP/ICE sinyalleri uctan uca sifreli tasinir.
       final callSignaling = EncryptedCallSignaling(
@@ -850,19 +738,29 @@ class AppContainer {
         session: session,
         signaling: callSignaling,
         media: mediaEngine,
-        groupMedia: WebRtcGroupMediaEngine(
-          onAsyncFailure: reportAsyncFailure,
-        ),
+        groupMedia: WebRtcGroupMediaEngine(onAsyncFailure: reportAsyncFailure),
         iceServers: iceServerProvider,
         callLogs: database.callLogs,
         nativeCalls: nativeCalls,
-        peerNameResolver: resolvePeerName,
+        peerNameResolver: (peerId) =>
+            contactIdentityResolver.callDisplayName(peerId, serviceStrings),
         deviceCallName: contactIdentityResolver.deviceCallName,
         groupLocalIdResolver: groupCallRoutes.resolve,
         groupCallTokens: groupCallRoutes.tokensForGroup,
         groupMemberValidator: groupCallRoutes.containsMember,
-        preparePrivateGroupCall: preparePrivateGroupCall,
-        distributeCallMediaKey: distributeCallMediaKey,
+        preparePrivateGroupCall:
+            ({required groupId, required groupName, required peerIds}) =>
+                groupCallRoutes.prepare(
+                  groupId: groupId,
+                  peerIds: peerIds,
+                  controls: privateGroupControls,
+                ),
+        distributeCallMediaKey: ({required recipientId, required payload}) =>
+            callSignaling.sendMediaKey(
+              senderId: session.userId,
+              recipientId: recipientId,
+              payload: payload,
+            ),
         missedCalls: missedCalls,
         isBlocked: blockList.isBlockedNow,
         onAsyncFailure: reportAsyncFailure,
@@ -882,18 +780,6 @@ class AppContainer {
         keyBytes: await storageCrypto.deriveMediaKeyBytes(),
         mediaDirectory: mediaDirectory,
       );
-      // CallManager kurucusunda `signaling.incoming`'e abone oluyor; sifreli
-      // arama katmani da ilk dinleyicide alt sokete baglaniyor. Uyandirma
-      // bundan ONCE baglanirsa sunucu kuyrugu bosaltir, yayin akisi gecmisi
-      // tutmadigi icin `sdp_offer` hicbir yere gitmez ve Redis'ten silinmis
-      // oldugu icin bir daha gelmez.
-      //
-      // Baslatma AuthCoordinator kurulduktan SONRA: uyandirmanin ilk
-      // baglantisi jeton yenileme geri cagrisini aliyor, ama o geri cagri
-      // `refreshForAttachments`'i okuyor ve bu degisken AuthCoordinator
-      // kurulana kadar null. Arada disk islemleri var; o pencerede baslayan
-      // bir uyandirma yine yenileyemezdi. Bkz. asagidaki `startVoipPush()`.
-      voipConnectFailed = nativeCalls.dismissPendingIncoming;
       try {
         await mediaVault.purgeOpened();
       } catch (error, stackTrace) {
@@ -998,9 +884,17 @@ class AppContainer {
         },
       );
       refreshAuthenticatedSession = authCoordinator.refreshAccessToken;
-      // Arama dinleyicisi (CallManager) ve jeton yenileme artik hazir:
-      // uyandirma buradan baslatilir.
-      if (startVoipPush != null) unawaited(startVoipPush());
+      // initialize() soğuk açılışta bekleyen teklifi hemen getirebilir.
+      // Bu noktada CallManager soketi dinliyor ve jeton yenileme hazır.
+      if (voipPushCoordinator != null) {
+        voipPushCoordinator.onConnectFailed(nativeCalls.dismissPendingIncoming);
+        unawaited(
+          voipPushCoordinator.initialize().catchError(
+            (Object error, StackTrace stackTrace) =>
+                reportAsyncFailure('voip.initialize', error, stackTrace),
+          ),
+        );
+      }
       AndroidCallWakeCoordinator? androidCallWake;
       if (!kIsWeb && Platform.isAndroid) {
         androidCallWake = AndroidCallWakeCoordinator(
@@ -1008,12 +902,7 @@ class AppContainer {
           session: session,
           signaling: signaling,
           refreshToken: authCoordinator.refreshAccessToken,
-          hasIncomingCall: () {
-            final call = callManager.currentSession;
-            return call != null &&
-                !call.isTerminal &&
-                call.direction == CallDirection.incoming;
-          },
+          hasIncomingCall: hasIncomingCall,
           onAsyncFailure: reportAsyncFailure,
         )..start();
         resources.register('android-call-wake', androidCallWake.close);

@@ -11,6 +11,39 @@ class PrivateGroupCallRoutes {
   final SecureChatDatabase database;
   final SessionStore session;
 
+  Future<String> prepare({
+    required String groupId,
+    required List<String> peerIds,
+    required PrivateGroupControlSender controls,
+  }) async {
+    final localUserId = session.userId;
+    final group = await database.conversations.getById(groupId);
+    if (localUserId == null || group == null || !group.isGroup) {
+      throw StateError('Private group call has no authenticated group');
+    }
+    final members = (group.groupMembers ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final recipients = peerIds.where((id) => id != localUserId).toSet();
+    if (!members.contains(localUserId) || !members.containsAll(recipients)) {
+      throw StateError('Private group call contains a non-member');
+    }
+    final token = newOpaqueRoutingNonce();
+    await controls.send(
+      senderId: localUserId,
+      groupId: group.id,
+      groupName: group.peerName,
+      memberIds: members,
+      recipients: recipients,
+      action: privateGroupCallPreparationAction,
+      targetMemberId: token,
+    );
+    await remember(token, group.id);
+    return token;
+  }
+
   Future<bool> containsMember(String groupId, String peerId) async {
     final group = await database.conversations.getById(groupId);
     final members = (group?.groupMembers ?? '').split(',').toSet();
