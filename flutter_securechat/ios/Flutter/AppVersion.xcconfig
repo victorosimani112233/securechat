@@ -1,4 +1,4 @@
 #include "Generated.xcconfig"
 // App Store Connect tracks the iOS build independently of Android's versionCode.
 FLUTTER_BUILD_NAME = 1.0.80
-FLUTTER_BUILD_NUMBER = 86
+FLUTTER_BUILD_NUMBER = 87
