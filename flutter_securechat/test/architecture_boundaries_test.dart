@@ -88,7 +88,21 @@ void main() {
     final source = File(
       'lib/src/services/app_container.dart',
     ).readAsStringSync();
-    expect(_occurrences(source, 'StuckMessageRecovery(database)'), 1);
+    final constructors = RegExp(r'\bStuckMessageRecovery\s*\(');
+    expect(constructors.allMatches(source), hasLength(1));
+    expect(
+      source,
+      matches(
+        RegExp(
+          r'StuckMessageRecovery\s*\(\s*database\s*,\s*'
+          r'hasPendingAttachment:\s*fileTransfers\.hasPendingOutgoingAttachment\s*,?\s*\)',
+        ),
+      ),
+    );
+    expect(
+      _occurrences(source, 'stuckMessageRecovery: stuckMessageRecovery,'),
+      2,
+    );
     expect(source, contains('AppContainer.production('));
   });
 

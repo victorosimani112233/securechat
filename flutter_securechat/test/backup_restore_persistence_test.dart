@@ -29,6 +29,41 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test(
+    'snapshot import keeps the last row for string and integer IDs',
+    () async {
+      await database.replaceFromPortableJson(
+        jsonEncode({
+          'schema': 1,
+          'contacts': [
+            {'id': 'peer', 'displayName': 'First'},
+            null,
+            {'id': 'peer', 'displayName': 'Last'},
+          ],
+          'preKeys': [
+            {
+              'id': 7,
+              'record': [1, 2],
+            },
+            'legacy placeholder',
+            {
+              'id': 7,
+              'record': [3, 4],
+            },
+          ],
+        }),
+      );
+      await database.close();
+      database = await SecureChatDatabase.open(
+        file: databaseFile,
+        crypto: crypto,
+      );
+      expect((await database.contacts.getById('peer'))?.displayName, 'Last');
+      expect((await database.preKeys.get(7))?.record, [3, 4]);
+      expect(await database.preKeys.count(), 1);
+    },
+  );
+
   Future<void> seed(String id) async {
     await database.conversations.insert(
       ConversationEntity(
