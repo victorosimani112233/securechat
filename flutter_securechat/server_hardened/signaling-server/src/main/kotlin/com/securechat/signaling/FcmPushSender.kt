@@ -294,7 +294,8 @@ class FcmPushSender private constructor(
         val priority = androidPriorityFor(messageType)
         val ttlMillis = androidTtlMillis(
             isCallSignal = isCallSignal,
-            offlineQueueTtlSeconds = ServerPrivacy.config.offlineQueueTtlSeconds,
+            wakeTtlSeconds = if (messageType == "encrypted_message") ServerPrivacy.config.messageAlertTtlSeconds
+                else ServerPrivacy.config.offlineQueueTtlSeconds,
         )
 
         return try {
@@ -595,11 +596,11 @@ class FcmPushSender private constructor(
 
         internal fun androidTtlMillis(
             isCallSignal: Boolean,
-            offlineQueueTtlSeconds: Long,
+            wakeTtlSeconds: Long,
         ): Long = if (isCallSignal) {
             CALL_PUSH_TTL_MILLIS
         } else {
-            offlineQueueTtlSeconds * 1_000L
+            wakeTtlSeconds * 1_000L
         }
 
         /**

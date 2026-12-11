@@ -4,6 +4,7 @@ import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.close
 import io.ktor.utils.io.writeFully
+import java.util.concurrent.TimeUnit
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
 import java.nio.file.attribute.PosixFilePermissions
@@ -25,6 +26,14 @@ class AttachmentStoreTest {
     private val directory = Files.createTempDirectory("attachments")
     private var clock = 1_000_000L
     private val store = AttachmentStore(directory, ttlMillis = 60_000L, maxBytes = 1024) { clock }
+
+    @Test
+    fun `completed attachment default expiry is fourteen days from creation`() {
+        val configured = AttachmentStore.fromEnvironment(mapOf("ATTACHMENT_DIR" to directory.toString()))
+        val file = Files.createTempFile(directory, "retention-", ".blob")
+        val created = Files.getLastModifiedTime(file).toMillis()
+        assertEquals(created + TimeUnit.DAYS.toMillis(14), configured.expiresAt(file))
+    }
 
     @Test
     fun `parallel writers retain independent offsets and publish one blob after restart`() = runBlocking {

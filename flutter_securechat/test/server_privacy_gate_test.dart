@@ -21,7 +21,7 @@ void main() {
     expect(privacy, contains('OFFLINE_QUEUE_ENCRYPTION_KEY'));
     expect(privacy, isNot(contains('GROUP_DIRECTORY_ENCRYPTION_KEY')));
     expect(privacy, contains('60L..3_600L'));
-    expect(privacy, contains('60L..900L'));
+    expect(privacy, contains('60L..UNACKNOWLEDGED_MESSAGE_TTL_SECONDS'));
     expect(privacy, contains('300L..3_600L'));
     expect(
       privacy,
@@ -32,7 +32,7 @@ void main() {
     expect(
       privacy,
       contains(
-        '"OFFLINE_FILE_TTL_SECONDS",\n                    defaultValue = 300',
+        '"OFFLINE_FILE_TTL_SECONDS",\n                    defaultValue = WEEK_SECONDS',
       ),
     );
     expect(privacy, isNot(contains('AUDIT_RETENTION_DAYS')));

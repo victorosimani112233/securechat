@@ -136,7 +136,7 @@ class ConnectionManagerIntegrationTest {
     }
 
     @Test
-    fun `pending ciphertext and its delivery indexes get seven days from enqueue`() = runBlocking {
+    fun `pending ciphertext and its delivery indexes get fourteen days from enqueue`() = runBlocking {
         val user = UUID.randomUUID().toString()
         manager.routeMessage(user, envelope("ttl"))
         val index = ServerPrivacy.queueKey("delivery", user)
@@ -145,7 +145,7 @@ class ConnectionManagerIntegrationTest {
             for (key in listOf(index, ServerPrivacy.queueOrderKey("delivery", user),
                     ServerPrivacy.queueMetaKey("delivery", user), ServerPrivacy.queueItemKey("delivery", user, token))) {
                 val ttl = jedis.ttl(key)
-                assertTrue(ttl in 604_795L..604_800L, "Expected seven days at enqueue, got $ttl seconds")
+                assertTrue(ttl in 1_209_595L..1_209_600L, "Expected fourteen days at enqueue, got $ttl seconds")
             }
         }
     }
@@ -213,9 +213,7 @@ class ConnectionManagerIntegrationTest {
         assertEquals(0L, queueSize("message", user))
         assertEquals(0L, queueSize("delivery", user))
         val ttl = RedisManager.use { jedis -> jedis.ttl(ServerPrivacy.queueKey("file", user)) } ?: -1L
-        // Dosya parcalari cevrimdisi bir kullanicida birikmemelidir; TTL
-        // mesaj kuyrugundan kisadir.
-        assertTrue(ttl > 0 && ttl <= ServerPrivacy.config.offlineFileTtlSeconds, "TTL: $ttl")
+        assertTrue(ttl in 604_795L..604_800L, "TTL: $ttl")
     }
 
     @Test

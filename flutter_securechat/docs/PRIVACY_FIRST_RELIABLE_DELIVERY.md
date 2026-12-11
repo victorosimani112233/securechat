@@ -49,7 +49,7 @@ Bu sınır key transparency veya bağımsız safety-number doğrulaması olmadan
   ciphertext, sender, recipient veya mesaj türü push payload'ına girmez.
 - Sunucu sohbet geçmişi oluşturmaz. Teslim edilmemiş Signal ciphertext'i
   yalnız kalıcılığı kapalı Redis belleğinde, alıcının taşıma onayına veya
-  ilk kuyruk kaydından itibaren 7 günün sonuna kadar tutulur.
+  ilk kuyruk kaydından itibaren 14 günün sonuna kadar tutulur.
 
 Bu sözleşmede "sunucuda mesaj tutulmaz" ifadesi, teslim edilmiş konuşma
 geçmişinin veya plaintext'in tutulmadığı anlamına gelir. Kısa ömürlü ve E2EE
@@ -84,10 +84,10 @@ yazması "cihaza teslim" sayılmaz.
 
 | Veri | Konum | Varsayılan sınır | Silme |
 |---|---|---:|---|
-| Signal ciphertext + opak token | Redis tmpfs/RAM, server AEAD | İlk kuyruk kaydından itibaren 7 gün | Alıcının transport ACK'i, hesap silme veya TTL |
-| Görünür mesaja ait taşıma onayının opak etiketi | Redis RAM | Bildirim penceresi, en fazla 60 dakika | Süre aşımı veya hesap silme. Mesaj içeriği saklanmaz. |
-| Tamamlanmış şifreli HTTP eki | Sunucu dosya deposu | Varsayılan 7 gün (168 saat); `ATTACHMENT_TTL_HOURS` aralığı 1–720 saat | Yetkili silme isteği veya süre aşımı |
-| Eski protokolün şifreli dosya parçaları | Ayrı Redis kuyruğu | Varsayılan 5 dakika, üst sınır 15 dakika | Başarılı soket gönderimi veya kuyruğun süre aşımı |
+| Signal ciphertext + opak token | Redis tmpfs/RAM, server AEAD | İlk kuyruk kaydından itibaren 14 gün | Alıcının transport ACK'i, hesap silme veya TTL |
+| Görünür mesaja ait taşıma onayının opak etiketi | Redis RAM | Bildirim penceresi, varsayılan 7 gün | Süre aşımı veya hesap silme. Mesaj içeriği saklanmaz. |
+| Tamamlanmış şifreli HTTP eki | Sunucu dosya deposu | Varsayılan 14 gün (336 saat); `ATTACHMENT_TTL_HOURS` aralığı 1–720 saat | Yetkili silme isteği veya süre aşımı |
+| Eski protokolün şifreli dosya parçaları | Ayrı Redis kuyruğu | Varsayılan 7 gün, üst sınır 14 gün | Başarılı soket gönderimi veya kuyruğun süre aşımı |
 | Giden Signal ciphertext outbox | Gönderenin encrypted local database'i | 30 gün | E2EE delivery/read receipt veya süre aşımı |
 | İşlenmiş teslim tokenı | Alıcının encrypted local database'i | 30 gün, en fazla 50.000 kayıt | Süre/boyut budaması veya yerel hesap temizliği |
 | Generic push wake-up | FCM/APNs | Provider politikası | Mesaj veya ciphertext taşımaz |
@@ -126,7 +126,7 @@ kimliği doğrulanmış kayıt sahipliği kurar. Build 82 açılışta kaydı ye
 
 ## Kesinti davranışı ve bilinçli sınırlamalar
 
-- Alıcı 7 günlük teslim süresi içinde çevrimiçi olursa aynı ciphertext yeniden
+- Alıcı 14 günlük teslim süresi içinde çevrimiçi olursa aynı ciphertext yeniden
   gönderilir. Alıcı dedup kaydı sayesinde Signal ratchet ikinci kez açılmaz;
   gerekli receipt ve transport ACK yeniden gönderilir.
 - Server TTL dolarsa sunucuda kopya kalmaz. Gönderen uygulama 30 gün içindeki

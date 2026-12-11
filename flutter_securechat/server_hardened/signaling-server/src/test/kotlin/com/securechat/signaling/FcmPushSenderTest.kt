@@ -361,14 +361,14 @@ class FcmPushSenderTest {
             900_000L,
             FcmPushSender.androidTtlMillis(
                 isCallSignal = false,
-                offlineQueueTtlSeconds = 900,
+                wakeTtlSeconds = 900,
             ),
         )
         assertEquals(
             60_000L,
             FcmPushSender.androidTtlMillis(
                 isCallSignal = true,
-                offlineQueueTtlSeconds = 900,
+                wakeTtlSeconds = 900,
             ),
         )
     }
@@ -393,7 +393,7 @@ class FcmPushSenderTest {
 
         val callExpiry = apnsExpiration(captured[0])
         val messageExpiry = apnsExpiration(captured[1])
-        val queueTtl = ServerPrivacy.config.offlineQueueTtlSeconds
+        val queueTtl = ServerPrivacy.config.messageAlertTtlSeconds
 
         assertTrue(callExpiry in (before + 60)..(after + 60), "arama: $callExpiry")
         assertTrue(

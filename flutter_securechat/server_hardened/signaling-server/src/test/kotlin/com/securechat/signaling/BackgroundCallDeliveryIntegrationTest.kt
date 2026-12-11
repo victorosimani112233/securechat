@@ -272,11 +272,29 @@ class BackgroundCallDeliveryIntegrationTest {
     }
 
     @Test
+    fun `a three day old chat can still alert and its acknowledgement suppresses retries for a week`() = scenario { manager, pushes ->
+        val from = account().first
+        val recipient = account().first
+        val started = System.currentTimeMillis() - 3L * 86_400_000
+        val deliveryId = "W".repeat(43)
+        val message = signal("encrypted_message", from, recipient, started).dropLast(1) +
+            ""","deliveryId":"$deliveryId","soundTag":"${"S".repeat(43)}","envelope":"opaque"}"""
+        manager.routeMessage(recipient, message)
+        assertEquals("alert", pushes.nextPushType())
+        val token = ServerPrivacy.deliveryToken(recipient, from, deliveryId)
+        assertTrue(manager.acknowledgeDelivery(recipient, token))
+        val ackKey = "alert_ack_v1:" + ServerPrivacy.blindIndex("alert-ack", recipient) + ":" + token
+        assertTrue(RedisManager.use { it.ttl(ackKey) } in 604_795L..604_800L)
+        manager.routeMessage(recipient, message)
+        assertEquals("background", pushes.nextPushType())
+    }
+
+    @Test
     fun `server socket timestamp cannot grant a fresh alert to a stale outbox retry`() = scenario { _, pushes ->
         val from = account()
         val sender = connect(from)
         val to = account().first
-        val old = System.currentTimeMillis() - ServerPrivacy.config.offlineQueueTtlSeconds * 1_000 - 1
+        val old = System.currentTimeMillis() - ServerPrivacy.config.messageAlertTtlSeconds * 1_000 - 1
         sender.send(Frame.Text(signal("encrypted_message", from.first, to, old).dropLast(1) +
             ""","deliveryId":"${"U".repeat(43)}","soundTag":"${"V".repeat(43)}","envelope":"opaque"}"""))
         assertEquals("background", pushes.nextPushType())
@@ -284,7 +302,34 @@ class BackgroundCallDeliveryIntegrationTest {
     }
 
     @Test
-    fun `a six day old delivery survives enqueue and reconnect while expired mail is purged`() = scenario { manager, _ ->
+    fun `new chunks cannot revive an expired file chunk on enqueue or reconnect`() = scenario { manager, _ ->
+        val recipient = account()
+        val key = ServerPrivacy.queueKey("file", recipient.first)
+        val expiredScore = (System.currentTimeMillis() - (ServerPrivacy.config.offlineFileTtlSeconds + 1) * 1_000).toDouble()
+        fun ageChunk(marker: String) = RedisManager.use { jedis ->
+            val chunk = jedis.zrange(key, 0, -1).single { ServerPrivacy.openQueue(recipient.first, it).contains(marker) }
+            jedis.zadd(key, expiredScore, chunk)
+        }
+        suspend fun queueChunk(marker: String) =
+            manager.routeMessage(recipient.first, """{"type":"file_transfer","data":"$marker"}""")
+        queueChunk("chunk-a")
+        ageChunk("chunk-a")
+        queueChunk("chunk-b")
+        assertEquals(1L, RedisManager.use { it.zcard(key) })
+        queueChunk("chunk-c")
+        ageChunk("chunk-b")
+        val socket = connect(recipient)
+        try {
+            val frame = Json.parseToJsonElement(socket.nextText()).jsonObject
+            assertEquals("chunk-c", frame.getValue("data").jsonPrimitive.content)
+            assertNull(withTimeoutOrNull(200) { socket.incoming.receive() })
+        } finally {
+            socket.close()
+        }
+    }
+
+    @Test
+    fun `a thirteen day old delivery survives enqueue and reconnect while expired mail is purged`() = scenario { manager, _ ->
         val recipient = account()
         val sender = account().first
         val index = ServerPrivacy.queueKey("delivery", recipient.first)
@@ -297,23 +342,23 @@ class BackgroundCallDeliveryIntegrationTest {
             return ServerPrivacy.deliveryToken(recipient.first, sender, deliveryId)
         }
 
-        val sixDays = enqueue('A')
-        val eightDays = enqueue('B')
+        val thirteenDays = enqueue('A')
+        val fifteenDays = enqueue('B')
         RedisManager.use { jedis ->
-            jedis.zadd(index, (now - 6 * dayMillis).toDouble(), sixDays)
-            jedis.zadd(index, (now - 8 * dayMillis).toDouble(), eightDays)
+            jedis.zadd(index, (now - 13 * dayMillis).toDouble(), thirteenDays)
+            jedis.zadd(index, (now - 15 * dayMillis).toDouble(), fifteenDays)
         }
         val fresh = enqueue('C')
-        assertEquals(listOf(sixDays, fresh), RedisManager.use { it.zrange(index, 0, -1).toList() })
+        assertEquals(listOf(thirteenDays, fresh), RedisManager.use { it.zrange(index, 0, -1).toList() })
         // Exercise the independent expiry check on the reconnect path, too.
-        RedisManager.use { it.zadd(index, (now - 8 * dayMillis).toDouble(), fresh) }
+        RedisManager.use { it.zadd(index, (now - 15 * dayMillis).toDouble(), fresh) }
         val socket = connect(recipient)
         try {
             val frame = Json.parseToJsonElement(socket.nextText()).jsonObject
-            assertEquals(sixDays, frame.getValue("deliveryToken").jsonPrimitive.content)
-            assertEquals(listOf(sixDays), RedisManager.use { it.zrange(index, 0, -1).toList() })
-            assertTrue(manager.acknowledgeDelivery(recipient.first, sixDays))
-            assertFalse(RedisManager.use { it.exists(ServerPrivacy.queueItemKey("delivery", recipient.first, sixDays)) })
+            assertEquals(thirteenDays, frame.getValue("deliveryToken").jsonPrimitive.content)
+            assertEquals(listOf(thirteenDays), RedisManager.use { it.zrange(index, 0, -1).toList() })
+            assertTrue(manager.acknowledgeDelivery(recipient.first, thirteenDays))
+            assertFalse(RedisManager.use { it.exists(ServerPrivacy.queueItemKey("delivery", recipient.first, thirteenDays)) })
         } finally {
             socket.close()
         }
