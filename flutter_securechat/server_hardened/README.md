@@ -64,7 +64,8 @@ openssl pkcs8 -topk8 -nocrypt -in directory-oprf.pem -outform DER \
 
 | Ayar | Varsayilan | Kod ust siniri |
 |---|---:|---:|
-| `OFFLINE_QUEUE_TTL_SECONDS` | 3600 sn | 3600 sn |
+| Onaysız şifreli mesaj (`UNACKNOWLEDGED_MESSAGE_TTL_SECONDS`, sabit) | 7 gün | 7 gün |
+| `OFFLINE_QUEUE_TTL_SECONDS` (geçici sinyal ve bildirim penceresi) | 3600 sn | 3600 sn |
 | `OFFLINE_FILE_TTL_SECONDS` | 300 sn | 900 sn |
 | `CONSUMED_PREKEY_RETENTION_HOURS` | 1 saat | 168 saat |
 | `PUSH_TOKEN_RETENTION_DAYS` | 30 gun | 90 gun |
@@ -88,8 +89,9 @@ alinmadigi deployment politikasiyla dogrulanmalidir.
 dogrulayip kalici cihaz deposuna yazdiktan sonra authenticated
 `delivery_transport_ack` yollar; ancak bu ACK kaydi siler. Ayni 256-bit
 `deliveryId` atomik olarak tek kayda duser ve retry TTL'i yenilemez. Sirali
-Redis skoru hizli Signal zarflarinin ratchet sirasini korur. Varsayilan sure
-60 dakika, sert ust sinir 1 saattir; PostgreSQL mesaj kuyrugu yoktur. V21'deki
+Redis skoru hizli Signal zarflarinin ratchet sirasini korur. Yeni kabul edilen
+mesajlar ilk kuyruk kaydından itibaren 7 gün (604.800 saniye) bekleyebilir.
+Güncelleme öncesi Redis kayıtları mevcut son kullanma tarihini korur; PostgreSQL mesaj kuyrugu yoktur. V21'deki
 anonim teslim tablosu yalniz kullanici bagini, generation'i ve ham degerleri
 geri vermeyen amac-ayrimli mailbox/write-key HMAC indekslerini tutar. Distan
 AES-GCM zarfi server tarafindan acilabilir, ic Signal ciphertext cihaz private

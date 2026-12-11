@@ -9,6 +9,9 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+// Accepted encrypted chat envelopes expire seven days after their first enqueue.
+internal const val UNACKNOWLEDGED_MESSAGE_TTL_SECONDS = 7L * 24 * 60 * 60
+
 data class PrivacyConfig(
     val indexKey: ByteArray,
     val offlineQueueEncryptionKey: ByteArray,
