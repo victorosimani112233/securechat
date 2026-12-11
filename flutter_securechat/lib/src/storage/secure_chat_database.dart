@@ -2397,6 +2397,26 @@ class ProtocolWrite {
       )];
   void saveInboundGroup(VodozemacInboundGroupSessionEntity row) =>
       _s.vodozemacInboundGroupSessions[row.key] = row;
+
+  /// Read the current vote list under the same writer lock as its delivery marker.
+  void updatePollContent(
+    String messageId, {
+    required String conversationId,
+    required String? Function(ConversationEntity, String) update,
+  }) {
+    final message = _s.messages[messageId];
+    if (message == null ||
+        message.conversationId != conversationId ||
+        message.contentType != StorageMessageContentType.poll) {
+      return;
+    }
+    final conversation = _s.conversations[conversationId];
+    if (conversation == null) return;
+    final content = update(conversation, message.content);
+    if (content != null)
+      _s.messages[messageId] = message.copyWith(content: content);
+  }
+
   String? getState(String key) => _s.cryptoState[key];
   void setState(String key, String value) => _s.cryptoState[key] = value;
   void removeState(String key) => _s.cryptoState.remove(key);

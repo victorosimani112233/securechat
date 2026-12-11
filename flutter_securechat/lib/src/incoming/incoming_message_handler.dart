@@ -861,8 +861,12 @@ class IncomingMessageHandler {
     }
     final parsed = parseMessageEnvelope(plaintext);
     if (parsed.pollVote != null) {
-      await _applyPollVote(parsed.pollVote!, signal.senderId, conversationId);
-      return const _EncryptedProcessingResult(processed: true);
+      return _applyPollVote(
+        parsed.pollVote!,
+        signal.senderId,
+        conversationId,
+        delivery,
+      );
     }
     final messageId =
         parsed.messageId ??
@@ -1718,31 +1722,37 @@ class IncomingMessageHandler {
     );
   }
 
-  Future<void> _applyPollVote(
+  Future<_EncryptedProcessingResult> _applyPollVote(
     PollVoteReference vote,
     String senderId,
-    String authenticatedConversationId,
-  ) async {
-    final message = await _database.messages.getById(vote.pollMessageId);
-    final conversation = message == null
-        ? null
-        : await _database.conversations.getById(message.conversationId);
-    if (message == null ||
-        message.conversationId != authenticatedConversationId ||
-        message.contentType != StorageMessageContentType.poll ||
-        !_senderAllowed(conversation, senderId)) {
-      return;
+    String conversationId,
+    IncomingDelivery? delivery,
+  ) => _database.writeProtocol((tx) {
+    // Another engine may have completed this delivery after decryption.
+    if (delivery != null &&
+        tx.getState('$_processedDeliveryPrefix${delivery.token}') != null) {
+      return const _EncryptedProcessingResult.rejected();
     }
-    try {
-      final poll = PollData.parse(message.content);
-      final updated = poll.toggleVote(senderId, vote.optionIndex);
-      await _database.messages.updateContent(
-        message.id,
-        updated.encode(),
-        StorageMessageContentType.poll,
-      );
-    } catch (_) {}
-  }
+    tx.updatePollContent(
+      vote.pollMessageId,
+      conversationId: conversationId,
+      update: (conversation, content) {
+        if (!_senderAllowed(conversation, senderId)) return null;
+        try {
+          return PollData.parse(
+            content,
+          ).toggleVote(senderId, vote.optionIndex).encode();
+        } on FormatException {
+          return null;
+        } on TypeError {
+          // Older or malformed stored poll JSON may have the wrong field types.
+          return null;
+        }
+      },
+    );
+    if (delivery != null) _completeDelivery(tx, delivery, senderId, null);
+    return const _EncryptedProcessingResult(processed: true);
+  });
 
   Future<String?> _localGroupId(String envelope) async {
     if (envelope.startsWith('GROUPSK:v1:')) {

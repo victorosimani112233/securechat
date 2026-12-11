@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -698,46 +699,99 @@ void main() {
   test('incoming encrypted poll vote updates option voter lists', () async {
     final fixture = await _Fixture.open();
     addTearDown(fixture.close);
-    await fixture.database.conversations.insert(
-      const ConversationEntity(
-        id: 'alice',
-        peerId: 'alice',
-        peerName: 'Alice',
-        peerPhone: '',
-      ),
-    );
-    await fixture.database.messages.insert(
-      MessageEntity(
-        id: 'poll-1',
-        conversationId: 'alice',
-        senderId: 'me',
-        content: PollData(
-          question: 'Devam?',
-          options: const ['Evet', 'Hayır'],
-          singleChoice: true,
-        ).encode(),
-        contentType: StorageMessageContentType.poll,
-        timestamp: 1,
-        status: StorageMessageStatus.sent,
-        isOutgoing: true,
-      ),
-    );
-    final envelope = await fixture.crypto.encryptDirect(
-      recipientId: 'me',
-      plaintext: 'MSGID:vote-1:POLLVOTE:poll-1:0',
-    );
-    fixture.signaling.addIncoming(
-      EncryptedSignalMessage(
-        senderId: 'alice',
-        recipientId: 'me',
-        timestamp: DateTime.now(),
-        envelope: envelope,
-      ),
-    );
+    await fixture.insertPoll();
+    fixture.signaling.addIncoming(await fixture.pollVote());
     await fixture.handler.waitForIdle();
     final updated = await fixture.database.messages.getById('poll-1');
     expect(PollData.parse(updated!.content).votes[0], ['alice']);
   });
+
+  test('a reliable poll vote is acknowledged only after it is saved', () async {
+    final fixture = await _Fixture.open();
+    addTearDown(fixture.close);
+    await fixture.insertPoll();
+    final events = <IncomingMessageEvent>[];
+    final subscription = fixture.handler.acceptedMessages.listen(events.add);
+    addTearDown(subscription.cancel);
+    final token = 'V' * 43;
+    final signal = await fixture.pollVote(token: token);
+    Future<void> deliver() async {
+      fixture.signaling.addIncoming(signal);
+      await fixture.handler.waitForIdle();
+    }
+
+    Future<PollData> poll() async => PollData.parse(
+      (await fixture.database.messages.getById('poll-1'))!.content,
+    );
+    fixture.database.store.failMidTransaction = true;
+    await deliver();
+    expect((await poll()).totalVotes, 0);
+    expect(fixture.signaling.sentMessages, isEmpty);
+    expect(
+      await fixture.database.cryptoState.get('processed-delivery:$token'),
+      isNull,
+    );
+
+    await deliver();
+    expect((await poll()).votes[0], ['alice']);
+    expect(
+      fixture.signaling.sentMessages.whereType<DeliveryTransportAckSignal>(),
+      hasLength(1),
+    );
+
+    await deliver();
+    expect((await poll()).votes[0], ['alice']);
+    expect(
+      fixture.signaling.sentMessages.whereType<DeliveryTransportAckSignal>(),
+      hasLength(2),
+    );
+    expect(
+      fixture.signaling.sentMessages.whereType<EncryptedSignalMessage>(),
+      isEmpty,
+    );
+    expect(events, isEmpty);
+  });
+
+  test(
+    'foreground and background cannot toggle the same delivered vote twice',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.close);
+      await fixture.insertPoll();
+      final database = await SecureChatDatabase.open(
+        file: File('${fixture.directory.path}/db.securejson'),
+        crypto: fixture.crypto,
+      );
+      addTearDown(database.close);
+      final signaling = InMemorySignalingService();
+      final crypto = _PausedDirectDecrypt(_Fixture.testKey);
+      final background = IncomingMessageHandler(
+        database: database,
+        signaling: signaling,
+        crypto: crypto,
+        session: SessionStore(userId: 'me', accessToken: 'token'),
+      )..start();
+      addTearDown(background.close);
+
+      final signal = await fixture.pollVote(token: 'V' * 43);
+      signaling.addIncoming(signal);
+      try {
+        await crypto.decrypted.future.timeout(const Duration(seconds: 5));
+        fixture.signaling.addIncoming(signal);
+        await fixture.handler.waitForIdle();
+        expect(
+          fixture.signaling.sentMessages
+              .whereType<DeliveryTransportAckSignal>(),
+          hasLength(1),
+        );
+      } finally {
+        crypto.resume.complete();
+      }
+      await background.waitForIdle();
+      final message = await database.messages.getById('poll-1');
+      expect(PollData.parse(message!.content).votes[0], ['alice']);
+    },
+  );
 
   test('incoming reaction preserves emoji to voter-list schema', () async {
     final fixture = await _Fixture.open();
@@ -994,14 +1048,27 @@ class _Fixture {
   final IncomingMessageHandler handler;
   final List<(String, String)> receivedMediaKeys;
 
+  static SecretKey get testKey =>
+      SecretKey(List.generate(32, (index) => index + 3));
+
+  Future<EncryptedSignalMessage> pollVote({String? token}) async =>
+      EncryptedSignalMessage(
+        senderId: 'alice',
+        recipientId: 'me',
+        timestamp: DateTime.now(),
+        envelope: await crypto.encryptDirect(
+          recipientId: 'me',
+          plaintext: 'MSGID:vote-1:POLLVOTE:poll-1:0',
+        ),
+        deliveryToken: token,
+      );
+
   static Future<_Fixture> open({
     bool shareReadReceipts = true,
     Future<void> Function(CallLogEntity)? onMissedCall,
   }) async {
     final directory = await Directory.systemTemp.createTemp('incoming_test_');
-    final crypto = LocalAeadCryptoService(
-      SecretKey(List.generate(32, (index) => index + 3)),
-    );
+    final crypto = LocalAeadCryptoService(testKey);
     final database = await SecureChatDatabase.open(
       file: File('${directory.path}/db.securejson'),
       crypto: crypto,
@@ -1031,10 +1098,58 @@ class _Fixture {
     return _Fixture(directory, database, crypto, signaling, handler, mediaKeys);
   }
 
+  Future<void> insertPoll() async {
+    await database.conversations.insert(
+      const ConversationEntity(
+        id: 'alice',
+        peerId: 'alice',
+        peerName: 'Alice',
+        peerPhone: '',
+      ),
+    );
+    await database.messages.insert(
+      MessageEntity(
+        id: 'poll-1',
+        conversationId: 'alice',
+        senderId: 'me',
+        content: PollData(
+          question: 'Devam?',
+          options: const ['Evet', 'Hayır'],
+          singleChoice: true,
+        ).encode(),
+        contentType: StorageMessageContentType.poll,
+        timestamp: 1,
+        status: StorageMessageStatus.sent,
+        isOutgoing: true,
+      ),
+    );
+  }
+
   Future<void> close() async {
     await handler.close();
     await database.close();
     await directory.delete(recursive: true);
+  }
+}
+
+class _PausedDirectDecrypt extends LocalAeadCryptoService {
+  _PausedDirectDecrypt(super.key);
+
+  final decrypted = Completer<void>();
+  final resume = Completer<void>();
+
+  @override
+  Future<String> decryptDirect({
+    required String senderId,
+    required String envelope,
+  }) async {
+    final plaintext = await super.decryptDirect(
+      senderId: senderId,
+      envelope: envelope,
+    );
+    decrypted.complete();
+    await resume.future;
+    return plaintext;
   }
 }
 
