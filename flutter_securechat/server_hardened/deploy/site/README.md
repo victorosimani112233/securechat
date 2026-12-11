@@ -163,11 +163,9 @@ Form ile politika çelişirse ret gelir. Koddan doğrulanmış karşılıklar:
 | Veri şifrelenerek mi iletiliyor? | Evet | TLS + sertifika pinleme |
 | Kullanıcı silme talep edebilir mi? | Evet | Uygulama içi + web sayfası |
 | Kişiler (Contacts) | Toplanıyor — "App functionality" | Yalnızca geri çevrilemez özet gönderilir |
-| Mesajlar | **Toplanmıyor** | Sunucu içeriği göremez; kalıcı saklama yok |
+| Mesajlar | Mağaza beyanı yeni saklama süresine göre gözden geçirilmeli | Teslim onayı bekleyen şifreli zarf en fazla 7 gün RAM’de kalır. |
 | Konum | Toplanmıyor | Konum izni yok |
 | Üçüncü tarafla paylaşım | Evet | FCM (push jetonu), Brevo (e-posta) |
 | Reklam / analitik | Hayır | Uygulamada SDK yok |
 
-"Mesajlar toplanmıyor" beyanı, çevrimdışı kuyruğun yalnızca RAM'de ve varsayılan 60
-dakika tutulmasına dayanır. Bu süre `OFFLINE_QUEUE_TTL_SECONDS` ile
-yapılandırılır; artırırsanız beyanı gözden geçirin.
+Teslim onayı bekleyen şifreli sohbet mesajları Redis belleğinde ilk kabulden itibaren en fazla 7 gün tutulur. Alıcı cihaz onay verdiğinde kopya silinir. Önceki 60 dakikalık süreye göre hazırlanmış mağaza beyanı, yeni süre yayıma girerken yeniden değerlendirilmelidir.

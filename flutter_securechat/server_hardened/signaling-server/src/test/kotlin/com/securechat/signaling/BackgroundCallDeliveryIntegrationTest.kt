@@ -284,6 +284,42 @@ class BackgroundCallDeliveryIntegrationTest {
     }
 
     @Test
+    fun `a six day old delivery survives enqueue and reconnect while expired mail is purged`() = scenario { manager, _ ->
+        val recipient = account()
+        val sender = account().first
+        val index = ServerPrivacy.queueKey("delivery", recipient.first)
+        val now = System.currentTimeMillis()
+        val dayMillis = 86_400_000L
+        suspend fun enqueue(id: Char): String {
+            val deliveryId = id.toString().repeat(43)
+            manager.routeMessage(recipient.first, signal("encrypted_message", sender, recipient.first).dropLast(1) +
+                """, "deliveryId":"$deliveryId", "envelope":"opaque-$id"}""")
+            return ServerPrivacy.deliveryToken(recipient.first, sender, deliveryId)
+        }
+
+        val sixDays = enqueue('A')
+        val eightDays = enqueue('B')
+        RedisManager.use { jedis ->
+            jedis.zadd(index, (now - 6 * dayMillis).toDouble(), sixDays)
+            jedis.zadd(index, (now - 8 * dayMillis).toDouble(), eightDays)
+        }
+        val fresh = enqueue('C')
+        assertEquals(listOf(sixDays, fresh), RedisManager.use { it.zrange(index, 0, -1).toList() })
+        // Exercise the independent expiry check on the reconnect path, too.
+        RedisManager.use { it.zadd(index, (now - 8 * dayMillis).toDouble(), fresh) }
+        val socket = connect(recipient)
+        try {
+            val frame = Json.parseToJsonElement(socket.nextText()).jsonObject
+            assertEquals(sixDays, frame.getValue("deliveryToken").jsonPrimitive.content)
+            assertEquals(listOf(sixDays), RedisManager.use { it.zrange(index, 0, -1).toList() })
+            assertTrue(manager.acknowledgeDelivery(recipient.first, sixDays))
+            assertFalse(RedisManager.use { it.exists(ServerPrivacy.queueItemKey("delivery", recipient.first, sixDays)) })
+        } finally {
+            socket.close()
+        }
+    }
+
+    @Test
     fun `scoped offer survives two drains until the intended recipient acknowledges the same call`() = scenario { manager, _ ->
         val caller = account()
         val recipient = account()

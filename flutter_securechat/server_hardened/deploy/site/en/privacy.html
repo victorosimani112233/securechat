@@ -29,7 +29,7 @@
   <div class="inner">
     <p class="eyebrow">Legal</p>
     <h1>Privacy Policy</h1>
-    <p class="meta">Effective date: 03.11.2026 · Last updated: 03.11.2026</p>
+    <p class="meta">Effective date: 03.11.2026 · Last updated: 11.12.2026</p>
   </div>
 </section>
 
@@ -107,7 +107,7 @@ to disk, and the content stays encrypted throughout:</p>
 <table>
   <thead><tr><th>Data</th><th>Lifetime</th></tr></thead>
   <tbody>
-    <tr><td>Waiting message (encrypted)</td><td>60 minutes</td></tr>
+    <tr><td>Waiting message (encrypted)</td><td>Until the recipient’s device acknowledges delivery, up to 7 days</td></tr>
     <tr><td>Waiting file chunk (encrypted)</td><td>5 minutes</td></tr>
     <tr><td>Temporary credential for a call connection</td><td>10 minutes</td></tr>
     <tr><td>Abuse counters (over an identifier-free digest)</td><td>1 second – 24 hours, by policy</td></tr>
@@ -115,9 +115,9 @@ to disk, and the content stays encrypted throughout:</p>
 </table>
 </div>
 
-<p>When the time is up the data deletes itself. If the server restarts this
-temporary data is gone entirely, because it was never written to durable
-storage.</p>
+<p>A waiting message is deleted when the recipient’s device acknowledges delivery or when it expires. Restarting Redis also clears the in-memory queue.</p>
+
+<p>Completed encrypted attachments are held in the server’s file store for up to 7 days by default. An authorized deletion request can remove them sooner.</p>
 
 <h2>Kept on your device</h2>
 

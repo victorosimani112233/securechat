@@ -136,16 +136,43 @@ class ConnectionManagerIntegrationTest {
     }
 
     @Test
-    fun `the queue carries a bounded ttl`() = runBlocking {
+    fun `pending ciphertext and its delivery indexes get seven days from enqueue`() = runBlocking {
         val user = UUID.randomUUID().toString()
         manager.routeMessage(user, envelope("ttl"))
+        val index = ServerPrivacy.queueKey("delivery", user)
+        RedisManager.use { jedis ->
+            val token = jedis.zrange(index, 0, 0).single()
+            for (key in listOf(index, ServerPrivacy.queueOrderKey("delivery", user),
+                    ServerPrivacy.queueMetaKey("delivery", user), ServerPrivacy.queueItemKey("delivery", user, token))) {
+                val ttl = jedis.ttl(key)
+                assertTrue(ttl in 604_795L..604_800L, "Expected seven days at enqueue, got $ttl seconds")
+            }
+        }
+    }
 
-        val ttl = RedisManager.use { jedis ->
-            jedis.ttl(ServerPrivacy.queueKey("delivery", user))
-        } ?: -1L
+    @Test
+    fun `expired short lived payloads free quota in a mixed age delivery index`() = runBlocking {
+        val user = UUID.randomUUID().toString()
+        repeat(1_000) { manager.routeMessage(user, envelope("old-$it", size = 8)) }
+        val indexKey = ServerPrivacy.queueKey("delivery", user)
+        val metaKey = ServerPrivacy.queueMetaKey("delivery", user)
+        val expired = RedisManager.use { jedis ->
+            assertEquals(1_000L, jedis.zcard(indexKey))
+            val token = jedis.zrange(indexKey, 0, 0).single()
+            // Simulate the individual item reaching its pre-upgrade expiry.
+            jedis.pexpire(ServerPrivacy.queueItemKey("delivery", user, token), 0L)
+            token
+        }
 
-        assertTrue(ttl > 0, "TTL yok")
-        assertTrue(ttl <= ServerPrivacy.config.offlineQueueTtlSeconds, "TTL: $ttl")
+        manager.routeMessage(user, envelope("after-upgrade"))
+        RedisManager.use { jedis ->
+            assertEquals(1_000L, jedis.zcard(indexKey))
+            assertNull(jedis.zscore(indexKey, expired))
+            assertFalse(jedis.hexists(metaKey, expired))
+            val newest = jedis.zrange(indexKey, -1, -1).single()
+            val stored = jedis.get(ServerPrivacy.queueItemKey("delivery", user, newest))
+            assertTrue(ServerPrivacy.openQueue(user, stored).contains("after-upgrade"))
+        }
     }
 
     @Test

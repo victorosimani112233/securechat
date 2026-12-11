@@ -53,7 +53,7 @@ ayrilacak roller PostgreSQL ile Janus/coturn medya dugumudur.
                     + rate limit/presence/cagri state'i (~100-200 MB)
   ```
 
-  Kuyruk TTL'i varsayilan 15 dakikadir, bu yuzden kuyruklar hizli bosalir.
+  Şifreli mesaj kuyruğunun süresi 7 gündür. Kapasite hesabında bir haftaya kadar çevrimdışı kalan alıcılar da hesaba katılır.
   Kullanici basina mutlak tavan 50 MB'dir; tavana yakin birkac kullanici tek
   basina 2 GB'i doldurabilir, dolayisiyla `alerting` bu metrik uzerinden
   kurulmalidir.

@@ -723,10 +723,8 @@ class ConnectionManager(
             val metaKey = ServerPrivacy.queueMetaKey("delivery", recipientId)
             val itemKey = ServerPrivacy.queueItemKey("delivery", recipientId, deliveryToken)
             val sealed = ServerPrivacy.sealQueue(recipientId, deliverable)
-            val ttlSeconds = ServerPrivacy.config.offlineQueueTtlSeconds
             val now = System.currentTimeMillis()
-            val ttlMillis = ttlSeconds * 1000L
-            val cutoff = now - ttlMillis
+            val cutoff = now - UNACKNOWLEDGED_MESSAGE_TTL_SECONDS * 1000L
             val hint = NotificationSoundHint(
                 senderId, suppliedDeliveryId,
                 (original["soundTag"] as? JsonPrimitive)?.contentOrNull,
@@ -742,10 +740,11 @@ class ConnectionManager(
             val start = ((original["alertStartedAt"] ?: original["timestamp"]) as? JsonPrimitive)?.longOrNull
             // Keep the complete eligibility window within the ACK marker's TTL,
             // including a small allowance for a sender's clock running ahead.
-            val skew = minOf(CLOCK_SKEW_MS, ttlMillis / 10)
+            val alertWindowMillis = ServerPrivacy.config.offlineQueueTtlSeconds * 1000L
+            val skew = minOf(CLOCK_SKEW_MS, alertWindowMillis / 10)
             val alertDeadline = if (mayWake && !background && start != null &&
-                start in (cutoff + skew + 1)..(now + skew)
-            ) start + ttlMillis - skew else null
+                start in (now - alertWindowMillis + skew + 1)..(now + skew)
+            ) start + alertWindowMillis - skew else null
             val accepted = RedisManager.use { jedis ->
                 @Suppress("UNCHECKED_CAST")
                 val queued = jedis.eval(
@@ -754,7 +753,7 @@ class ConnectionManager(
                     listOf(
                         deliveryToken,
                         sealed,
-                        ttlSeconds.toString(),
+                        UNACKNOWLEDGED_MESSAGE_TTL_SECONDS.toString(),
                         cutoff.toString(),
                         OFFLINE_QUEUE_MAX_MESSAGES.toString(),
                         OFFLINE_QUEUE_MAX_BYTES.toString(),
@@ -827,7 +826,7 @@ class ConnectionManager(
         nowMs: Long,
     ) {
         val metaKey = ServerPrivacy.queueMetaKey("delivery", recipientId)
-        val cutoff = nowMs - ServerPrivacy.config.offlineQueueTtlSeconds * 1000L
+        val cutoff = nowMs - UNACKNOWLEDGED_MESSAGE_TTL_SECONDS * 1000L
         jedis.eval(
             PURGE_RELIABLE_SCRIPT,
             listOf(indexKey, orderKey, metaKey),
@@ -984,10 +983,15 @@ class ConnectionManager(
               return {0, existing}
             end
         """ + PURGE_EXPIRED_FRAGMENT + """
-            if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[5]) then
-              return {-1, ''}
+            -- A retry of an expired legacy item starts a new queue record.
+            if redis.call('HEXISTS', KEYS[4], ARGV[1]) == 1 then
+              redis.call('ZREM', KEYS[1], ARGV[1])
+              redis.call('HDEL', KEYS[4], ARGV[1], 'wake:' .. ARGV[1], 'alert:' .. ARGV[1])
             end
-            local total = 0
+            local count = redis.call('ZCARD', KEYS[1])
+            local maxCount, maxBytes = tonumber(ARGV[5]), tonumber(ARGV[6])
+            local incoming = string.len(ARGV[2])
+            local total = incoming
             local sizes = redis.call('HVALS', KEYS[4])
             for i = 1, #sizes do
               local separator = string.find(sizes[i], ':')
@@ -995,9 +999,20 @@ class ConnectionManager(
                 total = total + tonumber(string.sub(sizes[i], 1, separator - 1))
               end
             end
-            local incoming = string.len(ARGV[2])
-            if total + incoming > tonumber(ARGV[6]) then
-              return {-1, ''}
+            if count >= maxCount or total > maxBytes then
+              -- Older item keys can expire before a shared, newly extended index.
+              -- Reclaim only missing payloads before refusing a new delivery.
+              local fields = redis.call('HGETALL', KEYS[4])
+              for i = 1, #fields, 2 do
+                local token, meta = fields[i], fields[i + 1]
+                local separator = string.find(meta, ':')
+                if separator and redis.call('EXISTS', string.sub(meta, separator + 1)) == 0 then
+                  total = total - tonumber(string.sub(meta, 1, separator - 1))
+                  count = count - redis.call('ZREM', KEYS[1], token)
+                  redis.call('HDEL', KEYS[4], token, 'wake:' .. token, 'alert:' .. token)
+                end
+              end
+              if count >= maxCount or total > maxBytes then return {-1, ''} end
             end
             local server_time = redis.call('TIME')
             local score = tonumber(server_time[1]) * 1000 + tonumber(server_time[2]) / 1000
@@ -1015,6 +1030,15 @@ class ConnectionManager(
             redis.call('EXPIRE', KEYS[4], ARGV[3])
             return {1, ARGV[2]}
         """).trimIndent()
+
+        // A retry can recreate the item between MGET and cleanup.
+        private const val REMOVE_MISSING_DELIVERY_SCRIPT = """
+            if redis.call('EXISTS', KEYS[3]) == 0 then
+              redis.call('ZREM', KEYS[1], ARGV[1])
+              redis.call('HDEL', KEYS[2], ARGV[1], 'wake:' .. ARGV[1], 'alert:' .. ARGV[1])
+            end
+            return 1
+        """
 
         private val CLAIM_WAKE_SCRIPT = """
             if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
@@ -1201,7 +1225,14 @@ class ConnectionManager(
         for ((index, token) in stored.first.withIndex()) {
             val sealed = stored.second.getOrNull(index)
             if (sealed == null) {
-                RedisManager.use { jedis -> jedis.zrem(indexKey, token) }
+                RedisManager.use { jedis ->
+                    jedis.eval(
+                        REMOVE_MISSING_DELIVERY_SCRIPT,
+                        listOf(indexKey, ServerPrivacy.queueMetaKey("delivery", userId),
+                            ServerPrivacy.queueItemKey("delivery", userId, token)),
+                        listOf(token),
+                    )
+                }
                 continue
             }
             val message = try {
