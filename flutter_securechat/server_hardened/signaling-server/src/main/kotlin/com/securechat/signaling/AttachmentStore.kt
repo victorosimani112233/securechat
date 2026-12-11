@@ -525,13 +525,13 @@ class AttachmentStore(
         private const val GCM_TAG_BITS = 128
         private val ID_PATTERN = Regex("^[A-Za-z0-9_-]{43}$")
 
-        /** Ortamdan: `ATTACHMENT_DIR`, `ATTACHMENT_TTL_HOURS` (1..720, varsayilan 336). */
+        /** Ortamdan: `ATTACHMENT_DIR`, `ATTACHMENT_TTL_HOURS` (1..720, varsayilan 360). */
         fun fromEnvironment(environment: Map<String, String> = System.getenv()): AttachmentStore {
             val hours = environment["ATTACHMENT_TTL_HOURS"]?.let { raw ->
                 val value = raw.toLongOrNull() ?: error("ATTACHMENT_TTL_HOURS must be an integer")
                 require(value in 1L..720L) { "ATTACHMENT_TTL_HOURS must be in 1..720" }
                 value
-            } ?: 336L
+            } ?: TimeUnit.SECONDS.toHours(DELIVERY_RETENTION_SECONDS)
             val dir = environment["ATTACHMENT_DIR"]?.takeIf { it.isNotBlank() } ?: "data/attachments"
             return AttachmentStore(Paths.get(dir).toAbsolutePath(), hours * 60 * 60 * 1000L)
         }

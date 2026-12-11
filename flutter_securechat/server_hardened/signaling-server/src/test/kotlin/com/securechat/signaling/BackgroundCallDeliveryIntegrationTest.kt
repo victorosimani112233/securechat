@@ -272,10 +272,10 @@ class BackgroundCallDeliveryIntegrationTest {
     }
 
     @Test
-    fun `a three day old chat can still alert and its acknowledgement suppresses retries for a week`() = scenario { manager, pushes ->
+    fun `a fourteen day old chat can still alert and its acknowledgement suppresses retries for fifteen days`() = scenario { manager, pushes ->
         val from = account().first
         val recipient = account().first
-        val started = System.currentTimeMillis() - 3L * 86_400_000
+        val started = System.currentTimeMillis() - 14L * 86_400_000
         val deliveryId = "W".repeat(43)
         val message = signal("encrypted_message", from, recipient, started).dropLast(1) +
             ""","deliveryId":"$deliveryId","soundTag":"${"S".repeat(43)}","envelope":"opaque"}"""
@@ -284,7 +284,7 @@ class BackgroundCallDeliveryIntegrationTest {
         val token = ServerPrivacy.deliveryToken(recipient, from, deliveryId)
         assertTrue(manager.acknowledgeDelivery(recipient, token))
         val ackKey = "alert_ack_v1:" + ServerPrivacy.blindIndex("alert-ack", recipient) + ":" + token
-        assertTrue(RedisManager.use { it.ttl(ackKey) } in 604_795L..604_800L)
+        assertTrue(RedisManager.use { it.ttl(ackKey) } in 1_295_995L..1_296_000L)
         manager.routeMessage(recipient, message)
         assertEquals("background", pushes.nextPushType())
     }
@@ -329,7 +329,7 @@ class BackgroundCallDeliveryIntegrationTest {
     }
 
     @Test
-    fun `a thirteen day old delivery survives enqueue and reconnect while expired mail is purged`() = scenario { manager, _ ->
+    fun `a fourteen day old delivery survives enqueue and reconnect while expired mail is purged`() = scenario { manager, _ ->
         val recipient = account()
         val sender = account().first
         val index = ServerPrivacy.queueKey("delivery", recipient.first)
@@ -342,23 +342,23 @@ class BackgroundCallDeliveryIntegrationTest {
             return ServerPrivacy.deliveryToken(recipient.first, sender, deliveryId)
         }
 
-        val thirteenDays = enqueue('A')
-        val fifteenDays = enqueue('B')
+        val fourteenDays = enqueue('A')
+        val sixteenDays = enqueue('B')
         RedisManager.use { jedis ->
-            jedis.zadd(index, (now - 13 * dayMillis).toDouble(), thirteenDays)
-            jedis.zadd(index, (now - 15 * dayMillis).toDouble(), fifteenDays)
+            jedis.zadd(index, (now - 14 * dayMillis).toDouble(), fourteenDays)
+            jedis.zadd(index, (now - 16 * dayMillis).toDouble(), sixteenDays)
         }
         val fresh = enqueue('C')
-        assertEquals(listOf(thirteenDays, fresh), RedisManager.use { it.zrange(index, 0, -1).toList() })
+        assertEquals(listOf(fourteenDays, fresh), RedisManager.use { it.zrange(index, 0, -1).toList() })
         // Exercise the independent expiry check on the reconnect path, too.
-        RedisManager.use { it.zadd(index, (now - 15 * dayMillis).toDouble(), fresh) }
+        RedisManager.use { it.zadd(index, (now - 16 * dayMillis).toDouble(), fresh) }
         val socket = connect(recipient)
         try {
             val frame = Json.parseToJsonElement(socket.nextText()).jsonObject
-            assertEquals(thirteenDays, frame.getValue("deliveryToken").jsonPrimitive.content)
-            assertEquals(listOf(thirteenDays), RedisManager.use { it.zrange(index, 0, -1).toList() })
-            assertTrue(manager.acknowledgeDelivery(recipient.first, thirteenDays))
-            assertFalse(RedisManager.use { it.exists(ServerPrivacy.queueItemKey("delivery", recipient.first, thirteenDays)) })
+            assertEquals(fourteenDays, frame.getValue("deliveryToken").jsonPrimitive.content)
+            assertEquals(listOf(fourteenDays), RedisManager.use { it.zrange(index, 0, -1).toList() })
+            assertTrue(manager.acknowledgeDelivery(recipient.first, fourteenDays))
+            assertFalse(RedisManager.use { it.exists(ServerPrivacy.queueItemKey("delivery", recipient.first, fourteenDays)) })
         } finally {
             socket.close()
         }

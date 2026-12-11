@@ -724,7 +724,7 @@ class ConnectionManager(
             val itemKey = ServerPrivacy.queueItemKey("delivery", recipientId, deliveryToken)
             val sealed = ServerPrivacy.sealQueue(recipientId, deliverable)
             val now = System.currentTimeMillis()
-            val cutoff = now - UNACKNOWLEDGED_MESSAGE_TTL_SECONDS * 1000L
+            val cutoff = now - DELIVERY_RETENTION_SECONDS * 1000L
             val hint = NotificationSoundHint(
                 senderId, suppliedDeliveryId,
                 (original["soundTag"] as? JsonPrimitive)?.contentOrNull,
@@ -753,7 +753,7 @@ class ConnectionManager(
                     listOf(
                         deliveryToken,
                         sealed,
-                        UNACKNOWLEDGED_MESSAGE_TTL_SECONDS.toString(),
+                        DELIVERY_RETENTION_SECONDS.toString(),
                         cutoff.toString(),
                         OFFLINE_QUEUE_MAX_MESSAGES.toString(),
                         OFFLINE_QUEUE_MAX_BYTES.toString(),
@@ -826,7 +826,7 @@ class ConnectionManager(
         nowMs: Long,
     ) {
         val metaKey = ServerPrivacy.queueMetaKey("delivery", recipientId)
-        val cutoff = nowMs - UNACKNOWLEDGED_MESSAGE_TTL_SECONDS * 1000L
+        val cutoff = nowMs - DELIVERY_RETENTION_SECONDS * 1000L
         jedis.eval(
             PURGE_RELIABLE_SCRIPT,
             listOf(indexKey, orderKey, metaKey),
