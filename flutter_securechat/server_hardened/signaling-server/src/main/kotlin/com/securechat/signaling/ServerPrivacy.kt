@@ -9,8 +9,8 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-private const val WEEK_SECONDS = 7L * 24 * 60 * 60
-internal const val UNACKNOWLEDGED_MESSAGE_TTL_SECONDS = 2 * WEEK_SECONDS
+internal const val DELIVERY_RETENTION_SECONDS = 15L * 24 * 60 * 60
+private const val PREVIOUS_MESSAGE_ALERT_SECONDS = 7L * 24 * 60 * 60
 
 data class PrivacyConfig(
     val indexKey: ByteArray,
@@ -19,14 +19,17 @@ data class PrivacyConfig(
     val offlineFileTtlSeconds: Long,
     val messageAlertTtlSeconds: Long,
     val messageAlertExtendedFromMillis: Long,
+    val messageAlert15DaysFromMillis: Long,
     val pushTokenRetentionDays: Int,
     val turnCredentialTtlSeconds: Long,
     val allowLegacyPlaintextQueue: Boolean
 ) {
     // An ACK from before the rollout may already have expired under the old policy.
-    fun alertTtlForMessage(startMillis: Long): Long =
-        if (startMillis < messageAlertExtendedFromMillis) minOf(offlineQueueTtlSeconds, messageAlertTtlSeconds)
-        else messageAlertTtlSeconds
+    fun alertTtlForMessage(startMillis: Long): Long = when {
+        startMillis < messageAlertExtendedFromMillis -> minOf(offlineQueueTtlSeconds, messageAlertTtlSeconds)
+        startMillis < messageAlert15DaysFromMillis -> minOf(PREVIOUS_MESSAGE_ALERT_SECONDS, messageAlertTtlSeconds)
+        else -> messageAlertTtlSeconds
+    }
 
     companion object {
         fun fromEnvironment(environment: Map<String, String> = System.getenv()): PrivacyConfig {
@@ -47,18 +50,24 @@ data class PrivacyConfig(
                 offlineFileTtlSeconds = boundedLong(
                     environment,
                     "OFFLINE_FILE_TTL_SECONDS",
-                    defaultValue = WEEK_SECONDS,
-                    range = 60L..UNACKNOWLEDGED_MESSAGE_TTL_SECONDS
+                    defaultValue = DELIVERY_RETENTION_SECONDS,
+                    range = 60L..DELIVERY_RETENTION_SECONDS
                 ),
                 messageAlertTtlSeconds = boundedLong(
                     environment,
                     "MESSAGE_ALERT_TTL_SECONDS",
-                    defaultValue = WEEK_SECONDS,
-                    range = 60L..UNACKNOWLEDGED_MESSAGE_TTL_SECONDS
+                    defaultValue = DELIVERY_RETENTION_SECONDS,
+                    range = 60L..DELIVERY_RETENTION_SECONDS
                 ),
                 messageAlertExtendedFromMillis = boundedLong(
                     environment,
                     "MESSAGE_ALERT_EXTENDED_FROM_MS",
+                    defaultValue = 0,
+                    range = 0L..Long.MAX_VALUE
+                ),
+                messageAlert15DaysFromMillis = boundedLong(
+                    environment,
+                    "MESSAGE_ALERT_15D_FROM_MS",
                     defaultValue = 0,
                     range = 0L..Long.MAX_VALUE
                 ),

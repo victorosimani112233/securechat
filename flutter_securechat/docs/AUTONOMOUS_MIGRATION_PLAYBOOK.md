@@ -238,7 +238,7 @@ ve retention metadata'si de ayni incelemeye tabidir.
 
 - Production server artefakti yalniz `server_hardened` agacindan uretilir. Kok
   Kotlin server, davranis referansi olsa da privacy release hedefi sayilmaz.
-- Privacy-first retention varsayilanlari onaysız şifreli mesaj 14 gün, geçici dosya parçası ve mesaj bildirimi 7
+- Privacy-first retention varsayilanlari onaysız şifreli mesaj 15 gün, geçici dosya parçası ve mesaj bildirimi 15
   gün, bot queue/idempotency 15 dakika, consumed bot prekey 1 saat, push 30
   gun, expired/revoked bot credential 30 gun ve TURN 10 dakikadir.
   Mesaj/file/bot queue Redis'i yalniz RAM'dedir. Daha

@@ -28,11 +28,17 @@ class AttachmentStoreTest {
     private val store = AttachmentStore(directory, ttlMillis = 60_000L, maxBytes = 1024) { clock }
 
     @Test
-    fun `completed attachment default expiry is fourteen days from creation`() {
+    fun `a completed attachment can be downloaded on day fourteen and expires on day fifteen`() = runBlocking {
         val configured = AttachmentStore.fromEnvironment(mapOf("ATTACHMENT_DIR" to directory.toString()))
-        val file = Files.createTempFile(directory, "retention-", ".blob")
+        val bytes = byteArrayOf(1, 2, 3)
+        val id = configured.write(ByteReadChannel(bytes), bytes.size.toLong()).id
+        val file = requireNotNull(configured.file(id))
         val created = Files.getLastModifiedTime(file).toMillis()
-        assertEquals(created + TimeUnit.DAYS.toMillis(14), configured.expiresAt(file))
+        assertEquals(created + TimeUnit.DAYS.toMillis(15), configured.expiresAt(file))
+        Files.setLastModifiedTime(file, FileTime.fromMillis(created - TimeUnit.DAYS.toMillis(14)))
+        assertArrayEquals(bytes, Files.readAllBytes(requireNotNull(configured.file(id))))
+        Files.setLastModifiedTime(file, FileTime.fromMillis(created - TimeUnit.DAYS.toMillis(15)))
+        assertNull(configured.file(id))
     }
 
     @Test

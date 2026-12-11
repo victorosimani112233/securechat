@@ -64,11 +64,11 @@ openssl pkcs8 -topk8 -nocrypt -in directory-oprf.pem -outform DER \
 
 | Ayar | Varsayilan | Kod ust siniri |
 |---|---:|---:|
-| Onaysız şifreli mesaj (`UNACKNOWLEDGED_MESSAGE_TTL_SECONDS`, sabit) | 14 gün | 14 gün |
+| Onaysız şifreli mesaj (`DELIVERY_RETENTION_SECONDS`, sabit) | 15 gün | 15 gün |
 | `OFFLINE_QUEUE_TTL_SECONDS` (geçici arama ve sinyal kuyruğu) | 3600 sn | 3600 sn |
-| `OFFLINE_FILE_TTL_SECONDS` | 7 gün | 14 gün |
-| `MESSAGE_ALERT_TTL_SECONDS` (mesaj bildirimi ve onay etiketi) | 7 gün | 14 gün |
-| `ATTACHMENT_TTL_HOURS` (tamamlanan şifreli ek) | 336 saat | 720 saat |
+| `OFFLINE_FILE_TTL_SECONDS` | 15 gün | 15 gün |
+| `MESSAGE_ALERT_TTL_SECONDS` (mesaj bildirimi ve onay etiketi) | 15 gün | 15 gün |
+| `ATTACHMENT_TTL_HOURS` (tamamlanan şifreli ek) | 360 saat | 720 saat |
 | `CONSUMED_PREKEY_RETENTION_HOURS` | 1 saat | 168 saat |
 | `PUSH_TOKEN_RETENTION_DAYS` | 30 gun | 90 gun |
 | `API_CLIENT_RETENTION_DAYS` | 30 gun | 90 gun |
@@ -76,7 +76,7 @@ openssl pkcs8 -topk8 -nocrypt -in directory-oprf.pem -outform DER \
 | `BOT_OUTBOUND_TTL_SECONDS` | 900 sn | 3600 sn |
 | `BOT_IDEMPOTENCY_TTL_SECONDS` | 900 sn | 3600 sn |
 
-Canlı yükseltmede `MESSAGE_ALERT_EXTENDED_FROM_MS` ilk geçişin Unix milisaniyesidir. Daha eski iletilerin tekrarları eski bildirim süresini kullanır. Sonraki dağıtımlarda bu değer korunur.
+Canlı yükseltmede `MESSAGE_ALERT_EXTENDED_FROM_MS` ilk geçişin Unix milisaniyesidir. `MESSAGE_ALERT_15D_FROM_MS` ise 7 günden 15 güne geçişin Unix milisaniyesidir. Eski bir gönderim yeniden denenirse kendi döneminin bildirim süresi geçerlidir. Sonraki dağıtımlarda her iki değer korunur.
 
 Daha uzun deger islevsel bir urun karari degil, acik bir privacy risk kabuludur.
 Kod ust siniri asan config ile process baslamaz.
@@ -94,7 +94,7 @@ dogrulayip kalici cihaz deposuna yazdiktan sonra authenticated
 `delivery_transport_ack` yollar; ancak bu ACK kaydi siler. Ayni 256-bit
 `deliveryId` atomik olarak tek kayda duser ve retry TTL'i yenilemez. Sirali
 Redis skoru hizli Signal zarflarinin ratchet sirasini korur. Yeni kabul edilen
-mesajlar ilk kuyruk kaydından itibaren 14 gün (1.209.600 saniye) bekleyebilir.
+mesajlar ilk kuyruk kaydından itibaren 15 gün (1.296.000 saniye) bekleyebilir.
 Güncelleme öncesi Redis kayıtları mevcut son kullanma tarihini korur; PostgreSQL mesaj kuyrugu yoktur. V21'deki
 anonim teslim tablosu yalniz kullanici bagini, generation'i ve ham degerleri
 geri vermeyen amac-ayrimli mailbox/write-key HMAC indekslerini tutar. Distan
