@@ -21,6 +21,7 @@ import 'attachment_transport.dart';
 import 'media_vault.dart';
 
 part 'blob_pointer_delivery.part.dart';
+part 'incoming_chunk_files.part.dart';
 part 'pending_blob_store.part.dart';
 
 sealed class FileTransferResult {
@@ -726,39 +727,13 @@ class FileTransferManager {
       _trace('rx-reject chunk-size');
       return null;
     }
-    final partDirectory = Directory(
-      '${_filesDirectory.path}/incoming_parts/$transferId',
-    );
-    final metadata = File('${partDirectory.path}/metadata.secure');
+    final parts = _IncomingChunkFiles(_filesDirectory, transferId, _vault);
     _touchReceivingActivity(transferId);
     try {
-      await partDirectory.create(recursive: true);
-      final expected = _TransferMetadata.fromSignal(signal);
-      late _TransferMetadata stored;
-      if (await metadata.exists()) {
-        final plaintext = await _metadataCrypto.decryptStorageJson(
-          await metadata.readAsString(),
-        );
-        stored = _TransferMetadata.fromJson(
-          jsonDecode(plaintext) as Map<String, Object?>,
-        );
-        if (!stored.matches(expected)) {
-          await partDirectory.delete(recursive: true);
-          return null;
-        }
-        stored = stored.mergeSignal(signal);
-        await metadata.writeAsString(
-          await _metadataCrypto.encryptStorageJson(jsonEncode(stored.toJson())),
-          flush: true,
-        );
-      } else {
-        stored = expected;
-        await metadata.writeAsString(
-          await _metadataCrypto.encryptStorageJson(
-            jsonEncode(expected.toJson()),
-          ),
-          flush: true,
-        );
+      final stored = await parts.mergeMetadata(signal, _metadataCrypto);
+      if (stored == null) {
+        await parts.directory.delete(recursive: true);
+        return null;
       }
       final envelope = _decodeEnvelopeField(signal.data, stored.encryption);
       final privateGroupV2 = stored.encryption == 'flutter-file-v2-group';
@@ -789,7 +764,7 @@ class FileTransferManager {
             ? null
             : await resolver(routingToken);
         if (resolvedGroupId == null) {
-          await partDirectory.delete(recursive: true);
+          await parts.directory.delete(recursive: true);
           return null;
         }
       }
@@ -807,27 +782,13 @@ class FileTransferManager {
       if (bytes.length > transferChunkSize ||
           (signal.chunkIndex < signal.totalChunks - 1 &&
               bytes.length != transferChunkSize)) {
-        await partDirectory.delete(recursive: true);
+        await parts.directory.delete(recursive: true);
         return null;
       }
-      final part = File('${partDirectory.path}/${signal.chunkIndex}.part');
-      final vault = _vault;
-      await part.writeAsBytes(
-        vault == null ? bytes : await vault.sealBytes(bytes),
-        flush: true,
+      await parts.write(signal.chunkIndex, bytes);
+      final (completed, receivedBytes) = await parts.received(
+        signal.totalChunks,
       );
-      final completed = <File>[];
-      var receivedBytes = 0;
-      for (var index = 0; index < signal.totalChunks; index++) {
-        final value = File('${partDirectory.path}/$index.part');
-        if (await value.exists()) {
-          completed.add(value);
-          final length = await value.length();
-          receivedBytes += vault == null
-              ? length
-              : MediaVault.plaintextLength(length);
-        }
-      }
       if (_disposed) return null;
       if (signal.chunkIndex == signal.totalChunks - 1 &&
           completed.length != signal.totalChunks &&
@@ -863,11 +824,11 @@ class FileTransferManager {
       );
       if (completed.length != signal.totalChunks) return null;
       if (!privateWire && receivedBytes != signal.fileSize) {
-        await partDirectory.delete(recursive: true);
+        await parts.directory.delete(recursive: true);
         return null;
       }
       if (privateWire && receivedBytes > signal.fileSize) {
-        await partDirectory.delete(recursive: true);
+        await parts.directory.delete(recursive: true);
         return null;
       }
       String actualFileName = stored.fileName;
@@ -879,7 +840,7 @@ class FileTransferManager {
       DateTime? actualAbsoluteExpiresAt = stored.absoluteExpiresAt;
       if (privateWire) {
         if (stored.caption == null) {
-          await partDirectory.delete(recursive: true);
+          await parts.directory.delete(recursive: true);
           return null;
         }
         final manifestEnvelope = _decodeEnvelopeField(
@@ -899,7 +860,7 @@ class FileTransferManager {
             ),
           );
           if (route.groupId != resolvedGroupId) {
-            await partDirectory.delete(recursive: true);
+            await parts.directory.delete(recursive: true);
             return null;
           }
           manifestPlaintext = await _crypto.decryptGroup(
@@ -927,7 +888,7 @@ class FileTransferManager {
         actualFileSize = manifest.fileSize;
         if (actualFileSize > maximumFileSize ||
             actualFileSize != receivedBytes) {
-          await partDirectory.delete(recursive: true);
+          await parts.directory.delete(recursive: true);
           return null;
         }
         caption = manifest.caption;
@@ -950,28 +911,8 @@ class FileTransferManager {
                 envelope: captionEnvelope,
               );
       }
-      final receivedDirectory = Directory(
-        '${_filesDirectory.path}/received_files',
-      );
-      await receivedDirectory.create(recursive: true);
-      final output = File(
-        '${receivedDirectory.path}/'
-        '${DateTime.now().millisecondsSinceEpoch}_$actualFileName',
-      );
-      if (vault != null) {
-        // Parcalar cozulup dogrudan kaba yazilir; duz dosya olusmaz.
-        await vault.sealSealedParts(completed, output);
-      } else {
-        final sink = output.openWrite(mode: FileMode.writeOnly);
-        try {
-          for (final part in completed) {
-            await sink.addStream(part.openRead());
-          }
-        } finally {
-          await sink.close();
-        }
-      }
-      await partDirectory.delete(recursive: true);
+      final output = await parts.assemble(completed, actualFileName);
+      await parts.directory.delete(recursive: true);
       final received = ReceivedFile(
         transferId: transferId,
         file: output,
@@ -995,14 +936,14 @@ class FileTransferManager {
     } catch (error, stackTrace) {
       _endReceivingActivity(transferId);
       await _reportFailure('file-transfer.receive', error, stackTrace);
-      if (await partDirectory.exists())
-        await partDirectory.delete(recursive: true);
+      if (await parts.directory.exists())
+        await parts.directory.delete(recursive: true);
       if (!_progress.isClosed) _progress.add(null);
       return null;
     } finally {
       // Completed, invalid or rejected transfers delete their part directory.
       // Partial transfers retain activity across the gaps between chunks.
-      if (!await partDirectory.exists()) _endReceivingActivity(transferId);
+      if (!await parts.directory.exists()) _endReceivingActivity(transferId);
     }
   }
 

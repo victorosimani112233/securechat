@@ -57,17 +57,18 @@ void main() {
   }
 
   test(
-    'a received file and its partial chunks are never plain on disk',
+    'sealed incoming parts survive receiver restart and finish out of order',
     () async {
       final signaling = await socket('me');
-      final manager = FileTransferManager(
+      FileTransferManager openManager() => FileTransferManager(
         signaling: signaling,
         crypto: crypto,
         filesDirectory: media,
         chunkSize: 64,
         vault: vault,
       );
-      addTearDown(manager.dispose);
+      var manager = openManager();
+      addTearDown(() => manager.dispose());
       final data = payload(300);
       expect(
         await manager.sendStream(
@@ -102,6 +103,8 @@ void main() {
           for (final part in parts) {
             expect(await MediaVault.isSealed(part), isTrue);
           }
+          await manager.dispose();
+          manager = openManager();
           checkedParts = true;
         }
       }

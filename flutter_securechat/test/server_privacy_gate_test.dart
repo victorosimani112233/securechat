@@ -574,7 +574,9 @@ void main() {
       expect(files, contains("groupWireVersion = 'flutter-file-v5-group'"));
       expect(files, contains('fileSize: totalChunks * transferChunkSize'));
       expect(files, contains("'size': fileSize"));
-      expect(files, contains('metadata.secure'));
+      final chunkFiles = source('lib/src/media/incoming_chunk_files.part.dart');
+      expect(chunkFiles, contains('metadata.secure'));
+      expect(chunkFiles, contains('cipher.encryptStorageJson'));
       expect(files, isNot(contains('groupName: isGroup')));
 
       final sender = source('lib/src/domain/send_message_use_case.dart');
