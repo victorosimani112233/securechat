@@ -83,6 +83,21 @@ class DirectoryOwnershipException extends PrivateDirectoryException {
     : super('The local phone identity is assigned to another account.');
 }
 
+bool canRetryDirectoryLookupOnReconnect(Object error) {
+  if (error is DirectoryServiceUnavailableException) {
+    return !error.protocolRouteMissing;
+  }
+  if (error is PrivateDirectoryException) {
+    final status = error.statusCode;
+    return status == HttpStatus.requestTimeout ||
+        (status != null && status >= 500 && status < 600);
+  }
+  return error is TimeoutException ||
+      error is SocketException ||
+      error is HttpException ||
+      error is HandshakeException;
+}
+
 class PrivateDirectoryConfig {
   PrivateDirectoryConfig._({
     required this.version,
@@ -822,7 +837,7 @@ class PrivateContactDiscoveryApi implements ContactDiscoveryApi {
         statusCode: response.statusCode,
         retryAfter: seconds == null
             ? null
-            : Duration(seconds: seconds.clamp(1, 3600)),
+            : Duration(seconds: seconds.clamp(1, Duration.secondsPerDay)),
       );
     }
     Map<String, Object?> json = const {};

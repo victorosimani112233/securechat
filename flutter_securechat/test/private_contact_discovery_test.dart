@@ -11,6 +11,32 @@ import 'package:flutter_securechat/src/contacts/private_contact_discovery.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('directory throttling preserves a wait longer than one hour', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response.statusCode = HttpStatus.tooManyRequests;
+      request.response.headers.set(HttpHeaders.retryAfterHeader, '7200');
+      request.response.close();
+    });
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    final api = PrivateContactDiscoveryApi(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      client: client,
+    );
+    await expectLater(
+      api.checkUsers([await hashPhoneNumber('+905000000100')], 'token'),
+      throwsA(
+        isA<PrivateDirectoryException>().having(
+          (e) => e.retryAfter,
+          'retryAfter',
+          const Duration(hours: 2),
+        ),
+      ),
+    );
+  });
+
   test(
     'blind OPRF discovery sends fixed cover batch and opens only local matches',
     () async {

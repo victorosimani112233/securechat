@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_securechat/src/contacts/contact_service.dart';
+import 'package:flutter_securechat/src/contacts/private_contact_discovery.dart';
 import 'package:flutter_securechat/src/features/contacts/contacts_screen.dart';
 import 'package:flutter_securechat/src/l10n/generated/app_localizations.dart';
 import 'package:flutter_securechat/src/services/app_container.dart';
@@ -13,6 +14,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/test_app_container.dart';
 
 void main() {
+  testWidgets(
+    'a pending or failed lookup does not offer unverified invitations',
+    (tester) async {
+      final gate = Completer<void>();
+      final l10n = await _openContacts(
+        tester,
+        const [],
+        invitable: const [
+          DeviceContact(displayName: 'Ada', phoneNumber: '+905000000100'),
+        ],
+        syncGate: gate.future,
+      );
+      expect(find.text(l10n.contacts_invite_short), findsNothing);
+      gate.completeError(
+        const PrivateDirectoryException(
+          'snapshot unavailable',
+          statusCode: 503,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('contacts-private-directory-status')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.contacts_invite_short), findsNothing);
+      expect(find.text(l10n.no_registered_contacts), findsNothing);
+      expect(
+        find.text(l10n.contacts_sync_failed_body),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets(
     'a cached phonebook stranger stays hidden during a failed refresh',
     (tester) async {

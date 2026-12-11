@@ -30,6 +30,18 @@ class DeviceContact {
   final String phoneNumber;
   final String? avatarUri;
 
+  bool get _hasName =>
+      displayName.trim().isNotEmpty && displayName.trim() != phoneNumber.trim();
+
+  // Two address-book entries can have the same normalized number. Pick the
+  // same labelled entry even when the OS changes its enumeration order.
+  bool _preferredTo(DeviceContact other) {
+    if (_hasName != other._hasName) return _hasName;
+    final order = compareContactNames(displayName, other.displayName);
+    if (order != 0) return order < 0;
+    return phoneNumber.compareTo(other.phoneNumber) < 0;
+  }
+
   ContactEntity registeredContact(
     String userId,
     String phoneHash, {
@@ -317,9 +329,7 @@ class ContactService {
       final digits = normalizePhoneDigits(contact.phoneNumber);
       if (digits.length < 8 || digits == own) continue;
       final existing = byNumber[digits];
-      if (existing == null ||
-          (existing.displayName == existing.phoneNumber &&
-              contact.displayName != contact.phoneNumber)) {
+      if (existing == null || contact._preferredTo(existing)) {
         byNumber[digits] = contact;
       }
     }

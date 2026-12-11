@@ -44,11 +44,16 @@ class _ContactsScreenState extends State<ContactsScreen>
   _ContactSyncFailure? _failure;
 
   Map<String, DeviceContact> _phonebook = const {};
+  Set<String> _invitableHashes = const {};
   Stream<List<ContactEntity>>? _registered;
   ContactService? _service;
   String? _userId;
   int _refresh = 0;
   Timer? _retry;
+  AppNetworkRuntime? _network;
+  StreamSubscription<void>? _networkSubscription;
+  int _networkRevision = 0;
+  bool _retryOnNetworkChange = false;
 
   @override
   void initState() {
@@ -61,6 +66,15 @@ class _ContactsScreenState extends State<ContactsScreen>
     super.didChangeDependencies();
     final container = AppContainerScope.of(context);
     final service = container.contacts;
+    final network = container.networkRuntime;
+    if (_network != network) {
+      _networkSubscription?.cancel();
+      _network = network;
+      _networkSubscription = network?.onNetworkAvailable.listen((_) {
+        _networkRevision++;
+        if (_retryOnNetworkChange) _retryIfVisible();
+      });
+    }
     if (_service == service && _userId == container.session.userId) return;
     _refresh++;
     _retry?.cancel();
@@ -69,6 +83,8 @@ class _ContactsScreenState extends State<ContactsScreen>
     _registered = service?.watchRegistered();
     _syncing = false;
     _phonebook = const {};
+    _invitableHashes = const {};
+    _retryOnNetworkChange = false;
     _failure = null;
     _syncContacts();
   }
@@ -83,6 +99,9 @@ class _ContactsScreenState extends State<ContactsScreen>
       _refresh++;
       _syncing = false;
       _phonebook = const {};
+      _invitableHashes = const {};
+      _retryOnNetworkChange = false;
+      _retry?.cancel();
     }
   }
 
@@ -95,6 +114,7 @@ class _ContactsScreenState extends State<ContactsScreen>
 
   @override
   void dispose() {
+    _networkSubscription?.cancel();
     _retry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
@@ -150,7 +170,9 @@ class _ContactsScreenState extends State<ContactsScreen>
                   };
                   final localInvitable = [
                     for (final e in _phonebook.entries)
-                      if (snapshot.hasData && !registeredHashes.contains(e.key))
+                      if (snapshot.hasData &&
+                          _invitableHashes.contains(e.key) &&
+                          !registeredHashes.contains(e.key))
                         e.value,
                   ];
                   final contacts = registered
@@ -297,6 +319,7 @@ class _ContactsScreenState extends State<ContactsScreen>
                                 ),
                               ),
                             if (!_syncing &&
+                                _failure == null &&
                                 contacts.isEmpty &&
                                 invitable.isEmpty)
                               AzureEmptyState(
@@ -424,13 +447,17 @@ class _ContactsScreenState extends State<ContactsScreen>
     final service = _service;
     if (!widget.active || service == null || _syncing) return;
     final refresh = ++_refresh;
+    final networkRevision = _networkRevision;
+    _retry?.cancel();
+    _retryOnNetworkChange = false;
     setState(() {
       _syncing = true;
       _failure = null;
       _phonebook = const {};
+      _invitableHashes = const {};
     });
     try {
-      await service.importAndDiscover(
+      final matches = await service.importAndDiscover(
         force: force,
         onPhonebookRead: (byHash) {
           if (mounted && _refresh == refresh) {
@@ -438,24 +465,37 @@ class _ContactsScreenState extends State<ContactsScreen>
           }
         },
       );
+      if (mounted && _refresh == refresh) {
+        _invitableHashes = _phonebook.keys.toSet()
+          ..removeAll(matches.map((c) => c.phoneHash));
+      }
     } catch (error) {
       if (mounted && _refresh == refresh) {
         setState(() => _failure = _presentFailure(error));
+        _retryOnNetworkChange = canRetryDirectoryLookupOnReconnect(error);
         if (error is PrivateDirectoryException && error.retryAfter != null) {
-          final delay = error.retryAfter!;
-          _retry?.cancel();
-          _retry = Timer(delay, () {
-            if (mounted &&
-                widget.active &&
-                WidgetsBinding.instance.lifecycleState ==
-                    AppLifecycleState.resumed &&
-                ModalRoute.of(context)?.isCurrent == true)
-              _syncContacts(force: true);
-          });
+          _retry = Timer(error.retryAfter!, _retryIfVisible);
         }
       }
     } finally {
-      if (mounted && _refresh == refresh) setState(() => _syncing = false);
+      if (mounted && _refresh == refresh) {
+        setState(() => _syncing = false);
+        // Connectivity may recover while the old request is still timing out.
+        if (_retryOnNetworkChange &&
+            networkRevision != _networkRevision &&
+            _network?.isNetworkAvailable == true) {
+          _retryIfVisible();
+        }
+      }
+    }
+  }
+
+  void _retryIfVisible() {
+    if (mounted &&
+        widget.active &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      _syncContacts(force: true);
     }
   }
 
@@ -463,17 +503,18 @@ class _ContactsScreenState extends State<ContactsScreen>
       sendInvite(context, phone: phone, name: name);
 
   _ContactSyncFailure _presentFailure(Object error) {
-    if (error is DirectoryServiceUnavailableException) {
-      if (error.protocolRouteMissing) {
-        return _ContactSyncFailure(
-          title: context.l10n.contacts_secure_directory_server_upgrade_title,
-          body: context.l10n.contacts_secure_directory_server_upgrade_body,
-          icon: Icons.system_update_alt_outlined,
-        );
-      }
+    if (error is DirectoryServiceUnavailableException &&
+        error.protocolRouteMissing) {
+      return _ContactSyncFailure(
+        title: context.l10n.contacts_secure_directory_server_upgrade_title,
+        body: context.l10n.contacts_secure_directory_server_upgrade_body,
+        icon: Icons.system_update_alt_outlined,
+      );
+    }
+    if (canRetryDirectoryLookupOnReconnect(error)) {
       return _ContactSyncFailure(
         title: context.l10n.contacts_secure_directory_unavailable_title,
-        body: context.l10n.contacts_secure_directory_unavailable_body,
+        body: context.l10n.contacts_sync_failed_body,
         icon: Icons.shield_outlined,
       );
     }

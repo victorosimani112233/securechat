@@ -1274,6 +1274,11 @@ class AppNetworkRuntime {
   final NetworkStatusMonitor monitor;
   final WebSocketTelemetry telemetry;
   final ServerCompatibilityChecker diagnostics;
+
+  bool get isNetworkAvailable => monitor.current.isAvailable;
+
+  Stream<void> get onNetworkAvailable =>
+      monitor.changes.where((s) => s.isAvailable).map<void>((_) {});
 }
 
 class AppMediaRuntime {

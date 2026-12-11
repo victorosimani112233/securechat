@@ -192,6 +192,10 @@ void main() {
         isNotNull,
       );
       expect(find.text('Ayşe Yılmaz'), findsOneWidget);
+      // Detach the database listener while widget-test microtasks can run.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.runAsync(database.close);
     },
   );
 }
