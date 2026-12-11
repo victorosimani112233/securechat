@@ -107,8 +107,9 @@ to disk, and the content stays encrypted throughout:</p>
 <table>
   <thead><tr><th>Data</th><th>Lifetime</th></tr></thead>
   <tbody>
-    <tr><td>Waiting message (encrypted)</td><td>Until the recipient’s device acknowledges delivery, up to 7 days</td></tr>
-    <tr><td>Waiting file chunk (encrypted)</td><td>5 minutes</td></tr>
+    <tr><td>Waiting message (encrypted)</td><td>Until the recipient’s device acknowledges delivery, up to 14 days</td></tr>
+    <tr><td>Waiting file chunk (encrypted)</td><td>7 days</td></tr>
+    <tr><td>Message notification delivery window and content-free acknowledgement marker</td><td>7 days</td></tr>
     <tr><td>Temporary credential for a call connection</td><td>10 minutes</td></tr>
     <tr><td>Abuse counters (over an identifier-free digest)</td><td>1 second – 24 hours, by policy</td></tr>
   </tbody>
@@ -117,7 +118,7 @@ to disk, and the content stays encrypted throughout:</p>
 
 <p>A waiting message is deleted when the recipient’s device acknowledges delivery or when it expires. Restarting Redis also clears the in-memory queue.</p>
 
-<p>Completed encrypted attachments are held in the server’s file store for up to 7 days by default. An authorized deletion request can remove them sooner.</p>
+<p>Completed encrypted attachments are held in the server’s file store for up to 14 days by default. An authorized deletion request can remove them sooner.</p>
 
 <h2>Kept on your device</h2>
 

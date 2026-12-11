@@ -740,7 +740,7 @@ class ConnectionManager(
             val start = ((original["alertStartedAt"] ?: original["timestamp"]) as? JsonPrimitive)?.longOrNull
             // Keep the complete eligibility window within the ACK marker's TTL,
             // including a small allowance for a sender's clock running ahead.
-            val alertWindowMillis = ServerPrivacy.config.offlineQueueTtlSeconds * 1000L
+            val alertWindowMillis = (start?.let(ServerPrivacy.config::alertTtlForMessage) ?: 0L) * 1000L
             val skew = minOf(CLOCK_SKEW_MS, alertWindowMillis / 10)
             val alertDeadline = if (mayWake && !background && start != null &&
                 start in (now - alertWindowMillis + skew + 1)..(now + skew)
@@ -796,7 +796,7 @@ class ConnectionManager(
                 val removed = jedis.eval(
                     ACK_RELIABLE_SCRIPT,
                     listOf(indexKey, itemKey, orderKey, metaKey, alertAckPrefix(recipientId) + deliveryToken),
-                    listOf(deliveryToken, ServerPrivacy.config.offlineQueueTtlSeconds.toString()),
+                    listOf(deliveryToken, ServerPrivacy.config.messageAlertTtlSeconds.toString()),
                 ) as? Long
                 if (removed == 1L) {
                     Metrics.messagesAcknowledged.increment()
@@ -868,8 +868,7 @@ class ConnectionManager(
     }
 
     /**
-     * File transfer chunk'lari icin ayri bucket — varsayilan TTL 5 dakika,
-     * sert ust sinir 15 dakika ve byte cap dusuk (10 MB/user).
+     * Eski dosya protokolü için ayrı, süre ve boyut sınırlı kuyruk (10 MiB/alıcı).
      * Buyuk dosyalar offline kullaniciya hicbir zaman birikmez; gondericinin retry'sine bagli.
      */
     private fun queueOfflineFileTransfer(recipientId: String, message: String): Boolean {
@@ -878,9 +877,13 @@ class ConnectionManager(
             val score = System.currentTimeMillis().toDouble()
             val sealed = ServerPrivacy.sealQueue(recipientId, message)
             RedisManager.use { jedis ->
-                jedis.zadd(key, score, sealed)
-                enforceQueueLimits(jedis, key, OFFLINE_FILE_MAX_BYTES)
-                jedis.expire(key, ServerPrivacy.config.offlineFileTtlSeconds)
+                val ttl = ServerPrivacy.config.offlineFileTtlSeconds
+                jedis.eval(
+                    ENQUEUE_OFFLINE_FILE_SCRIPT,
+                    listOf(key),
+                    listOf(OFFLINE_QUEUE_MAX_MESSAGES.toString(), OFFLINE_FILE_MAX_BYTES.toString(),
+                        score.toLong().toString(), sealed, ttl.toString()),
+                )
             }
             true
         } catch (e: Exception) {
@@ -1131,6 +1134,13 @@ class ConnectionManager(
             return removed
         """.trimIndent()
 
+        // A fresh chunk must not keep an older chunk eligible for delivery.
+        private val ENQUEUE_OFFLINE_FILE_SCRIPT = """
+            redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', tonumber(ARGV[3]) - tonumber(ARGV[5]) * 1000)
+            redis.call('ZADD', KEYS[1], ARGV[3], ARGV[4])
+            redis.call('EXPIRE', KEYS[1], ARGV[5])
+        """.trimIndent() + "\n" + TRIM_TRANSIENT_QUEUE_SCRIPT
+
         /** Offline queue per-user mesaj sayisi limiti. */
         private const val OFFLINE_QUEUE_MAX_MESSAGES = 1000L
         /** Offline mesaj queue per-user toplam byte limiti (50 MB). Redis OOM korumasi. */
@@ -1153,10 +1163,8 @@ class ConnectionManager(
     ) {
         try {
             deliverReliableMessages(userId, session)
-            val queues = listOf(
-                ServerPrivacy.queueKey("message", userId),
-                ServerPrivacy.queueKey("file", userId)
-            )
+            val fileQueue = ServerPrivacy.queueKey("file", userId)
+            val queues = listOf(ServerPrivacy.queueKey("message", userId), fileQueue)
             val now = System.currentTimeMillis()
             val sdpOfferMaxAgeMs = 60_000L
             var count = 0
@@ -1164,6 +1172,10 @@ class ConnectionManager(
             var droppedInvalid = 0
             for (key in queues) {
                 val storedMessages = RedisManager.use { jedis ->
+                    if (key == fileQueue) {
+                        val cutoff = now - ServerPrivacy.config.offlineFileTtlSeconds * 1_000L
+                        jedis.zremrangeByScore(key, "-inf", cutoff.toString())
+                    }
                     jedis.zrangeByScore(key, "-inf", "+inf") ?: emptyList()
                 }
                 for (stored in storedMessages) {

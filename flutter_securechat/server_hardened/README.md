@@ -64,15 +64,19 @@ openssl pkcs8 -topk8 -nocrypt -in directory-oprf.pem -outform DER \
 
 | Ayar | Varsayilan | Kod ust siniri |
 |---|---:|---:|
-| Onaysız şifreli mesaj (`UNACKNOWLEDGED_MESSAGE_TTL_SECONDS`, sabit) | 7 gün | 7 gün |
-| `OFFLINE_QUEUE_TTL_SECONDS` (geçici sinyal ve bildirim penceresi) | 3600 sn | 3600 sn |
-| `OFFLINE_FILE_TTL_SECONDS` | 300 sn | 900 sn |
+| Onaysız şifreli mesaj (`UNACKNOWLEDGED_MESSAGE_TTL_SECONDS`, sabit) | 14 gün | 14 gün |
+| `OFFLINE_QUEUE_TTL_SECONDS` (geçici arama ve sinyal kuyruğu) | 3600 sn | 3600 sn |
+| `OFFLINE_FILE_TTL_SECONDS` | 7 gün | 14 gün |
+| `MESSAGE_ALERT_TTL_SECONDS` (mesaj bildirimi ve onay etiketi) | 7 gün | 14 gün |
+| `ATTACHMENT_TTL_HOURS` (tamamlanan şifreli ek) | 336 saat | 720 saat |
 | `CONSUMED_PREKEY_RETENTION_HOURS` | 1 saat | 168 saat |
 | `PUSH_TOKEN_RETENTION_DAYS` | 30 gun | 90 gun |
 | `API_CLIENT_RETENTION_DAYS` | 30 gun | 90 gun |
 | `TURN_CREDENTIAL_TTL_SECONDS` | 600 sn | 3600 sn |
 | `BOT_OUTBOUND_TTL_SECONDS` | 900 sn | 3600 sn |
 | `BOT_IDEMPOTENCY_TTL_SECONDS` | 900 sn | 3600 sn |
+
+Canlı yükseltmede `MESSAGE_ALERT_EXTENDED_FROM_MS` ilk geçişin Unix milisaniyesidir. Daha eski iletilerin tekrarları eski bildirim süresini kullanır. Sonraki dağıtımlarda bu değer korunur.
 
 Daha uzun deger islevsel bir urun karari degil, acik bir privacy risk kabuludur.
 Kod ust siniri asan config ile process baslamaz.
@@ -90,7 +94,7 @@ dogrulayip kalici cihaz deposuna yazdiktan sonra authenticated
 `delivery_transport_ack` yollar; ancak bu ACK kaydi siler. Ayni 256-bit
 `deliveryId` atomik olarak tek kayda duser ve retry TTL'i yenilemez. Sirali
 Redis skoru hizli Signal zarflarinin ratchet sirasini korur. Yeni kabul edilen
-mesajlar ilk kuyruk kaydından itibaren 7 gün (604.800 saniye) bekleyebilir.
+mesajlar ilk kuyruk kaydından itibaren 14 gün (1.209.600 saniye) bekleyebilir.
 Güncelleme öncesi Redis kayıtları mevcut son kullanma tarihini korur; PostgreSQL mesaj kuyrugu yoktur. V21'deki
 anonim teslim tablosu yalniz kullanici bagini, generation'i ve ham degerleri
 geri vermeyen amac-ayrimli mailbox/write-key HMAC indekslerini tutar. Distan

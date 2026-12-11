@@ -31,7 +31,11 @@ class ServerPrivacyTest {
     fun `safe retention defaults and hard upper bounds`() {
         val defaults = PrivacyConfig.fromEnvironment(environment)
         assertEquals(3600, defaults.offlineQueueTtlSeconds)
-        assertEquals(300, defaults.offlineFileTtlSeconds)
+        assertEquals(604_800, defaults.offlineFileTtlSeconds)
+        assertEquals(604_800, defaults.messageAlertTtlSeconds)
+        val rollover = PrivacyConfig.fromEnvironment(environment + ("MESSAGE_ALERT_EXTENDED_FROM_MS" to "10000000"))
+        assertEquals(3_600, rollover.alertTtlForMessage(9_999_999))
+        assertEquals(604_800, rollover.alertTtlForMessage(10_000_000))
         assertEquals(30, defaults.pushTokenRetentionDays)
         assertEquals(600, defaults.turnCredentialTtlSeconds)
         assertFalse(defaults.allowLegacyPlaintextQueue)
@@ -40,7 +44,7 @@ class ServerPrivacyTest {
             PrivacyConfig.fromEnvironment(environment + ("OFFLINE_QUEUE_TTL_SECONDS" to "3601"))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            PrivacyConfig.fromEnvironment(environment + ("OFFLINE_FILE_TTL_SECONDS" to "901"))
+            PrivacyConfig.fromEnvironment(environment + ("OFFLINE_FILE_TTL_SECONDS" to "1209601"))
         }
         assertThrows(IllegalArgumentException::class.java) {
             PrivacyConfig.fromEnvironment(environment + ("TURN_CREDENTIAL_TTL_SECONDS" to "3601"))
