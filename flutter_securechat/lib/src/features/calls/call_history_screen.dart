@@ -100,6 +100,9 @@ class _CallHistoryScreenState extends State<CallHistoryScreen>
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
+    final stackCallButton =
+        MediaQuery.sizeOf(context).width < 450 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
     final calls = source
         .where(
           (call) => switch (_filter) {
@@ -200,6 +203,33 @@ class _CallHistoryScreenState extends State<CallHistoryScreen>
                         (userId != null &&
                             group != null &&
                             !group.hasLeftGroup(userId));
+                    final callButton = FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        textStyle: theme.textTheme.labelLarge,
+                      ),
+                      label: Text(video ? l10n.video_call : l10n.voice_call),
+                      icon: Icon(
+                        video ? Icons.videocam_outlined : Icons.call_outlined,
+                      ),
+                      onPressed: _deleting || !canCall
+                          ? null
+                          : () => Navigator.of(context).pushNamed(
+                              '/calls',
+                              arguments: CallRouteArguments(
+                                peerId: groupId ?? call.peerId,
+                                peerName: call.peerName,
+                                callType: call.callType,
+                                isGroupCall: groupId != null,
+                                peerIds:
+                                    group?.groupMembers
+                                        .where((id) => id != userId)
+                                        .toList() ??
+                                    const [],
+                              ),
+                            ),
+                    );
                     return AzureSurface(
                       key: ValueKey('call-history-entry-${call.id}'),
                       backgroundColor: background,
@@ -216,65 +246,58 @@ class _CallHistoryScreenState extends State<CallHistoryScreen>
                                   peerId: call.peerId,
                                 ),
                         ),
-                        subtitle: Row(
+                        subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                top: 2,
-                                end: 6,
-                              ),
-                              child: Icon(
-                                missed
-                                    ? Icons.call_missed
-                                    : outgoing
-                                    ? Icons.call_made
-                                    : Icons.call_received,
-                                size: 16,
-                                color: accent,
-                              ),
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    [
-                                      if (groupId != null) l10n.group,
-                                      _description(context, call),
-                                    ].join(' · '),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    top: 2,
+                                    end: 6,
                                   ),
-                                  if (call.timestamp.millisecondsSinceEpoch > 0)
-                                    Text(_dateAndTime(context, call.timestamp)),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        trailing: IconButton(
-                          tooltip: video ? l10n.video_call : l10n.voice_call,
-                          icon: Icon(
-                            video
-                                ? Icons.videocam_outlined
-                                : Icons.call_outlined,
-                          ),
-                          onPressed: _deleting || !canCall
-                              ? null
-                              : () => Navigator.of(context).pushNamed(
-                                  '/calls',
-                                  arguments: CallRouteArguments(
-                                    peerId: groupId ?? call.peerId,
-                                    peerName: call.peerName,
-                                    callType: call.callType,
-                                    isGroupCall: groupId != null,
-                                    peerIds:
-                                        group?.groupMembers
-                                            .where((id) => id != userId)
-                                            .toList() ??
-                                        const [],
+                                  child: Icon(
+                                    missed
+                                        ? Icons.call_missed
+                                        : outgoing
+                                        ? Icons.call_made
+                                        : Icons.call_received,
+                                    size: 16,
+                                    color: accent,
                                   ),
                                 ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        [
+                                          if (groupId != null) l10n.group,
+                                          _description(context, call),
+                                        ].join(' · '),
+                                      ),
+                                      if (call
+                                              .timestamp
+                                              .millisecondsSinceEpoch >
+                                          0)
+                                        Text(
+                                          _dateAndTime(context, call.timestamp),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (stackCallButton)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: callButton,
+                              ),
+                          ],
                         ),
+                        trailing: stackCallButton ? null : callButton,
                       ),
                     );
                   },

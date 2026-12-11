@@ -122,6 +122,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      for (final (id, label) in [
+        ('out', 'Sesli ara'),
+        ('video', 'Görüntülü ara'),
+      ]) {
+        final row = find.byKey(ValueKey('call-history-entry-$id'));
+        final button = find.descendant(
+          of: row,
+          matching: find.widgetWithText(FilledButton, label),
+        );
+        await tester.ensureVisible(button);
+        expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      }
       await _capture(tester, 'all-calls-$width');
       Future<void> select(String name) async {
         final finder = find.byKey(ValueKey('call-filter-$name'));
@@ -195,7 +207,7 @@ void main() {
       );
       await tester.ensureVisible(incomingGroup);
       await tester.tap(
-        find.descendant(of: incomingGroup, matching: find.byType(IconButton)),
+        find.descendant(of: incomingGroup, matching: find.byType(FilledButton)),
       );
       await tester.pumpAndSettle();
       expect(callback!.isGroupCall, isTrue);

@@ -159,7 +159,7 @@ void main() {
         await tester.pumpAndSettle();
         await _showRow(tester, 'unavailable-group');
         expect(
-          tester.widget<IconButton>(_callback('unavailable-group')).onPressed,
+          tester.widget<FilledButton>(_callback('unavailable-group')).onPressed,
           isNull,
         );
         await _deleteRow(tester, 'unavailable-group');
@@ -185,7 +185,10 @@ void main() {
     expect(_row('direct'), findsOneWidget);
     expect(find.text(l10n.recipient_action_failed), findsOneWidget);
     expect(find.textContaining('private database detail'), findsNothing);
-    expect(tester.widget<IconButton>(_callback('direct')).onPressed, isNotNull);
+    expect(
+      tester.widget<FilledButton>(_callback('direct')).onPressed,
+      isNotNull,
+    );
     history.error = null;
     await _deleteRow(tester, 'direct');
     expect(_row('direct'), findsNothing);
@@ -220,7 +223,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(history.deleted, ['direct']);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(tester.widget<IconButton>(_callback('direct')).onPressed, isNull);
+      expect(
+        tester.widget<FilledButton>(_callback('direct')).onPressed,
+        isNull,
+      );
       history.pending!.complete();
       await tester.pumpAndSettle();
       expect(_row('direct'), findsNothing);
@@ -233,7 +239,7 @@ void main() {
 
 Finder _row(String id) => find.byKey(ValueKey('call-history-entry-$id'));
 Finder _callback(String id) =>
-    find.descendant(of: _row(id), matching: find.byType(IconButton));
+    find.descendant(of: _row(id), matching: find.byType(FilledButton));
 
 Future<void> _showRow(WidgetTester tester, String id) async {
   await tester.scrollUntilVisible(
