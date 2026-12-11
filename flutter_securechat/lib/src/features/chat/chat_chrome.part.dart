@@ -240,9 +240,10 @@ class _SystemMessageBanner extends StatelessWidget {
 }
 
 class _CallActivityCard extends StatelessWidget {
-  const _CallActivityCard(this.call);
+  const _CallActivityCard(this.call, {required this.onCallBack});
 
   final CallHistoryEntry call;
+  final ValueChanged<CallType>? onCallBack;
 
   @override
   Widget build(BuildContext context) {
@@ -314,13 +315,28 @@ class _CallActivityCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(
-                  call.direction == CallDirection.outgoing
-                      ? Icons.call_made
-                      : Icons.call_received,
-                  size: 17,
-                  color: accent,
-                ),
+                if (call.direction == CallDirection.incoming &&
+                    (call.status == CallHistoryStatus.missed ||
+                        call.status == CallHistoryStatus.busy))
+                  IconButton.filledTonal(
+                    tooltip: context.l10n.call_back,
+                    icon: Icon(
+                      call.callType == CallType.video
+                          ? Icons.videocam_outlined
+                          : Icons.phone_callback_outlined,
+                    ),
+                    onPressed: onCallBack == null
+                        ? null
+                        : () => onCallBack!(call.callType),
+                  )
+                else
+                  Icon(
+                    call.direction == CallDirection.outgoing
+                        ? Icons.call_made
+                        : Icons.call_received,
+                    size: 17,
+                    color: accent,
+                  ),
               ],
             ),
           ),

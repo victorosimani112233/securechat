@@ -2125,7 +2125,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chat_message_hint => 'Nachricht schreiben…';
 
   @override
-  String get chat_scroll_bottom => 'Zur neuesten Nachricht';
+  String get chat_scroll_bottom => 'Zum Chatende';
 
   @override
   String get chat_you => 'Du';
@@ -2202,6 +2202,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get about_connection_unavailable => 'Keine Diagnosedaten';
+
+  @override
+  String get call_back => 'Zurückrufen';
 
   @override
   String get missed_call => 'Verpasster Anruf';

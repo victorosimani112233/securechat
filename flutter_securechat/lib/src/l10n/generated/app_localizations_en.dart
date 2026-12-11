@@ -2097,7 +2097,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chat_message_hint => 'Write a message…';
 
   @override
-  String get chat_scroll_bottom => 'Go to newest message';
+  String get chat_scroll_bottom => 'Go to end of chat';
 
   @override
   String get chat_you => 'You';
@@ -2174,6 +2174,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get about_connection_unavailable => 'No diagnostics available';
+
+  @override
+  String get call_back => 'Call back';
 
   @override
   String get missed_call => 'Missed call';

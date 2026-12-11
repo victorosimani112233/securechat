@@ -2088,7 +2088,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get chat_message_hint => 'Mesaj yazın…';
 
   @override
-  String get chat_scroll_bottom => 'En yeni mesaja git';
+  String get chat_scroll_bottom => 'Sohbetin sonuna git';
 
   @override
   String get chat_you => 'Sen';
@@ -2164,6 +2164,9 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get about_connection_unavailable => 'Teşhis verisi yok';
+
+  @override
+  String get call_back => 'Geri ara';
 
   @override
   String get missed_call => 'Kaçırılan arama';

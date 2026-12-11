@@ -3831,7 +3831,7 @@ abstract class AppLocalizations {
   /// No description provided for @chat_scroll_bottom.
   ///
   /// In en, this message translates to:
-  /// **'Go to newest message'**
+  /// **'Go to end of chat'**
   String get chat_scroll_bottom;
 
   /// No description provided for @chat_you.
@@ -3977,6 +3977,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No diagnostics available'**
   String get about_connection_unavailable;
+
+  /// No description provided for @call_back.
+  ///
+  /// In en, this message translates to:
+  /// **'Call back'**
+  String get call_back;
 
   /// No description provided for @missed_call.
   ///

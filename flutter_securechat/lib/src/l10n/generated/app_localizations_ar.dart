@@ -2093,7 +2093,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get chat_message_hint => 'اكتب رسالة…';
 
   @override
-  String get chat_scroll_bottom => 'الانتقال إلى أحدث رسالة';
+  String get chat_scroll_bottom => 'الانتقال إلى نهاية المحادثة';
 
   @override
   String get chat_you => 'أنت';
@@ -2169,6 +2169,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get about_connection_unavailable => 'لا تتوفر بيانات تشخيص';
+
+  @override
+  String get call_back => 'معاودة الاتصال';
 
   @override
   String get missed_call => 'مكالمة فائتة';

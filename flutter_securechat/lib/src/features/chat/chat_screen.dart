@@ -88,6 +88,8 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _search = TextEditingController();
   final _messageScroll = ScrollController();
+  final _timelineEndKey = GlobalKey();
+  int _scrollToEndRequest = 0;
   var _lostSelectionChecked = false;
   var _showSearch = false;
   var _showAttachments = false;
@@ -96,7 +98,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
 
   /// Son cizilen zaman cizelgesindeki mesaj kimlikleri; null = ilk cizim.
   Set<String>? _knownMessageIds;
-  var _knownCallCount = 0;
+  Set<String> _knownCallIds = const {};
   bool _initialNavigationDone = false;
   var _searchIndex = 0;
   String? _highlightedMessageId;
@@ -305,8 +307,11 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       _accessGranted = !routeConversation.isLocked;
       _accessChecking = false;
       _markedRead = false;
+      _scrollToEndRequest++;
+      _initialNavigationDone = false;
+      _nearBottom = true;
       _knownMessageIds = null;
-      _knownCallCount = 0;
+      _knownCallIds = const {};
       _messageExpiryTimer?.cancel();
       _scheduledExpiryAt = null;
       _unseenCount = 0;
@@ -380,8 +385,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       );
     }
     final repo = container.conversations;
-    final canCall =
-        !_peerBlocked && !conversation.hasLeftGroup(container.session.userId);
+    final canCall = _canCall(conversation);
     return AzureBackdrop(
       child: Scaffold(
         appBar: AppBar(
@@ -655,10 +659,14 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                       () => history.watchPeer(conversation.peerId),
                     ),
                     builder: (context, callSnapshot) {
+                      // A deep link must land on its message after both streams
+                      // settle. Ordinary chats can already show loaded messages.
                       if (callSnapshot.connectionState ==
                               ConnectionState.waiting &&
                           !callSnapshot.hasData &&
-                          allMessages.isEmpty) {
+                          (allMessages.isEmpty ||
+                              widget.initialMessageId != null ||
+                              widget.openStarred)) {
                         return const _ChatShimmerList();
                       }
                       return _buildChatTimeline(
@@ -795,7 +803,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     required List<LocalMessage> messages,
     required List<CallHistoryEntry> calls,
   }) {
-    _handleTimelineSnapshot(messages, calls.length);
+    _handleTimelineSnapshot(messages, calls);
     if (messages.isEmpty && calls.isEmpty) {
       return const Center(
         child: Padding(
@@ -830,7 +838,21 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         Expanded(
           child: Stack(
             children: [
-              _buildMessageList(messages, calls),
+              NotificationListener<ScrollStartNotification>(
+                onNotification: (event) {
+                  if (event.depth == 0 && event.dragDetails != null) {
+                    _scrollToEndRequest++;
+                  }
+                  return false;
+                },
+                child: _buildMessageList(
+                  messages,
+                  calls,
+                  onCallBack: _canCall(conversation)
+                      ? (type) => _startCall(context, conversation, type)
+                      : null,
+                ),
+              ),
               PositionedDirectional(
                 end: 16,
                 bottom: 16,
@@ -915,17 +937,21 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     return _messagesStream!;
   }
 
-  void _handleTimelineSnapshot(List<LocalMessage> messages, int callCount) {
+  void _handleTimelineSnapshot(
+    List<LocalMessage> messages,
+    List<CallHistoryEntry> calls,
+  ) {
+    final callIds = {for (final call in calls) call.id};
     final ids = {for (final message in messages) message.id};
     final previous = _knownMessageIds;
-    final previousCalls = _knownCallCount;
+    final previousCalls = _knownCallIds;
     if (previous != null &&
-        callCount == previousCalls &&
+        setEquals(callIds, previousCalls) &&
         setEquals(previous, ids)) {
       return;
     }
     _knownMessageIds = ids;
-    _knownCallCount = callCount;
+    _knownCallIds = callIds;
     final fresh = previous == null
         ? const <LocalMessage>[]
         : messages.where((message) => !previous.contains(message.id)).toList();
@@ -936,7 +962,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     final added = previous == null
         ? 0
         : fresh.where((message) => !message.isOutgoing).length +
-              (callCount - previousCalls).clamp(0, callCount).toInt();
+              callIds.difference(previousCalls).length;
     final shouldFollow = previous == null || _nearBottom || sentByMe;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_messageScroll.hasClients) return;
@@ -948,7 +974,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         return;
       }
       if (shouldFollow) {
-        _jumpToBottomSettled();
+        unawaited(_alignToTimelineEnd());
         if (!_nearBottom || _unseenCount != 0) {
           setState(() {
             _nearBottom = true;
@@ -959,23 +985,6 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         setState(() => _unseenCount += added);
       }
     });
-  }
-
-  /// En alta atlar; tembel liste yeni ogeleri olcunce kapsam buyuyebilir,
-  /// bu yuzden sonraki karelerde (en fazla iki kez) yeniden hizalar.
-  void _jumpToBottomSettled([int remaining = 2]) {
-    if (!mounted || !_messageScroll.hasClients) return;
-    final position = _messageScroll.position;
-    position.jumpTo(position.maxScrollExtent);
-    if (remaining == 0) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_messageScroll.hasClients) return;
-      final next = _messageScroll.position;
-      if (next.pixels < next.maxScrollExtent) {
-        _jumpToBottomSettled(remaining - 1);
-      }
-    });
-    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<void> _openInitialTarget() async {
@@ -1051,9 +1060,10 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   /// Alti asagi dogru buyur: yeni mesaj eklenince de icerik kaymaz.
   Widget _buildMessageList(
     List<LocalMessage> messages,
-    List<CallHistoryEntry> calls,
-  ) {
-    final items = _timelineItems(messages, calls);
+    List<CallHistoryEntry> calls, {
+    required ValueChanged<CallType>? onCallBack,
+  }) {
+    final items = _timelineItems(messages, calls, onCallBack: onCallBack);
     final anchor = _anchorTime;
     final older = <_TimelineItem>[];
     final newer = <_TimelineItem>[];
@@ -1068,6 +1078,14 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     // Cizginin ustundeki parca asagidan yukari kurulur: ilk oge cizgiye en
     // yakin (en yeni) olandir.
     final olderUpward = older.reversed.toList(growable: false);
+    // Keep the bottom padding in the same lazy list as the final event.
+    newer.add(
+      _TimelineItem(
+        _timelineEndKey,
+        null,
+        () => SizedBox(key: _timelineEndKey, height: 24),
+      ),
+    );
     Map<Key, int> indexOf(List<_TimelineItem> list) => {
       for (var index = 0; index < list.length; index++) list[index].key: index,
     };
@@ -1094,7 +1112,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         ),
         SliverPadding(
           key: newerKey,
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) => newer[index].build(),
@@ -1136,8 +1154,9 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
 
   List<_TimelineItem> _timelineItems(
     List<LocalMessage> messages,
-    List<CallHistoryEntry> calls,
-  ) {
+    List<CallHistoryEntry> calls, {
+    required ValueChanged<CallType>? onCallBack,
+  }) {
     final replyById = {for (final message in messages) message.id: message};
     _messageOrder = [for (final message in messages) message.id];
     final timeline =
@@ -1184,7 +1203,10 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
           _TimelineItem(
             key,
             call.timestamp,
-            () => KeyedSubtree(key: key, child: _CallActivityCard(call)),
+            () => KeyedSubtree(
+              key: key,
+              child: _CallActivityCard(call, onCallBack: onCallBack),
+            ),
           ),
         );
         continue;
@@ -1311,45 +1333,44 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       first.month == second.month &&
       first.day == second.day;
 
-  /// Sohbetin en altina iner.
-  ///
-  /// `maxScrollExtent` TAHMINDIR: gorunur alanin disindaki ogeler cizilmedigi
-  /// icin liste onlarin yuksekligini tahmin eder. Cok uzun tek bir mesaj
-  /// (birkac ekran boyu metin) bu tahmini tamamen sasirtir; tahmini sinira
-  /// atlamak mesajin ORTASINDA kaliyor, dahasi `pixels == maxScrollExtent`
-  /// oldugu icin "en alttayiz" saniliyordu.
-  ///
-  /// Bu yuzden hedef sinir degil SON MESAJIN KENDISI'dir: anahtari zaten
-  /// tutuluyor. Mesaj henuz cizilmediyse tahmini sinira atlanip bir kare
-  /// beklenir; cizilince ona hizalanilir.
   Future<void> _scrollToBottom() async {
     if (!_messageScroll.hasClients) return;
     setState(() {
       _nearBottom = true;
       _unseenCount = 0;
     });
-    final lastId = _messageOrder.isEmpty ? null : _messageOrder.last;
+    await _alignToTimelineEnd(animate: true);
+  }
+
+  /// Lazy slivers estimate the extent until the last row has been laid out.
+  /// Follow the marker below all messages and calls as that estimate settles.
+  Future<void> _alignToTimelineEnd({bool animate = false}) async {
+    final request = ++_scrollToEndRequest;
     for (var step = 0; step < 24; step++) {
-      if (!mounted || !_messageScroll.hasClients) return;
-      final target = lastId == null
-          ? null
-          : _messageKeys[lastId]?.currentContext;
-      if (target != null) {
-        await Scrollable.ensureVisible(
-          target,
+      if (!mounted ||
+          !_messageScroll.hasClients ||
+          request != _scrollToEndRequest)
+        return;
+      final position = _messageScroll.position;
+      final end = _timelineEndKey.currentContext?.findRenderObject();
+      if (end != null && end.attached) {
+        await position.ensureVisible(
+          end,
           alignment: 1,
-          duration: Duration(milliseconds: step == 0 ? 260 : 0),
+          duration: animate && step == 0
+              ? const Duration(milliseconds: 260)
+              : Duration.zero,
           curve: Curves.easeOutCubic,
         );
-        if (!mounted || !_messageScroll.hasClients) return;
-        await SchedulerBinding.instance.endOfFrame;
-        if (!mounted || !_messageScroll.hasClients) return;
-        final position = _messageScroll.position;
-        if (position.pixels >= position.maxScrollExtent - .5) return;
-        continue;
+        if (!mounted ||
+            request != _scrollToEndRequest ||
+            !_messageScroll.hasClients ||
+            position.extentAfter <= .5)
+          return;
+      } else {
+        position.jumpTo(position.maxScrollExtent);
       }
-      final position = _messageScroll.position;
-      position.jumpTo(position.maxScrollExtent);
+      SchedulerBinding.instance.scheduleFrame();
       await SchedulerBinding.instance.endOfFrame;
     }
   }
@@ -2381,6 +2402,10 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       _notice(context, context.l10n.delete_signal_failed);
     }
   }
+
+  bool _canCall(Conversation conversation) =>
+      !_peerBlocked &&
+      !conversation.hasLeftGroup(AppContainerScope.of(context).session.userId);
 
   void _startCall(
     BuildContext context,

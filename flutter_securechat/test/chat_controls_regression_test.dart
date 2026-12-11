@@ -8,6 +8,8 @@ import 'package:flutter_securechat/src/chat/message_interaction_service.dart';
 import 'package:flutter_securechat/src/chat/poll_service.dart';
 import 'package:flutter_securechat/src/core/models.dart';
 import 'package:flutter_securechat/src/features/chat/chat_screen.dart';
+import 'package:flutter_securechat/src/features/calls/call_screen.dart';
+import 'package:flutter_securechat/src/media/call_models.dart';
 import 'package:flutter_securechat/src/l10n/generated/app_localizations.dart';
 import 'package:flutter_securechat/src/calls/call_history_service.dart';
 import 'package:flutter_securechat/src/media/call_manager.dart';
@@ -154,6 +156,131 @@ void main() {
   );
 
   testWidgets(
+    'opening chat and jumping down reach calls after the last message',
+    (tester) async {
+      final calls = [for (var i = 0; i < 16; i++) _call(i, CallType.voice)];
+      await _open(tester, count: 40, callHistory: Stream.value(calls));
+      final list = find.byKey(const ValueKey('chat-message-list'));
+      final position = tester
+          .widget<CustomScrollView>(list)
+          .controller!
+          .position;
+      final last = find.byKey(const ValueKey('chat-call-call-15'));
+      void expectAtEnd() {
+        expect(
+          position.extentAfter,
+          lessThan(1),
+          reason: 'Trailing space after the viewport',
+        );
+        expect(last, findsOneWidget);
+        expect(
+          tester.getTopLeft(last).dy,
+          greaterThanOrEqualTo(tester.getTopLeft(list).dy),
+        );
+        expect(
+          tester.getBottomLeft(last).dy,
+          lessThanOrEqualTo(tester.getBottomLeft(list).dy),
+        );
+      }
+
+      expectAtEnd();
+      await tester.drag(list, const Offset(0, 1000));
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, greaterThan(100));
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expectAtEnd();
+      await tester.drag(list, const Offset(0, 1000));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-message-composer')));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expectAtEnd();
+    },
+  );
+
+  testWidgets(
+    'a late call snapshot follows the timeline only while reading the end',
+    (tester) async {
+      final stream = StreamController<List<CallHistoryEntry>>.broadcast();
+      addTearDown(stream.close);
+      final calls = [for (var i = 0; i < 10; i++) _call(i, CallType.voice)];
+      await _open(tester, count: 40, callHistory: stream.stream);
+      expect(find.text('Message 39'), findsOneWidget);
+      stream.add(calls);
+      await tester.pumpAndSettle();
+      final list = find.byKey(const ValueKey('chat-message-list'));
+      final position = tester
+          .widget<CustomScrollView>(list)
+          .controller!
+          .position;
+      expect(position.extentAfter, lessThan(1));
+      expect(find.byKey(const ValueKey('chat-call-call-9')), findsOneWidget);
+      await tester.drag(list, const Offset(0, 1000));
+      await tester.pumpAndSettle();
+      final readingAt = position.pixels;
+      stream.add([...calls.skip(1), _call(10, CallType.video)]);
+      await tester.pumpAndSettle();
+      expect(position.pixels, closeTo(readingAt, 1));
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, lessThan(1));
+      expect(find.byKey(const ValueKey('chat-call-call-10')), findsOneWidget);
+    },
+  );
+
+  testWidgets('a missed call in a group the user left cannot be returned', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      count: 0,
+      group: true,
+      groupMembers: const ['peer'],
+      callHistory: Stream.value([_call(0, CallType.voice)]),
+    );
+    final button = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.phone_callback_outlined),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  for (final type in [CallType.voice, CallType.video]) {
+    testWidgets(
+      'a missed ${type.name} call can be returned from a calls-only chat',
+      (tester) async {
+        final group = type == CallType.video;
+        CallRouteArguments? started;
+        await _open(
+          tester,
+          count: 0,
+          group: group,
+          callHistory: Stream.value([
+            _call(0, type, status: CallHistoryStatus.completed),
+            _call(1, type, direction: CallDirection.outgoing),
+            _call(2, type),
+          ]),
+          onCallStart: (args) => started = args,
+        );
+        final callback = find.byTooltip('Geri ara');
+        expect(callback, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('chat-call-call-2')),
+            matching: callback,
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(callback);
+        await tester.pumpAndSettle();
+        expect(started?.peerId, group ? 'group' : 'peer');
+        expect(started?.callType, type);
+        expect(started?.isGroupCall, group);
+      },
+    );
+  }
+
+  testWidgets(
     'incoming file download shows circular progress immediately when opening chat and clears on completion',
     (tester) async {
       final transfers = _FakeFileTransfers(
@@ -184,9 +311,26 @@ void main() {
   );
 }
 
+CallHistoryEntry _call(
+  int i,
+  CallType type, {
+  CallHistoryStatus status = CallHistoryStatus.missed,
+  CallDirection direction = CallDirection.incoming,
+}) => CallHistoryEntry(
+  id: 'call-$i',
+  peerId: 'peer',
+  peerName: 'Test conversation',
+  callType: type,
+  direction: direction,
+  status: status,
+  timestamp: DateTime.now().add(Duration(minutes: i)),
+  duration: Duration.zero,
+);
+
 Future<void> _open(
   WidgetTester tester, {
   bool group = false,
+  List<String>? groupMembers,
   bool pinned = false,
   String? reactions,
   int count = 1,
@@ -194,6 +338,8 @@ Future<void> _open(
   _Interactions? interactions,
   _ForwardService? forwardService,
   _FakeFileTransfers? fileTransfers,
+  Stream<List<CallHistoryEntry>>? callHistory,
+  ValueChanged<CallRouteArguments>? onCallStart,
 }) async {
   final base = createWidgetTestContainer();
   final conversation = Conversation(
@@ -202,7 +348,7 @@ Future<void> _open(
     peerName: 'Test conversation',
     peerPhone: '',
     isGroup: group,
-    groupMembers: group ? ['me', 'peer'] : [],
+    groupMembers: groupMembers ?? (group ? ['me', 'peer'] : []),
     groupAdmins: group ? ['me'] : [],
   );
   final repository = InMemoryConversationRepository(
@@ -226,6 +372,8 @@ Future<void> _open(
       ],
     },
   );
+  final transfers = fileTransfers ?? _FakeFileTransfers(initial: []);
+  if (fileTransfers == null) addTearDown(transfers.close);
   final container = AppContainer.testing(
     session: base.session,
     conversations: repository,
@@ -236,12 +384,12 @@ Future<void> _open(
     forwardRuntime: forwardService == null
         ? null
         : AppForwardRuntime(service: forwardService),
-    mediaRuntime: fileTransfers == null
+    mediaRuntime: fileTransfers == null && callHistory == null
         ? null
         : AppMediaRuntime(
             calls: _DummyCallManager(),
-            fileTransfers: fileTransfers,
-            callHistory: _DummyCallHistory(),
+            fileTransfers: transfers,
+            callHistory: _DummyCallHistory(callHistory),
             mediaSelection: _DummyMediaSelection(),
             mediaMessages: _DummyMediaMessages(),
             voiceNotes: _DummyVoiceNotes(),
@@ -267,6 +415,14 @@ Future<void> _open(
         locale: const Locale('tr'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        routes: {
+          '/calls': (context) {
+            onCallStart?.call(
+              ModalRoute.of(context)!.settings.arguments as CallRouteArguments,
+            );
+            return const Scaffold();
+          },
+        },
         onGenerateRoute: (_) => MaterialPageRoute<void>(
           settings: RouteSettings(arguments: conversation),
           builder: (_) => const ChatScreen(),
@@ -357,18 +513,31 @@ class _FakeFileTransfers implements FileTransferManager {
 
 class _DummyCallManager implements CallManager {
   @override
+  Stream<CallSession?> get sessions => const Stream.empty();
+  @override
+  CallSession? get currentSession => null;
+  @override
+  Future<ActiveGroupCall?> activeGroupCall(String groupId) async => null;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _DummyCallHistory implements CallHistoryService {
+  _DummyCallHistory(this.calls);
+  final Stream<List<CallHistoryEntry>>? calls;
+
   @override
   Stream<List<CallHistoryEntry>> watchPeer(String peerId) =>
-      Stream.value(const []);
+      calls ?? Stream.value(const []);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _DummyMediaSelection implements MediaSelectionService {
+  @override
+  Future<List<MediaAttachment>> recoverLostSelection() async => const [];
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
