@@ -2002,13 +2002,9 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     final service = AppContainerScope.of(context).chatInfoRuntime?.polls;
     if (service == null) return _notice(context, context.l10n.poll_unavailable);
     final outcome = await service.create(conversation.id, poll);
-    if (!mounted) return;
-    _notice(
-      context,
-      outcome == SendMessageOutcome.sent
-          ? context.l10n.poll_sent
-          : context.l10n.poll_send_failed,
-    );
+    if (mounted && outcome != SendMessageOutcome.sent) {
+      _notice(context, context.l10n.poll_send_failed);
+    }
   }
 
   Future<void> _votePoll(LocalMessage message, int option) async {

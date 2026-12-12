@@ -1683,9 +1683,12 @@ class IncomingMessageHandler {
       update: (conversation, content) {
         if (!_senderAllowed(conversation, senderId)) return null;
         try {
-          return PollData.parse(
-            content,
-          ).toggleVote(senderId, vote.optionIndex).encode();
+          final poll = PollData.parse(content);
+          final selected = vote.selected;
+          final updated = selected == null
+              ? poll.toggleVote(senderId, vote.optionIndex)
+              : poll.setVote(senderId, vote.optionIndex, selected: selected);
+          return updated.encode();
         } on FormatException {
           return null;
         } on TypeError {

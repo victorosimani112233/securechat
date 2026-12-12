@@ -564,7 +564,6 @@
   "media_sent": "{arg1} Medienelemente verschlüsselt gesendet.",
   "media_failed": "{arg1} Medienelemente fehlgeschlagen: {arg2}",
   "poll_unavailable": "Der Umfragedienst ist nicht verfügbar.",
-  "poll_sent": "Umfrage gesendet.",
   "poll_send_failed": "Umfrage konnte nicht gesendet werden.",
   "vote_send_failed": "Die Stimme konnte nicht sicher gesendet werden.",
   "pin_failed": "Keine Pin-Berechtigung oder Signalisierung fehlgeschlagen.",

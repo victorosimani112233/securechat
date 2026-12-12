@@ -1923,9 +1923,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get poll_unavailable => 'Der Umfragedienst ist nicht verfügbar.';
 
   @override
-  String get poll_sent => 'Umfrage gesendet.';
-
-  @override
   String get poll_send_failed => 'Umfrage konnte nicht gesendet werden.';
 
   @override

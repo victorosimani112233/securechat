@@ -753,6 +753,30 @@ void main() {
   });
 
   test(
+    'repeated encrypted selections and withdrawals leave the intended vote',
+    () async {
+      final fixture = await _Fixture.open();
+      addTearDown(fixture.close);
+      await fixture.insertPoll();
+      for (final selected in [true, true, false, false]) {
+        fixture.signaling.addIncoming(
+          await fixture.pollVote(selected: selected),
+        );
+        await fixture.handler.waitForIdle();
+        final message = await fixture.database.messages.getById('poll-1');
+        expect(
+          PollData.parse(message!.content).votes,
+          selected
+              ? {
+                  0: ['alice'],
+                }
+              : isEmpty,
+        );
+      }
+    },
+  );
+
+  test(
     'foreground and background cannot toggle the same delivered vote twice',
     () async {
       final fixture = await _Fixture.open();
@@ -1051,17 +1075,26 @@ class _Fixture {
   static SecretKey get testKey =>
       SecretKey(List.generate(32, (index) => index + 3));
 
-  Future<EncryptedSignalMessage> pollVote({String? token}) async =>
-      EncryptedSignalMessage(
-        senderId: 'alice',
+  Future<EncryptedSignalMessage> pollVote({
+    String? token,
+    bool? selected,
+  }) async {
+    final flag = switch (selected) {
+      true => ':1',
+      false => ':0',
+      null => '',
+    };
+    return EncryptedSignalMessage(
+      senderId: 'alice',
+      recipientId: 'me',
+      timestamp: DateTime.now(),
+      envelope: await crypto.encryptDirect(
         recipientId: 'me',
-        timestamp: DateTime.now(),
-        envelope: await crypto.encryptDirect(
-          recipientId: 'me',
-          plaintext: 'MSGID:vote-1:POLLVOTE:poll-1:0',
-        ),
-        deliveryToken: token,
-      );
+        plaintext: 'MSGID:vote-1:POLLVOTE:poll-1:0$flag',
+      ),
+      deliveryToken: token,
+    );
+  }
 
   static Future<_Fixture> open({
     bool shareReadReceipts = true,

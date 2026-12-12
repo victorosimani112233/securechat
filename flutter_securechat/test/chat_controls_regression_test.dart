@@ -7,6 +7,7 @@ import 'package:flutter_securechat/src/chat/message_forwarding_service.dart';
 import 'package:flutter_securechat/src/chat/message_interaction_service.dart';
 import 'package:flutter_securechat/src/chat/poll_service.dart';
 import 'package:flutter_securechat/src/core/models.dart';
+import 'package:flutter_securechat/src/domain/send_message_use_case.dart';
 import 'package:flutter_securechat/src/features/chat/chat_screen.dart';
 import 'package:flutter_securechat/src/features/calls/call_screen.dart';
 import 'package:flutter_securechat/src/media/call_models.dart';
@@ -26,6 +27,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/test_app_container.dart';
 
 void main() {
+  for (final outcome in [
+    SendMessageOutcome.sent,
+    SendMessageOutcome.deliveryFailed,
+  ]) {
+    testWidgets('poll composer only shows feedback on failure: $outcome', (
+      tester,
+    ) async {
+      final polls = _Polls(outcome);
+      await _open(tester, polls: polls);
+      await tester.tap(find.byIcon(Icons.attach_file));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Anket'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('poll-question')), 'Oylama');
+      await tester.enterText(
+        find.byKey(const Key('poll-create-option-0')),
+        'A',
+      );
+      await tester.enterText(
+        find.byKey(const Key('poll-create-option-1')),
+        'B',
+      );
+      await tester.pump();
+      final create = find.widgetWithText(FilledButton, 'Oluştur');
+      await tester.ensureVisible(create);
+      await tester.tap(create);
+      await tester.pumpAndSettle();
+      expect(polls.created?.question, 'Oylama');
+      expect(find.byKey(const Key('poll-question')), findsNothing);
+      expect(
+        find.byType(SnackBar),
+        outcome == SendMessageOutcome.sent ? findsNothing : findsOneWidget,
+      );
+    });
+  }
   testWidgets(
     'quick reactions preserve white heart without an emoji keyboard',
     (tester) async {
@@ -336,6 +372,7 @@ Future<void> _open(
   int count = 1,
   TargetPlatform platform = TargetPlatform.android,
   _Interactions? interactions,
+  _Polls? polls,
   _ForwardService? forwardService,
   _FakeFileTransfers? fileTransfers,
   Stream<List<CallHistoryEntry>>? callHistory,
@@ -395,12 +432,12 @@ Future<void> _open(
             voiceNotes: _DummyVoiceNotes(),
             localFiles: _DummyLocalFiles(),
           ),
-    chatInfoRuntime: interactions == null
+    chatInfoRuntime: interactions == null && polls == null
         ? null
         : AppChatInfoRuntime(
             service: _Info(),
-            polls: _Polls(),
-            interactions: interactions,
+            polls: polls ?? _Polls(),
+            interactions: interactions ?? _Interactions(),
             activity: _Activity(),
           ),
   );
@@ -451,6 +488,20 @@ class _Info implements ChatInfoService {
 }
 
 class _Polls implements PollService {
+  _Polls([this.outcome = SendMessageOutcome.sent]);
+
+  final SendMessageOutcome outcome;
+  PollData? created;
+
+  @override
+  Future<SendMessageOutcome> create(
+    String conversationId,
+    PollData poll,
+  ) async {
+    created = poll;
+    return outcome;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

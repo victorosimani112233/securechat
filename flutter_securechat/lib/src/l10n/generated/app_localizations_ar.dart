@@ -1900,9 +1900,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get poll_unavailable => 'خدمة الاستطلاعات غير متاحة.';
 
   @override
-  String get poll_sent => 'أُرسل الاستطلاع.';
-
-  @override
   String get poll_send_failed => 'تعذّر إرسال الاستطلاع.';
 
   @override

@@ -3486,12 +3486,6 @@ abstract class AppLocalizations {
   /// **'Poll service is unavailable.'**
   String get poll_unavailable;
 
-  /// No description provided for @poll_sent.
-  ///
-  /// In en, this message translates to:
-  /// **'Poll sent.'**
-  String get poll_sent;
-
   /// No description provided for @poll_send_failed.
   ///
   /// In en, this message translates to:

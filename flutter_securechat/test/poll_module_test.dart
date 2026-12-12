@@ -37,6 +37,15 @@ void main() {
     ).toggleVote('me', 0).toggleVote('me', 1);
     expect(multiple.totalVotes, 2);
     expect(PollData.parse(multiple.encode()).votes[1], ['me']);
+    final shared = PollData.parse(multiple.encode()).toggleVote('other', 0);
+    final withdrawn = shared.toggleVote('me', 0);
+    expect(withdrawn.votes, {
+      0: ['other'],
+      1: ['me'],
+    });
+    expect(withdrawn.toggleVote('me', 1).votes, {
+      0: ['other'],
+    });
     expect(
       () =>
           PollData(question: '', options: const ['A', 'B'], singleChoice: true),
@@ -103,6 +112,8 @@ void main() {
     final voteSignal = signaling.sentMessages
         .whereType<EncryptedSignalMessage>()
         .last;
+    expect(voteSignal.suppressPush, isTrue);
+    expect(voteSignal.deliveryId, matches(RegExp(r'^[A-Za-z0-9_-]{43}$')));
     expect(voteSignal.envelope, isNot(contains('POLLVOTE')));
     final plaintext = await crypto.decryptDirect(
       senderId: 'peer',

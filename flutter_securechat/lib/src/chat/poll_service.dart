@@ -76,21 +76,29 @@ class PollData {
     );
   }
 
-  PollData toggleVote(String userId, int optionIndex) {
+  PollData toggleVote(String userId, int optionIndex) => setVote(
+    userId,
+    optionIndex,
+    selected: !(votes[optionIndex]?.contains(userId) ?? false),
+  );
+
+  PollData setVote(String userId, int optionIndex, {required bool selected}) {
     if (userId.isEmpty || optionIndex < 0 || optionIndex >= options.length) {
       throw const FormatException('Geçersiz anket oyu');
     }
     final mutable = {
       for (final entry in votes.entries) entry.key: entry.value.toSet(),
     };
-    final wasSelected = mutable[optionIndex]?.contains(userId) ?? false;
-    if (singleChoice) {
+    if (singleChoice && selected) {
       for (final voters in mutable.values) {
         voters.remove(userId);
       }
     }
-    final selected = mutable.putIfAbsent(optionIndex, () => <String>{});
-    if (!wasSelected) selected.add(userId);
+    if (selected) {
+      mutable.putIfAbsent(optionIndex, () => <String>{}).add(userId);
+    } else {
+      mutable[optionIndex]?.remove(userId);
+    }
     return PollData(
       question: question,
       options: options,
@@ -134,6 +142,7 @@ class PollService {
   final SessionStore _session;
   final CryptoService _crypto;
   final Random _random;
+  Future<void> _voteTail = Future.value();
 
   Future<SendMessageOutcome> create(String conversationId, PollData poll) =>
       _sender(
@@ -144,21 +153,40 @@ class PollService {
         ),
       );
 
-  Future<bool> vote(String pollMessageId, int optionIndex) async {
+  Future<bool> vote(String pollMessageId, int optionIndex) {
     final userId = _session.userId;
-    if (userId == null || userId.isEmpty) return false;
+    if (userId == null || userId.isEmpty) return Future.value(false);
+    final epoch = _session.sessionEpoch;
+    final next = _voteTail.then<bool>((_) {
+      if (_session.sessionEpoch != epoch || _session.userId != userId) {
+        return false;
+      }
+      return _sendVote(pollMessageId, optionIndex, userId, epoch);
+    });
+    _voteTail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<bool> _sendVote(
+    String pollMessageId,
+    int optionIndex,
+    String userId,
+    int epoch,
+  ) async {
     final message = await _database.messages.getById(pollMessageId);
     if (message == null ||
         message.contentType != StorageMessageContentType.poll) {
       return false;
     }
     final poll = PollData.parse(message.content);
-    final updated = poll.toggleVote(userId, optionIndex);
+    if (optionIndex < 0 || optionIndex >= poll.options.length) return false;
     final conversation = await _database.conversations.getById(
       message.conversationId,
     );
     if (conversation == null) return false;
-    final plaintext = 'MSGID:${_newId()}:POLLVOTE:$pollMessageId:$optionIndex';
+    final selected = !(poll.votes[optionIndex]?.contains(userId) ?? false);
+    final plaintext =
+        'MSGID:${_newId()}:POLLVOTE:$pollMessageId:$optionIndex:${selected ? 1 : 0}';
     late final List<SignalMessage> signals;
     try {
       if (!await _signaling.ensureConnected(
@@ -195,6 +223,7 @@ class PollService {
               senderId: userId,
               recipientId: member,
               timestamp: DateTime.now(),
+              deliveryId: _newDeliveryId(),
               envelope: await _crypto.encryptDirect(
                 recipientId: member,
                 plaintext: route,
@@ -209,6 +238,7 @@ class PollService {
             senderId: userId,
             recipientId: conversation.peerId,
             timestamp: DateTime.now(),
+            deliveryId: _newDeliveryId(),
             envelope: await _crypto.encryptDirect(
               recipientId: conversation.peerId,
               plaintext: plaintext,
@@ -220,29 +250,36 @@ class PollService {
     } catch (_) {
       return false;
     }
-    await _database.messages.updateContent(
-      pollMessageId,
-      updated.encode(),
-      StorageMessageContentType.poll,
-    );
-    for (var attempt = 0; attempt < 3; attempt++) {
-      var allSent = true;
-      for (final signal in signals) {
-        if (!await _signaling.send(signal)) allSent = false;
+    var pending = signals;
+    for (var attempt = 0; attempt < 3 && pending.isNotEmpty; attempt++) {
+      final failed = <SignalMessage>[];
+      for (final signal in pending) {
+        if (_session.sessionEpoch != epoch) return false;
+        if (!await _signaling.send(signal)) failed.add(signal);
       }
-      if (allSent) return true;
+      pending = failed;
     }
-    await _database.messages.updateContent(
-      pollMessageId,
-      poll.encode(),
-      StorageMessageContentType.poll,
-    );
-    return false;
+    if (pending.isNotEmpty || _session.sessionEpoch != epoch) return false;
+    // Another participant can vote while our encrypted update is in flight.
+    await _database.writeProtocol((tx) {
+      tx.updatePollContent(
+        pollMessageId,
+        conversationId: conversation.id,
+        update: (_, content) => PollData.parse(
+          content,
+        ).setVote(userId, optionIndex, selected: selected).encode(),
+      );
+    });
+    return true;
   }
 
   String _newId() =>
       '${DateTime.now().microsecondsSinceEpoch}-'
       '${List.generate(12, (_) => _random.nextInt(16).toRadixString(16)).join()}';
+
+  String _newDeliveryId() => base64UrlEncode(
+    List<int>.generate(32, (_) => _random.nextInt(256)),
+  ).replaceAll('=', '');
 }
 
 List<String> _members(String? csv) => csv == null

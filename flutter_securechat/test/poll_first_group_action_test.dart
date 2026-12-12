@@ -118,6 +118,75 @@ void main() {
         await bob.deliverTo(alice);
         await _expectVotes(alice, received.id, 1);
         await _expectVotes(bob, received.id, 1);
+        expect(await alice.polls.vote(received.id, 1), isTrue);
+        await alice.deliverTo(bob);
+        for (final peer in [alice, bob]) {
+          expect((await peer.poll(received.id)).votes, isEmpty);
+        }
+      },
+    );
+  }
+
+  for (final group in [false, true]) {
+    test(
+      'multiple votes can be withdrawn independently on both peers, group=$group',
+      () async {
+        final root = await Directory.systemTemp.createTemp('multi_poll_');
+        addTearDown(() => root.delete(recursive: true));
+        final bundles = OlmBundleDirectory();
+        final alice = await _Peer.open(root, 'alice', bundles, libraryPath);
+        addTearDown(alice.close);
+        final bob = await _Peer.open(root, 'bob', bundles, libraryPath);
+        addTearDown(bob.close);
+        if (!group) {
+          await bob.database.conversations.insert(
+            const ConversationEntity(
+              id: 'alice',
+              peerId: 'alice',
+              peerName: 'Alice',
+              peerPhone: '',
+            ),
+          );
+        }
+        expect(
+          await bob.polls.create(
+            group ? _groupId : 'alice',
+            PollData(
+              question: 'Choose',
+              options: ['A', 'B'],
+              singleChoice: false,
+            ),
+          ),
+          SendMessageOutcome.sent,
+        );
+        await bob.deliverTo(alice);
+        await alice.deliverTo(bob);
+        final id = (await alice.database.messages.getAllMessages()).single.id;
+        expect(await bob.polls.vote(id, 1), isTrue);
+        await bob.deliverTo(alice);
+        expect(
+          await Future.wait([alice.polls.vote(id, 0), alice.polls.vote(id, 1)]),
+          [true, true],
+        );
+        await alice.deliverTo(bob);
+        for (final peer in [alice, bob]) {
+          expect((await peer.poll(id)).totalVotes, 3);
+        }
+        expect(await alice.polls.vote(id, 1), isTrue);
+        await alice.deliverTo(bob);
+        for (final peer in [alice, bob]) {
+          expect((await peer.poll(id)).votes, {
+            0: ['alice'],
+            1: ['bob'],
+          });
+        }
+        expect(await alice.polls.vote(id, 0), isTrue);
+        await alice.deliverTo(bob);
+        for (final peer in [alice, bob]) {
+          expect((await peer.poll(id)).votes, {
+            1: ['bob'],
+          });
+        }
       },
     );
   }
@@ -172,6 +241,9 @@ class _Peer {
   late final PollService polls;
   late final IncomingMessageHandler incoming;
 
+  Future<PollData> poll(String id) async =>
+      PollData.parse((await database.messages.getById(id))!.content);
+
   static Future<_Peer> open(
     Directory root,
     String id,
@@ -183,7 +255,11 @@ class _Peer {
       file: File('${root.path}/$id.securejson'),
       crypto: LocalAeadCryptoService(SecretKey(masterKey)),
     );
-    final store = await openTestVodozemacStore(database, masterKey, libraryPath);
+    final store = await openTestVodozemacStore(
+      database,
+      masterKey,
+      libraryPath,
+    );
     bundles.register(id, store);
     await database.conversations.insert(
       const ConversationEntity(
@@ -230,4 +306,3 @@ class _Signaling extends InMemorySignalingService {
   Future<bool> send(SignalMessage message) async =>
       rejectSend ? false : super.send(message);
 }
-

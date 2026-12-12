@@ -1903,9 +1903,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get poll_unavailable => 'Poll service is unavailable.';
 
   @override
-  String get poll_sent => 'Poll sent.';
-
-  @override
   String get poll_send_failed => 'Could not send poll.';
 
   @override

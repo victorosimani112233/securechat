@@ -1895,9 +1895,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get poll_unavailable => 'Anket hizmeti kullanılamıyor.';
 
   @override
-  String get poll_sent => 'Anket gönderildi.';
-
-  @override
   String get poll_send_failed => 'Anket gönderilemedi.';
 
   @override

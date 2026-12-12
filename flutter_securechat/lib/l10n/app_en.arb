@@ -892,7 +892,6 @@
     }
   },
   "poll_unavailable": "Poll service is unavailable.",
-  "poll_sent": "Poll sent.",
   "poll_send_failed": "Could not send poll.",
   "vote_send_failed": "Vote could not be sent securely.",
   "pin_failed": "No pin permission or signaling failed.",

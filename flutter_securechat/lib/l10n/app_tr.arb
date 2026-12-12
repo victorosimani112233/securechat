@@ -875,7 +875,6 @@
     }
   },
   "poll_unavailable": "Anket hizmeti kullanılamıyor.",
-  "poll_sent": "Anket gönderildi.",
   "poll_send_failed": "Anket gönderilemedi.",
   "vote_send_failed": "Oy güvenli olarak gönderilemedi.",
   "pin_failed": "Sabitleme yetkisi yok veya sinyal gönderilemedi.",
