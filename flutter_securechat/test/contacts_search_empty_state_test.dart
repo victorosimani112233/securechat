@@ -40,10 +40,7 @@ void main() {
       );
       expect(find.text(l10n.contacts_invite_short), findsNothing);
       expect(find.text(l10n.no_registered_contacts), findsNothing);
-      expect(
-        find.text(l10n.contacts_sync_failed_body),
-        findsOneWidget,
-      );
+      expect(find.text(l10n.contacts_sync_failed_body), findsOneWidget);
     },
   );
 
@@ -194,6 +191,55 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a large directory builds a bounded number of contact tiles', (
+    tester,
+  ) async {
+    await _openContacts(
+      tester,
+      [
+        for (var i = 0; i < 1000; i++)
+          ContactEntity(
+            id: 'peer-$i',
+            displayName: 'Ada $i',
+            phoneNumber: '+90532${i.toString().padLeft(7, '0')}',
+            phoneHash: 'test-$i',
+            isRegistered: true,
+          ),
+      ],
+      invitable: const [
+        DeviceContact(displayName: 'Zeynep', phoneNumber: '+905330000000'),
+      ],
+    );
+    final tiles = find.byType(ListTile, skipOffstage: false);
+    expect(tiles.evaluate().length, inInclusiveRange(1, 30));
+    await tester.tap(find.byKey(const ValueKey('contacts-index-Z')));
+    await tester.pumpAndSettle();
+    expect(find.text('Zeynep').hitTestable(), findsOneWidget);
+    expect(tiles.evaluate().length, inInclusiveRange(1, 30));
+  });
+
+  testWidgets('letter jumps account for wrapped contact rows', (tester) async {
+    await _openContacts(
+      tester,
+      [
+        for (var i = 0; i < 80; i++)
+          ContactEntity(
+            id: 'peer-$i',
+            displayName: i < 10 ? 'Aa $i' : 'Az $i ${'uzun ' * 180}',
+            phoneNumber: '+90532${i.toString().padLeft(7, '0')}',
+            phoneHash: 'test-$i',
+            isRegistered: true,
+          ),
+      ],
+      invitable: const [
+        DeviceContact(displayName: 'Zeynep', phoneNumber: '+905330000000'),
+      ],
+    );
+    await tester.tap(find.byKey(const ValueKey('contacts-index-Z')));
+    await tester.pumpAndSettle();
+    expect(find.text('Zeynep').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('contacts are grouped by letter and the index jumps to them', (
     tester,
   ) async {
@@ -225,25 +271,49 @@ void main() {
     for (final letter in ['A', 'Ç', 'Ş', 'Y', 'Z']) {
       expect(find.byKey(ValueKey('contacts-index-$letter')), findsOneWidget);
     }
-    // Liste Turkce alfabe sirasinda: C'den sonra Ç, S'den sonra Ş.
-    double top(String text) => tester.getTopLeft(find.text(text)).dy;
-    expect(top('A1 kişi'), lessThan(top('B1 kişi')));
-    expect(top('B3 kişi'), lessThan(top('Ç1 kişi')));
-    expect(top('M3 kişi'), lessThan(top('Ş1 kişi')));
-    expect(top('Ş3 kişi'), lessThan(top('Z1 kişi')));
-    // Davet listesi ayri ve kendi icinde alfabetik.
-    expect(top('Z3 kişi'), lessThan(top('Ayla')));
-    expect(top('Ayla'), lessThan(top('Yusuf')));
-
     final scroll = find.byKey(const Key('contacts-scroll'));
+    final scrollable = find
+        .descendant(of: scroll, matching: find.byType(Scrollable))
+        .first;
+    final position = tester.state<ScrollableState>(scrollable).position;
+    Future<void> jumpTo(String letter, String name) async {
+      await tester.tap(find.byKey(ValueKey('contacts-index-$letter')));
+      await tester.pumpAndSettle();
+      expect(find.text(name).hitTestable(), findsOneWidget);
+    }
+
     expect(find.text('Z1 kişi').hitTestable(), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('contacts-index-Z')));
-    await tester.pumpAndSettle();
-    expect(find.text('Z1 kişi').hitTestable(), findsOneWidget);
+    await jumpTo('Z', 'Z1 kişi');
     expect(
       tester.getTopLeft(find.text('Z1 kişi')).dy,
       lessThan(tester.getCenter(scroll).dy),
     );
+    // Starting at a late letter, scroll back and then read the whole list.
+    // This also checks the row order in groups before the selected letter.
+    await jumpTo('Y', 'Yusuf');
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
+    final orderedNames = <String>{};
+    while (true) {
+      final visible = find.byType(ListTile).evaluate().map((element) {
+        final title = ((element.widget as ListTile).title! as Text).data!;
+        return (y: tester.getCenter(find.text(title)).dy, name: title);
+      }).toList()..sort((a, b) => a.y.compareTo(b.y));
+      orderedNames.addAll(visible.map((row) => row.name));
+      if (position.extentAfter <= 0) break;
+      position.jumpTo(
+        (position.pixels + 220).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(orderedNames.toList(), [...names, 'Ayla', 'Yusuf']);
+    // When the sections share a letter, prefer the registered group.
+    await jumpTo('A', 'A1 kişi');
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
 
     // Arama sirasinda harf cubugu gizlenir.
     await tester.enterText(find.byType(TextField), 'kişi');

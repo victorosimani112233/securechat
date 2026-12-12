@@ -18,6 +18,7 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
+  int _settledIndex = 0;
   late final PageController _pages;
   ConversationRepository? _repository;
   Stream<int>? _unreadCounts;
@@ -29,8 +30,8 @@ class _MainShellState extends State<MainShell> {
 
   List<Widget> get _screens => [
     const ConversationsScreen(embedded: true),
-    CallHistoryScreen(embedded: true, active: _index == 1),
-    ContactsScreen(embedded: true, active: _index == 2),
+    CallHistoryScreen(embedded: true, active: _settledIndex == 1),
+    ContactsScreen(embedded: true, active: _settledIndex == 2),
     const SettingsScreen(embedded: true),
   ];
 
@@ -67,13 +68,30 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _select(int value) async {
-    if (value == _index || !_pages.hasClients) return;
+    if (!_pages.hasClients) return;
+    if (value == _index && !_pages.position.isScrollingNotifier.value) return;
     FocusScope.of(context).unfocus();
+    // Intermediate tabs have visibility effects (discovery and missed calls).
+    if ((value - _pages.page!).abs() > 1) {
+      _pages.jumpToPage(value);
+      return;
+    }
     await _pages.animateToPage(
       value,
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOutCubic,
     );
+  }
+
+  bool _onPageSettled(ScrollEndNotification notification) {
+    final metrics = notification.metrics;
+    if (notification.depth == 0 && metrics is PageMetrics) {
+      final page = metrics.page?.round();
+      if (page != null && page != _settledIndex) {
+        setState(() => _settledIndex = page);
+      }
+    }
+    return false;
   }
 
   void _rememberSwipe(PointerDownEvent event) {
@@ -138,22 +156,25 @@ class _MainShellState extends State<MainShell> {
           onPointerDown: _rememberSwipe,
           onPointerUp: _completeSwipe,
           onPointerCancel: _cancelSwipe,
-          child: PageView.builder(
-            key: const ValueKey('main-horizontal-pager'),
-            controller: _pages,
-            itemCount: screens.length,
-            allowImplicitScrolling: true,
-            physics: const PageScrollPhysics(),
-            onPageChanged: (value) {
-              // Swipes also leave kept-alive inputs behind on the previous tab.
-              FocusScope.of(context).unfocus();
-              setState(() => _index = value);
-            },
-            itemBuilder: (_, index) => _KeepAlivePage(
-              child: ExcludeFocus(
-                // Dialog dismissal must not restore focus to an offscreen input.
-                excluding: index != _index,
-                child: screens[index],
+          child: NotificationListener<ScrollEndNotification>(
+            onNotification: _onPageSettled,
+            child: PageView.builder(
+              key: const ValueKey('main-horizontal-pager'),
+              controller: _pages,
+              itemCount: screens.length,
+              allowImplicitScrolling: true,
+              physics: const PageScrollPhysics(),
+              onPageChanged: (value) {
+                // Swipes also leave kept-alive inputs behind on the previous tab.
+                FocusScope.of(context).unfocus();
+                setState(() => _index = value);
+              },
+              itemBuilder: (_, index) => _KeepAlivePage(
+                child: ExcludeFocus(
+                  // Dialog dismissal must not restore focus to an offscreen input.
+                  excluding: index != _index,
+                  child: screens[index],
+                ),
               ),
             ),
           ),

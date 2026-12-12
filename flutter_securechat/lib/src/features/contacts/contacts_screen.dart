@@ -20,6 +20,8 @@ import '../../widgets/invite_sender.dart';
 import '../../widgets/text_controller_scope.dart';
 import 'create_group_flow.dart';
 
+typedef _ContactGroup = ({String letter, bool invite});
+
 class ContactsScreen extends StatefulWidget {
   const ContactsScreen({
     super.key,
@@ -39,6 +41,8 @@ class ContactsScreen extends StatefulWidget {
 class _ContactsScreenState extends State<ContactsScreen>
     with WidgetsBindingObserver {
   final _search = TextEditingController();
+  final _scroll = ScrollController();
+  _ContactGroup? _anchor;
   String _query = '';
   bool _syncing = false;
   _ContactSyncFailure? _failure;
@@ -80,7 +84,7 @@ class _ContactsScreenState extends State<ContactsScreen>
     _retry?.cancel();
     _service = service;
     _userId = container.session.userId;
-    _registered = service?.watchRegistered();
+    _registered = null;
     _syncing = false;
     _phonebook = const {};
     _invitableHashes = const {};
@@ -117,6 +121,7 @@ class _ContactsScreenState extends State<ContactsScreen>
     _networkSubscription?.cancel();
     _retry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -205,196 +210,204 @@ class _ContactsScreenState extends State<ContactsScreen>
                     invitable,
                     (contact) => contact.displayName,
                   );
+                  final groups = [
+                    for (final group in registeredGroups)
+                      (letter: group.letter, invite: false),
+                    for (final group in inviteGroups)
+                      (letter: group.letter, invite: true),
+                  ];
                   final letters = {
-                    for (final group in registeredGroups) group.letter,
-                    for (final group in inviteGroups) group.letter,
+                    for (final group in groups) group.letter,
                   }.toList()..sort(_compareLetters);
+                  final pivot = _query.isEmpty
+                      ? groups.indexWhere((group) => group == _anchor)
+                      : -1;
                   // Aramada liste kisadir; harf cubugu yalniz tam listede.
                   final showRail = _query.isEmpty && letters.length >= 2;
                   return Stack(
                     children: [
-                      SingleChildScrollView(
-                        key: const Key('contacts-scroll'),
-                        padding: EdgeInsetsDirectional.fromSTEB(
-                          16,
-                          16,
-                          showRail ? 32 : 16,
-                          16,
+                      Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          start: 16,
+                          end: showRail ? 32 : 16,
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            TextField(
-                              controller: _search,
-                              onChanged: (value) =>
-                                  setState(() => _query = value.trim()),
-                              decoration: InputDecoration(
-                                prefixIcon: const Icon(Icons.search),
-                                hintText: context
-                                    .l10n
-                                    .create_group_search_placeholder,
-                                suffixIcon: IconButton(
-                                  tooltip: context.l10n.dialpad,
-                                  onPressed: () => _openDialpad(service),
-                                  icon: const Icon(Icons.dialpad),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            if (!widget.newChat)
-                              FilledButton.icon(
-                                onPressed: () => showCreateGroupFlow(context),
-                                icon: const Icon(Icons.group_add_outlined),
-                                label: Text(context.l10n.create_group_title),
-                              ),
-                            if (_syncing) ...[
-                              const SizedBox(height: 16),
-                              const LinearProgressIndicator(),
-                            ],
-                            if (_failure != null) ...[
-                              const SizedBox(height: 12),
-                              AzureGlassPanel(
-                                key: const Key(
-                                  'contacts-private-directory-status',
-                                ),
-                                padding: const EdgeInsets.all(16),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Icon(
-                                      _failure!.icon,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
+                        child: CustomScrollView(
+                          key: const Key('contacts-scroll'),
+                          controller: _scroll,
+                          center: pivot < 0 ? null : ValueKey(groups[pivot]),
+                          slivers: [
+                            SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const SizedBox(height: 16),
+                                  TextField(
+                                    controller: _search,
+                                    onChanged: (value) => setState(() {
+                                      _query = value.trim();
+                                      _anchor = null;
+                                    }),
+                                    decoration: InputDecoration(
+                                      prefixIcon: const Icon(Icons.search),
+                                      hintText: context
+                                          .l10n
+                                          .create_group_search_placeholder,
+                                      suffixIcon: IconButton(
+                                        tooltip: context.l10n.dialpad,
+                                        onPressed: () => _openDialpad(service),
+                                        icon: const Icon(Icons.dialpad),
+                                      ),
                                     ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
+                                  ),
+                                  const SizedBox(height: 16),
+                                  if (!widget.newChat)
+                                    FilledButton.icon(
+                                      onPressed: () =>
+                                          showCreateGroupFlow(context),
+                                      icon: const Icon(
+                                        Icons.group_add_outlined,
+                                      ),
+                                      label: Text(
+                                        context.l10n.create_group_title,
+                                      ),
+                                    ),
+                                  if (_syncing) ...[
+                                    const SizedBox(height: 16),
+                                    const LinearProgressIndicator(),
+                                  ],
+                                  if (_failure != null) ...[
+                                    const SizedBox(height: 12),
+                                    AzureGlassPanel(
+                                      key: const Key(
+                                        'contacts-private-directory-status',
+                                      ),
+                                      padding: const EdgeInsets.all(16),
+                                      child: Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text(
-                                            _failure!.title,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .titleSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            _failure!.body,
-                                            style: Theme.of(
+                                          Icon(
+                                            _failure!.icon,
+                                            color: Theme.of(
                                               context,
-                                            ).textTheme.bodySmall,
+                                            ).colorScheme.primary,
                                           ),
-                                          const SizedBox(height: 8),
-                                          TextButton.icon(
-                                            onPressed: _syncing
-                                                ? null
-                                                : () => _syncContacts(
-                                                    force: true,
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  _failure!.title,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .titleSmall
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  _failure!.body,
+                                                  style: Theme.of(
+                                                    context,
+                                                  ).textTheme.bodySmall,
+                                                ),
+                                                const SizedBox(height: 8),
+                                                TextButton.icon(
+                                                  onPressed: _syncing
+                                                      ? null
+                                                      : () => _syncContacts(
+                                                          force: true,
+                                                        ),
+                                                  icon: const Icon(
+                                                    Icons.refresh,
+                                                    size: 18,
                                                   ),
-                                            icon: const Icon(
-                                              Icons.refresh,
-                                              size: 18,
-                                            ),
-                                            label: Text(
-                                              context.l10n.action_retry,
+                                                  label: Text(
+                                                    context.l10n.action_retry,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ],
                                       ),
                                     ),
                                   ],
+                                  const SizedBox(height: 16),
+                                  if (contacts.isNotEmpty &&
+                                      invitable.isNotEmpty)
+                                    _SectionHeader(
+                                      title: context.l10n
+                                          .contacts_on_elcim_section(
+                                            contacts.length,
+                                          ),
+                                    ),
+                                  if (!_syncing &&
+                                      _failure == null &&
+                                      contacts.isEmpty &&
+                                      invitable.isEmpty)
+                                    AzureEmptyState(
+                                      icon: noSearchResults
+                                          ? Icons.search_off
+                                          : Icons.contacts_outlined,
+                                      title: noSearchResults
+                                          ? context
+                                                .l10n
+                                                .conversations_no_results
+                                          : context.l10n.no_registered_contacts,
+                                      message: noSearchResults
+                                          ? context
+                                                .l10n
+                                                .conversations_no_results_body
+                                          : context.l10n.contacts_empty_body,
+                                      topPadding: 48,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            for (final (i, group) in registeredGroups.indexed)
+                              ..._contactGroupSlivers(
+                                groups[i],
+                                group.items,
+                                reverse: i < pivot,
+                                tile: (contact) => _ContactTile(
+                                  name: contact.displayName,
+                                  phone: contact.phoneNumber,
+                                  onTap: () => _openContact(service, contact),
                                 ),
                               ),
-                            ],
-                            const SizedBox(height: 16),
-                            if (contacts.isNotEmpty && invitable.isNotEmpty)
-                              _SectionHeader(
-                                title: context.l10n.contacts_on_elcim_section(
-                                  contacts.length,
+                            if (invitable.isNotEmpty) ...[
+                              SliverToBoxAdapter(
+                                child: _SectionHeader(
+                                  key: const Key('contacts-invite-section'),
+                                  title: context.l10n.contacts_invite_section(
+                                    invitable.length,
+                                  ),
                                 ),
                               ),
-                            if (!_syncing &&
-                                _failure == null &&
-                                contacts.isEmpty &&
-                                invitable.isEmpty)
-                              AzureEmptyState(
-                                icon: noSearchResults
-                                    ? Icons.search_off
-                                    : Icons.contacts_outlined,
-                                title: noSearchResults
-                                    ? context.l10n.conversations_no_results
-                                    : context.l10n.no_registered_contacts,
-                                message: noSearchResults
-                                    ? context.l10n.conversations_no_results_body
-                                    : context.l10n.contacts_empty_body,
-                                topPadding: 48,
-                              ),
-                            // Satirlar kayan desenin uzerinde ciplak
-                            // duruyordu; sohbet listesiyle ayni malzeme dili.
-                            for (final group in registeredGroups) ...[
-                              _LetterDivider(
-                                key: _letterKey('registered', group.letter),
-                                letter: group.letter,
-                              ),
-                              for (final contact in group.items) ...[
-                                AzureSurface(
-                                  child: ListTile(
-                                    leading: GeneratedAvatar(
+                              for (final (i, group) in inviteGroups.indexed)
+                                ..._contactGroupSlivers(
+                                  groups[registeredGroups.length + i],
+                                  group.items,
+                                  reverse: registeredGroups.length + i < pivot,
+                                  tile: (contact) => _ContactTile(
+                                    name: contact.displayName,
+                                    phone: contact.phoneNumber,
+                                    invite: true,
+                                    onTap: () => _invite(
+                                      phone: contact.phoneNumber,
                                       name: contact.displayName,
                                     ),
-                                    title: Text(contact.displayName),
-                                    subtitle: Text(contact.phoneNumber),
-                                    trailing: const Icon(Icons.chevron_right),
-                                    onTap: () => _openContact(service, contact),
                                   ),
                                 ),
-                                const SizedBox(height: 7),
-                              ],
                             ],
-                            if (invitable.isNotEmpty) ...[
-                              _SectionHeader(
-                                key: const Key('contacts-invite-section'),
-                                title: context.l10n.contacts_invite_section(
-                                  invitable.length,
-                                ),
-                              ),
-                              for (final group in inviteGroups) ...[
-                                _LetterDivider(
-                                  key: _letterKey('invite', group.letter),
-                                  letter: group.letter,
-                                ),
-                                for (final contact in group.items) ...[
-                                  AzureSurface(
-                                    child: ListTile(
-                                      leading: GeneratedAvatar(
-                                        name: contact.displayName,
-                                      ),
-                                      title: Text(contact.displayName),
-                                      subtitle: Text(contact.phoneNumber),
-                                      trailing: TextButton(
-                                        onPressed: () => _invite(
-                                          phone: contact.phoneNumber,
-                                          name: contact.displayName,
-                                        ),
-                                        child: Text(
-                                          context.l10n.contacts_invite_short,
-                                        ),
-                                      ),
-                                      onTap: () => _invite(
-                                        phone: contact.phoneNumber,
-                                        name: contact.displayName,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 7),
-                                ],
-                              ],
-                            ],
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 16),
+                            ),
                           ],
                         ),
                       ),
@@ -406,7 +419,11 @@ class _ContactsScreenState extends State<ContactsScreen>
                           child: _LetterIndexRail(
                             key: const Key('contacts-index-rail'),
                             letters: letters,
-                            onSelected: _jumpToLetter,
+                            onSelected: (letter) => _jumpToGroup(
+                              groups.firstWhere(
+                                (group) => group.letter == letter,
+                              ),
+                            ),
                           ),
                         ),
                     ],
@@ -417,10 +434,24 @@ class _ContactsScreenState extends State<ContactsScreen>
     );
   }
 
-  final _letterKeys = <String, GlobalKey>{};
-
-  GlobalKey _letterKey(String section, String letter) =>
-      _letterKeys.putIfAbsent('$section:$letter', GlobalKey.new);
+  // Slivers before the scroll origin grow upwards. Build their rows backwards
+  // so reading from the top of the screen still follows alphabetical order.
+  List<Widget> _contactGroupSlivers<T>(
+    _ContactGroup group,
+    List<T> items, {
+    required bool reverse,
+    required Widget Function(T) tile,
+  }) => [
+    SliverToBoxAdapter(
+      key: ValueKey(group),
+      child: _LetterDivider(letter: group.letter),
+    ),
+    SliverList.builder(
+      itemCount: items.length,
+      itemBuilder: (_, index) =>
+          tile(items[reverse ? items.length - 1 - index : index]),
+    ),
+  ];
 
   static int _compareLetters(String left, String right) {
     int rank(String letter) {
@@ -431,14 +462,11 @@ class _ContactsScreenState extends State<ContactsScreen>
     return rank(left) - rank(right);
   }
 
-  /// Harf cubugundan secilen harfin ilk kisisine gider. Harf ELÇİM'deki
-  /// kisilerde yoksa davet listesindeki ayni harfe gidilir.
-  void _jumpToLetter(String letter) {
-    final target =
-        _letterKeys['registered:$letter']?.currentContext ??
-        _letterKeys['invite:$letter']?.currentContext;
-    if (target == null) return;
-    Scrollable.ensureVisible(target);
+  void _jumpToGroup(_ContactGroup group) {
+    // Anchor the viewport at the letter itself; preceding rows may have
+    // different heights and may never have been laid out.
+    if (_anchor != group) setState(() => _anchor = group);
+    _scroll.jumpTo(0);
   }
 
   /// Ekran acilisinda [force] yok: kisa surede ve rehber degismeden
@@ -451,6 +479,8 @@ class _ContactsScreenState extends State<ContactsScreen>
     _retry?.cancel();
     _retryOnNetworkChange = false;
     setState(() {
+      _anchor = null;
+      _registered ??= service.watchRegistered();
       _syncing = true;
       _failure = null;
       _phonebook = const {};
@@ -673,6 +703,41 @@ class _ContactsScreenState extends State<ContactsScreen>
   );
 }
 
+class _ContactTile extends StatelessWidget {
+  const _ContactTile({
+    required this.name,
+    required this.phone,
+    required this.onTap,
+    this.invite = false,
+  });
+
+  final String name;
+  final String phone;
+  final VoidCallback onTap;
+  final bool invite;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: AzureSurface(
+        child: ListTile(
+          leading: GeneratedAvatar(name: name),
+          title: Text(name),
+          subtitle: Text(phone),
+          trailing: invite
+              ? TextButton(
+                  onPressed: onTap,
+                  child: Text(context.l10n.contacts_invite_short),
+                )
+              : const Icon(Icons.chevron_right),
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({super.key, required this.title});
 
@@ -713,7 +778,7 @@ class _ContactSyncFailure {
 
 /// Harf grubunun basindaki ayrac: harf ve ince cizgi.
 class _LetterDivider extends StatelessWidget {
-  const _LetterDivider({super.key, required this.letter});
+  const _LetterDivider({required this.letter});
 
   final String letter;
 

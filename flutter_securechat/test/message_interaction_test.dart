@@ -72,6 +72,12 @@ void main() {
     expect(await fixture.service.setPinned('m1', true), isTrue);
     expect((await fixture.database.messages.getById('m1'))?.isPinned, isTrue);
 
+    await fixture.service.setStarred('m1', false);
+    expect(await fixture.service.setPinned('m1', false), isTrue);
+    message = await fixture.database.messages.getById('m1');
+    expect(message!.isStarred, isFalse);
+    expect(message.isPinned, isFalse);
+
     expect(await fixture.service.deleteForEveryone('m1'), isTrue);
     message = await fixture.database.messages.getById('m1');
     expect(message!.contentType, StorageMessageContentType.deleted);

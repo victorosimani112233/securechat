@@ -64,6 +64,15 @@ void main() {
       history.counts.add(history.unseen.length);
       await tester.pumpAndSettle();
       expect(badge('2'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.byIcon(Icons.settings_outlined),
+        ),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      expect(badge('2'), findsOneWidget);
+      expect(history.unseen, hasLength(2));
       await tester.tap(callsTab());
       await tester.pumpAndSettle();
       expect(history.unseen, isEmpty);

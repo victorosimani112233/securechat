@@ -324,10 +324,19 @@ class ContactService {
   Future<Map<String, DeviceContact>> _readPhonebook() async {
     final ownPhone = _session.phoneNumber;
     final own = ownPhone == null ? '' : normalizePhoneDigits(ownPhone);
+    final contacts = await _deviceContacts.getAllContacts();
+    final input = (own: own, contacts: contacts);
+    if (contacts.length < 128) return _indexPhonebook(input);
+    return compute(_indexPhonebook, input, debugLabel: 'contact-index');
+  }
+
+  static Future<Map<String, DeviceContact>> _indexPhonebook(
+    ({String own, List<DeviceContact> contacts}) input,
+  ) async {
     final byNumber = <String, DeviceContact>{};
-    for (final contact in await _deviceContacts.getAllContacts()) {
+    for (final contact in input.contacts) {
       final digits = normalizePhoneDigits(contact.phoneNumber);
-      if (digits.length < 8 || digits == own) continue;
+      if (digits.length < 8 || digits == input.own) continue;
       final existing = byNumber[digits];
       if (existing == null || contact._preferredTo(existing)) {
         byNumber[digits] = contact;

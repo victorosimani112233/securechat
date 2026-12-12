@@ -20,6 +20,45 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'large phonebook indexing preserves canonical hashes, duplicate names and self exclusion',
+    () async {
+      final fixture = await _openFixture();
+      addTearDown(fixture.close);
+      final contacts = [
+        for (var i = 0; i < 256; i++)
+          DeviceContact(
+            displayName: 'Kişi $i',
+            phoneNumber: '+90532${i.toString().padLeft(7, '0')}',
+          ),
+        const DeviceContact(displayName: 'Ada', phoneNumber: '05320000001'),
+      ];
+      final service = ContactService(
+        deviceContacts: _FakeGateway(contacts),
+        api: _FakeDiscoveryApi(const []),
+        database: fixture.database,
+        session: SessionStore(
+          userId: 'me',
+          accessToken: 'access',
+          phoneNumber: '05320000000',
+        ),
+      );
+      Map<String, DeviceContact>? indexed;
+      await service.importAndDiscover(
+        onPhonebookRead: (value) => indexed = value,
+      );
+      expect(indexed, hasLength(255));
+      expect(
+        indexed!.containsKey(await hashPhoneNumber(contacts.first.phoneNumber)),
+        isFalse,
+      );
+      expect(
+        indexed![await hashPhoneNumber('+90 532 000 00 01')]?.displayName,
+        'Ada',
+      );
+    },
+  );
+
+  test(
     'foreground call contact discovery never prompts and coalesces after a grant',
     () async {
       final fixture = await _openFixture();

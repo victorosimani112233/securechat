@@ -124,9 +124,7 @@ void main() {
         () => database.contacts.getAllOnce(),
       ))!.map((c) => c.id).toSet();
       expect(after503Ids, {'ayse-id', 'bora-id', 'can-manual'});
-      expect(find.text('Ayşe Demir'), findsOneWidget);
-      expect(find.text('Bora Kaya'), findsOneWidget);
-      expect(find.text('Can Manuel'), findsOneWidget);
+      await _verifyDirectoryRows(tester);
 
       // Bir kez de TimeoutException ile zorla yenileme.
       api.nextError = TimeoutException('sync timed out');
@@ -137,11 +135,25 @@ void main() {
         () => database.contacts.getAllOnce(),
       ))!.map((c) => c.id).toSet();
       expect(afterTimeoutIds, {'ayse-id', 'bora-id', 'can-manual'});
-      expect(find.text('Ayşe Demir'), findsOneWidget);
-      expect(find.text('Bora Kaya'), findsOneWidget);
-      expect(find.text('Can Manuel'), findsOneWidget);
+      await _verifyDirectoryRows(tester);
     },
   );
+}
+
+Future<void> _verifyDirectoryRows(WidgetTester tester) async {
+  expect(
+    find.byKey(const Key('contacts-private-directory-status')),
+    findsOneWidget,
+  );
+  for (final (letter, name) in [
+    ('A', 'Ayşe Demir'),
+    ('B', 'Bora Kaya'),
+    ('C', 'Can Manuel'),
+  ]) {
+    await tester.tap(find.byKey(ValueKey('contacts-index-$letter')));
+    await tester.pumpAndSettle();
+    expect(find.text(name).hitTestable(), findsOneWidget);
+  }
 }
 
 Future<void> _settleAsync(WidgetTester tester) async {

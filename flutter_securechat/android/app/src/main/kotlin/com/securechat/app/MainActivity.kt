@@ -708,44 +708,50 @@ class MainActivity : FlutterFragmentActivity() {
             result.error("PERMISSION_DENIED", "Contacts permission not granted", null)
             return
         }
-        try {
-            val contacts = linkedMapOf<String, MutableMap<String, Any?>>()
-            val projection = arrayOf(
-                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+        Thread {
+            try {
+                result.success(queryDeviceContacts())
+            } catch (error: Exception) {
+                result.error("CONTACTS_READ_FAILED", error.message, null)
+            }
+        }.start()
+    }
+
+    private fun queryDeviceContacts(): List<Map<String, Any?>> {
+        val contacts = linkedMapOf<String, MutableMap<String, Any?>>()
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            null,
+            null,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC"
+        )?.use { cursor ->
+            val idIndex = cursor.getColumnIndexOrThrow(
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID
+            )
+            val nameIndex = cursor.getColumnIndexOrThrow(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+            )
+            val numberIndex = cursor.getColumnIndexOrThrow(
                 ContactsContract.CommonDataKinds.Phone.NUMBER
             )
-            contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                projection,
-                null,
-                null,
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC"
-            )?.use { cursor ->
-                val idIndex = cursor.getColumnIndexOrThrow(
-                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID
+            while (cursor.moveToNext()) {
+                val number = cursor.getString(numberIndex)?.trim().orEmpty()
+                if (number.isEmpty()) continue
+                val key = "${cursor.getLong(idIndex)}:$number"
+                contacts[key] = mutableMapOf(
+                    "displayName" to cursor.getString(nameIndex).orEmpty(),
+                    "phoneNumber" to number,
+                    "avatarUri" to null
                 )
-                val nameIndex = cursor.getColumnIndexOrThrow(
-                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
-                )
-                val numberIndex = cursor.getColumnIndexOrThrow(
-                    ContactsContract.CommonDataKinds.Phone.NUMBER
-                )
-                while (cursor.moveToNext()) {
-                    val number = cursor.getString(numberIndex)?.trim().orEmpty()
-                    if (number.isEmpty()) continue
-                    val key = "${cursor.getLong(idIndex)}:$number"
-                    contacts[key] = mutableMapOf(
-                        "displayName" to cursor.getString(nameIndex).orEmpty(),
-                        "phoneNumber" to number,
-                        "avatarUri" to null
-                    )
-                }
             }
-            result.success(contacts.values.toList())
-        } catch (error: Exception) {
-            result.error("CONTACTS_READ_FAILED", error.message, null)
         }
+        return contacts.values.toList()
     }
 
     private fun enableScreenProtection() {

@@ -16,6 +16,71 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/test_app_container.dart';
 
 void main() {
+  testWidgets('jumping between Chats and Settings skips contact discovery', (
+    tester,
+  ) async {
+    final contacts = _NavigationContacts();
+    await tester.pumpWidget(
+      SecureChatFlutterApp(container: _navigationContainer(contacts)),
+    );
+    await tester.pumpAndSettle();
+    for (final (icon, index) in [
+      (Icons.settings_outlined, 3),
+      (Icons.chat_bubble_outline, 0),
+    ]) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.byIcon(icon),
+        ),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      expect(_selectedTab(tester), index);
+      expect(contacts.imports, 0);
+      expect(contacts.registeredWatches, 0);
+    }
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.byIcon(Icons.contacts_outlined),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(contacts.imports, 1);
+    expect(contacts.registeredWatches, 1);
+  });
+
+  testWidgets('a reversed swipe previews Contacts without starting discovery', (
+    tester,
+  ) async {
+    final contacts = _NavigationContacts();
+    await tester.pumpWidget(
+      SecureChatFlutterApp(container: _navigationContainer(contacts)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.byIcon(Icons.call_outlined),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pager = find.byType(PageView);
+    final width = tester.getSize(pager).width;
+    final gesture = await tester.startGesture(
+      tester.getCenter(pager) + Offset(width * .32, 0),
+    );
+    await gesture.moveBy(Offset(-width * .67, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_selectedTab(tester), 2);
+    await gesture.moveBy(Offset(width * .67, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(_selectedTab(tester), 1);
+    expect(contacts.imports, 0);
+  });
+
   testWidgets('theme dialog Back does not restore inactive Contacts search', (
     tester,
   ) async {
@@ -365,9 +430,14 @@ class _NavigationContacts extends Fake implements ContactService {
     isRegistered: true,
   );
   int created = 0;
+  int imports = 0;
+  int registeredWatches = 0;
 
   @override
-  Stream<List<ContactEntity>> watchRegistered() => Stream.value([_contact]);
+  Stream<List<ContactEntity>> watchRegistered() {
+    registeredWatches++;
+    return Stream.value([_contact]);
+  }
 
   @override
   Stream<List<ContactEntity>> watchGroupCandidates() =>
@@ -378,6 +448,7 @@ class _NavigationContacts extends Fake implements ContactService {
     bool force = false,
     void Function(Map<String, DeviceContact>)? onPhonebookRead,
   }) async {
+    imports++;
     onPhonebookRead?.call({
       _contact.phoneHash: DeviceContact(
         displayName: _contact.displayName,
