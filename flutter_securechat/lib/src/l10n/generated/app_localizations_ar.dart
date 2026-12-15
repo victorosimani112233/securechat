@@ -9,6 +9,47 @@ class AppLocalizationsAr extends AppLocalizations {
   AppLocalizationsAr([String locale = 'ar']) : super(locale);
 
   @override
+  String get news_title => 'الجديد في هذا الإصدار';
+
+  @override
+  String get news_done => 'متابعة';
+
+  @override
+  String get news_calls => 'أدوات مكالمات الفيديو';
+
+  @override
+  String get news_calls_body =>
+      'تتوفر خيارات تمويه الخلفية ومشاركة الشاشة وصورة داخل صورة في قائمة واحدة.';
+
+  @override
+  String get news_photos => 'تعديل الصور';
+
+  @override
+  String get news_photos_body =>
+      'يمكنكم قص الصور وإضافة رسومات أو نصوص واختيار الجودة قبل الإرسال.';
+
+  @override
+  String get news_groups => 'فعاليات المجموعة';
+
+  @override
+  String get news_groups_body =>
+      'يمكنكم إنشاء فعاليات ومتابعة الحضور ودعوة الأعضاء إلى المجموعة باستخدام رمز QR.';
+
+  @override
+  String get news_privacy => 'خصوصية المحادثات';
+
+  @override
+  String get news_privacy_body =>
+      'يمكنكم تعيين كلمة مرور لكل محادثة وإرسال مقاطع فيديو للمشاهدة مرة واحدة.';
+
+  @override
+  String get news_notes => 'الملاحظات والتذكيرات';
+
+  @override
+  String get news_notes_body =>
+      'يمكنكم إرسال رسائل إلى أنفسكم أو الضغط مطولًا على رسالة لإعداد تذكير.';
+
+  @override
   String get personal_notes => 'مراسلة نفسي';
 
   @override
@@ -115,6 +156,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get pip_mode => 'صورة داخل صورة';
+
+  @override
+  String get call_blur_short => 'التمويه';
 
   @override
   String get call_blur => 'تمويه الخلفية';

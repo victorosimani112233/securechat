@@ -23,28 +23,29 @@ Map<String, dynamic> callAudioConstraints(bool noise) => {
 };
 
 Map<String, dynamic> callVideoConstraints(bool saver, {bool group = false}) {
+  final width = saver
+      ? 480
+      : group
+      ? 960
+      : 1280;
+  final height = saver
+      ? 270
+      : group
+      ? 540
+      : 720;
   final fps = saver
       ? 15
       : group
       ? 24
       : 30;
+  // flutter_webrtc 1.6.0 on Android looks up "ideal" on the outer map.
+  // Nested values silently select the default 720p30 capture for both modes.
+  final numeric = defaultTargetPlatform == TargetPlatform.android;
   return {
     'facingMode': 'user',
-    'width': {
-      'ideal': saver
-          ? 480
-          : group
-          ? 960
-          : 1280,
-    },
-    'height': {
-      'ideal': saver
-          ? 270
-          : group
-          ? 540
-          : 720,
-    },
-    'frameRate': {'ideal': fps, 'max': saver ? 15 : 30},
+    'width': numeric ? width : {'ideal': width},
+    'height': numeric ? height : {'ideal': height},
+    'frameRate': numeric ? fps : {'ideal': fps, 'max': saver ? 15 : 30},
   };
 }
 

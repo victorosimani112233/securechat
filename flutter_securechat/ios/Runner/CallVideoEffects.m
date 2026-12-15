@@ -59,7 +59,10 @@ static CVPixelBufferRef FrameBuffer(RTCVideoFrame *frame) CF_RETURNS_RETAINED {
   id<RTCI420Buffer> planar = [frame.buffer toI420];
   CVPixelBufferRef output = NewBuffer(planar.width,planar.height,kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
   if (!output) return NULL;
-  CVPixelBufferLockBaseAddress(output,0);
+  if (CVPixelBufferLockBaseAddress(output,0) != kCVReturnSuccess) {
+    CVPixelBufferRelease(output);
+    return NULL;
+  }
   uint8_t *y = CVPixelBufferGetBaseAddressOfPlane(output,0);
   uint8_t *uv = CVPixelBufferGetBaseAddressOfPlane(output,1);
   for (int row=0; row<planar.height; row++) {
@@ -160,8 +163,10 @@ static CVPixelBufferRef FrameBuffer(RTCVideoFrame *frame) CF_RETURNS_RETAINED {
     CVPixelBufferRelease(pixel);
     if (!sample) return;
     CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sample,true);
-    CFDictionarySetValue((CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments,0),
-                         kCMSampleAttachmentKey_DisplayImmediately,kCFBooleanTrue);
+    if (attachments && CFArrayGetCount(attachments) > 0) {
+      CFDictionarySetValue((CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments,0),
+                           kCMSampleAttachmentKey_DisplayImmediately,kCFBooleanTrue);
+    }
     dispatch_async(dispatch_get_main_queue(),^{
       if (self.display == layer) {
         layer.affineTransform = CGAffineTransformMakeRotation(frame.rotation*M_PI/180.0);

@@ -1,11 +1,32 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_securechat/src/media/media_engine.dart';
 import 'package:flutter_securechat/src/services/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Android capture receives numeric targets for both call types', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    for (final group in [false, true]) {
+      final normal = callVideoConstraints(false, group: group);
+      expect(normal['width'], group ? 960 : 1280);
+      expect(normal['height'], group ? 540 : 720);
+      expect(normal['frameRate'], group ? 24 : 30);
+      final low = callVideoConstraints(true, group: group);
+      expect(low, {
+        'facingMode': 'user',
+        'width': 480,
+        'height': 270,
+        'frameRate': 15,
+      });
+    }
+  });
+
   test(
-    'default video constraints stay unchanged and saver caps both call types',
+    'iOS video constraints stay unchanged and saver caps both call types',
     () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       for (final group in [false, true]) {
         final normal = callVideoConstraints(false, group: group);
         expect(normal['width'], {'ideal': group ? 960 : 1280});

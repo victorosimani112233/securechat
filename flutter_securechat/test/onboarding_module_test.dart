@@ -39,6 +39,9 @@ void main() {
     expect(await service.isIntroSeen(), isFalse);
     expect(service.hasSeenPhoneSharingTip, isFalse);
     expect(await service.isPermissionWalkthroughSeen(), isFalse);
+    expect(service.hasSeenReleaseNotes, isFalse);
+    await service.markReleaseNotesSeen();
+    expect(OnboardingService(database).hasSeenReleaseNotes, isTrue);
     await service.markIntroSeen();
     await service.markPhoneSharingTipSeen();
     expect(OnboardingService(database).hasSeenPhoneSharingTip, isTrue);

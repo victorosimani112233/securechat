@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../onboarding/release_notes.dart';
 import '../../config/legal_links.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_container.dart';
@@ -23,8 +24,9 @@ class AboutScreen extends StatelessWidget {
     // Surum bilgisi yerel koprunun topladigi teshis verisinden geliyor.
     // Ayri bir paket eklemek yerine var olan kaynak kullanildi: yeni bir
     // bagimlilik, dogrulama listesine yeni bir girdi demek.
-    final metadata = AppContainerScope.of(context).diagnosticsRuntime?.reporter
-        .metadata;
+    final metadata = AppContainerScope.of(
+      context,
+    ).diagnosticsRuntime?.reporter.metadata;
     final version = metadata == null
         ? '—'
         : '${metadata.versionName} (${metadata.versionCode})';
@@ -70,6 +72,22 @@ class AboutScreen extends StatelessWidget {
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            AzureSurface(
+              child: ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: Text(l10n.news_title),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (context) => ReleaseNotesScreen(
+                      version: metadata?.versionName,
+                      onClose: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 14),
@@ -166,10 +184,26 @@ class _ConnectionDiagnostics extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _row(context, l10n.about_connection_connects, '${data.connects}'),
-                    _row(context, l10n.about_connection_failures, '${data.failures}'),
-                    _row(context, l10n.about_connection_retries, '${data.retries}'),
-                    _row(context, l10n.about_connection_auth, '${data.authRejections}'),
+                    _row(
+                      context,
+                      l10n.about_connection_connects,
+                      '${data.connects}',
+                    ),
+                    _row(
+                      context,
+                      l10n.about_connection_failures,
+                      '${data.failures}',
+                    ),
+                    _row(
+                      context,
+                      l10n.about_connection_retries,
+                      '${data.retries}',
+                    ),
+                    _row(
+                      context,
+                      l10n.about_connection_auth,
+                      '${data.authRejections}',
+                    ),
                     _row(
                       context,
                       l10n.about_connection_last_failure,

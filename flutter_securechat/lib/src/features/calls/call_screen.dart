@@ -15,6 +15,7 @@ import '../../widgets/haptics.dart';
 import '../../widgets/screen_awake.dart';
 import '../../widgets/video_stream_view.dart';
 import 'call_quality_indicator.dart';
+import 'video_tool_strip.dart';
 
 class CallRouteArguments {
   const CallRouteArguments({
@@ -46,6 +47,7 @@ class _CallScreenState extends State<CallScreen> {
   Timer? _controlsTimer;
   Timer? _pendingOfferTimer;
   bool _controlsVisible = true;
+  bool _toolsOpen = false;
   bool _localExpanded = false;
 
   bool _activeVideo(CallSession? s) =>
@@ -53,7 +55,9 @@ class _CallScreenState extends State<CallScreen> {
 
   void _scheduleHide() {
     _controlsTimer?.cancel();
-    if (!_activeVideo(_session) || MediaQuery.accessibleNavigationOf(context))
+    if (_toolsOpen ||
+        !_activeVideo(_session) ||
+        MediaQuery.accessibleNavigationOf(context))
       return;
     _controlsTimer = Timer(const Duration(seconds: 4), () {
       if (mounted &&
@@ -64,7 +68,13 @@ class _CallScreenState extends State<CallScreen> {
     });
   }
 
+  void _toggleTools() {
+    setState(() => _toolsOpen = !_toolsOpen);
+    _scheduleHide();
+  }
+
   void _toggleControls() {
+    if (_toolsOpen) return _toggleTools();
     if (MediaQuery.accessibleNavigationOf(context)) return;
     setState(() => _controlsVisible = !_controlsVisible);
     if (_controlsVisible) _scheduleHide();
@@ -122,7 +132,10 @@ class _CallScreenState extends State<CallScreen> {
           session?.state != _session?.state;
       setState(() {
         _session = session;
-        if (changed) _controlsVisible = true;
+        if (changed) {
+          _controlsVisible = true;
+          _toolsOpen = false;
+        }
         if (!_activeVideo(session) || session?.isCameraEnabled != true)
           _localExpanded = false;
       });
@@ -296,9 +309,9 @@ class _CallScreenState extends State<CallScreen> {
                       if (controls)
                         Padding(
                           padding: EdgeInsets.fromLTRB(
-                            12,
+                            MediaQuery.sizeOf(context).width < 340 ? 8 : 12,
                             4,
-                            12,
+                            MediaQuery.sizeOf(context).width < 340 ? 8 : 12,
                             MediaQuery.sizeOf(context).height < 400 ? 4 : 12,
                           ),
                           child: KeyedSubtree(
@@ -325,6 +338,17 @@ class _CallScreenState extends State<CallScreen> {
                 !session.isGroupCall &&
                 calls.videoTools != null)
               _videoActions(calls.videoTools!, session, controls),
+            if (_toolsOpen &&
+                _activeVideo(session) &&
+                !session.isGroupCall &&
+                calls.videoTools != null)
+              PopScope(
+                canPop: false,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (!didPop && _toolsOpen) _toggleTools();
+                },
+                child: _toolOverlay(session, calls.videoTools!),
+              ),
           ],
         ),
       ),
@@ -340,7 +364,8 @@ class _CallScreenState extends State<CallScreen> {
     builder: (context, _) {
       final strings = context.l10n;
       final isVideo = session.callType == CallType.video;
-      if (!visible && !tools.sharing) return const SizedBox.shrink();
+      if ((isVideo || !visible) && !tools.sharing)
+        return const SizedBox.shrink();
       Future<void> run(Future<void> Function() action) async {
         try {
           await action();
@@ -357,6 +382,8 @@ class _CallScreenState extends State<CallScreen> {
         child: Align(
           alignment: incoming
               ? Alignment.center
+              : tools.sharing
+              ? Alignment.topCenter
               : AlignmentDirectional.topStart,
           child: Padding(
             // Keep the system back action reachable above the video tools.
@@ -399,37 +426,15 @@ class _CallScreenState extends State<CallScreen> {
                     )
                   : tools.sharing
                   ? TextButton.icon(
-                      icon: const Icon(Icons.stop_screen_share),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(
+                        Icons.stop_screen_share_rounded,
+                        color: Color(0xFFFF766F),
+                      ),
                       label: Text(strings.stop_screen),
                       onPressed: () => run(tools.stopShare),
-                    )
-                  : isVideo
-                  ? PopupMenuButton<String>(
-                      icon: const Icon(Icons.more_vert, color: Colors.white),
-                      tooltip: strings.cd_more,
-                      onSelected: (action) => run(switch (action) {
-                        'screen' => tools.shareScreen,
-                        'pip' => tools.pictureInPicture,
-                        _ => () => tools.changeBlur(!tools.blurred),
-                      }),
-                      itemBuilder: (_) => [
-                        if (session.isCameraEnabled && tools.canChange)
-                          PopupMenuItem(
-                            value: 'screen',
-                            child: Text(strings.screen_share),
-                          ),
-                        if (session.isCameraEnabled)
-                          CheckedPopupMenuItem(
-                            value: 'blur',
-                            checked: tools.blurred,
-                            child: Text(strings.call_blur),
-                          ),
-                        if (session.isRemoteCameraEnabled)
-                          PopupMenuItem(
-                            value: 'pip',
-                            child: Text(strings.pip_mode),
-                          ),
-                      ],
                     )
                   : tools.state != VideoRequest.idle
                   ? Padding(
@@ -1142,66 +1147,191 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Widget _activeControls(CallSession session, CallManager calls) {
+    final tools = _activeVideo(session) && !session.isGroupCall
+        ? calls.videoTools
+        : null;
+    if (tools == null) return _controlButtons(session, calls, null);
+    return ListenableBuilder(
+      listenable: tools,
+      builder: (_, _) => _controlButtons(session, calls, tools),
+    );
+  }
+
+  Widget _controlButtons(
+    CallSession session,
+    CallManager calls,
+    DirectVideoTools? tools,
+  ) {
     final video = session.callType == CallType.video;
-    return _ControlDock(
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 10,
-        runSpacing: 10,
-        children: [
-          _round(
-            session.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            session.isMuted ? Colors.white : _CallPalette.buttonIdle,
-            session.isMuted ? _CallPalette.ground : Colors.white,
-            label: session.isMuted ? context.l10n.unmute : context.l10n.mute,
-            onTap: calls.toggleMute,
-            haptic: true,
-            toggled: session.isMuted,
-          ),
-          if (video)
-            _round(
-              session.isCameraEnabled
-                  ? Icons.videocam_rounded
-                  : Icons.videocam_off_rounded,
-              session.isCameraEnabled ? _CallPalette.buttonIdle : Colors.white,
-              session.isCameraEnabled ? Colors.white : _CallPalette.ground,
-              label: context.l10n.camera,
-              onTap: calls.toggleCamera,
-              haptic: true,
-              toggled: session.isCameraEnabled,
+    final buttons = <Widget>[
+      _round(
+        session.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+        session.isMuted ? Colors.white : _CallPalette.buttonIdle,
+        session.isMuted ? _CallPalette.ground : Colors.white,
+        compact: tools != null,
+        label: session.isMuted ? context.l10n.unmute : context.l10n.mute,
+        onTap: calls.toggleMute,
+        haptic: true,
+        toggled: session.isMuted,
+      ),
+      if (video)
+        _round(
+          session.isCameraEnabled
+              ? Icons.videocam_rounded
+              : Icons.videocam_off_rounded,
+          session.isCameraEnabled ? _CallPalette.buttonIdle : Colors.white,
+          session.isCameraEnabled ? Colors.white : _CallPalette.ground,
+          compact: tools != null,
+          label: context.l10n.camera,
+          onTap: calls.toggleCamera,
+          haptic: true,
+          toggled: session.isCameraEnabled,
+        ),
+      if (video)
+        _round(
+          Icons.cameraswitch_outlined,
+          _CallPalette.buttonIdle,
+          Colors.white,
+          compact: tools != null,
+          label: context.l10n.flip_camera,
+          onTap: session.isCameraEnabled && calls.videoTools?.sharing != true
+              ? calls.switchCamera
+              : null,
+          haptic: true,
+        ),
+      _round(
+        Icons.volume_up_rounded,
+        session.isSpeakerOn ? Colors.white : _CallPalette.buttonIdle,
+        session.isSpeakerOn ? _CallPalette.ground : Colors.white,
+        compact: tools != null,
+        label: context.l10n.speaker,
+        onTap: calls.toggleSpeaker,
+        haptic: true,
+        toggled: session.isSpeakerOn,
+      ),
+      if (tools != null)
+        _round(
+          _toolsOpen
+              ? Icons.keyboard_arrow_down_rounded
+              : Icons.more_horiz_rounded,
+          _toolsOpen ? Colors.white : _CallPalette.buttonIdle,
+          _toolsOpen ? _CallPalette.ground : Colors.white,
+          compact: true,
+          label: context.l10n.cd_more,
+          onTap: _toggleTools,
+          toggled: _toolsOpen,
+        ),
+      _round(
+        Icons.call_end,
+        _CallPalette.danger,
+        Colors.white,
+        compact: tools != null,
+        label: context.l10n.end_call,
+        onTap: calls.endCall,
+        haptic: true,
+      ),
+    ];
+    if (tools == null) {
+      return _ControlDock(
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 10,
+          runSpacing: 10,
+          children: buttons,
+        ),
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 400),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xEB161E26),
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              children: buttons,
             ),
-          if (video)
-            _round(
-              Icons.cameraswitch_outlined,
-              _CallPalette.buttonIdle,
-              Colors.white,
-              label: context.l10n.flip_camera,
-              onTap:
-                  session.isCameraEnabled && calls.videoTools?.sharing != true
-                  ? calls.switchCamera
-                  : null,
-              haptic: true,
-            ),
-          _round(
-            Icons.volume_up_rounded,
-            session.isSpeakerOn ? Colors.white : _CallPalette.buttonIdle,
-            session.isSpeakerOn ? _CallPalette.ground : Colors.white,
-            label: context.l10n.speaker,
-            onTap: calls.toggleSpeaker,
-            haptic: true,
-            toggled: session.isSpeakerOn,
           ),
-          _round(
-            Icons.call_end,
-            _CallPalette.danger,
-            Colors.white,
-            label: context.l10n.end_call,
-            onTap: calls.endCall,
-            haptic: true,
-          ),
-        ],
+        ),
       ),
     );
+  }
+
+  Widget _toolOverlay(CallSession session, DirectVideoTools tools) {
+    final viewport = MediaQuery.sizeOf(context);
+    final side = viewport.width < 340 ? 8.0 : 12.0;
+    final bottom = viewport.height < 400 ? 4.0 : 12.0;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(side, 0, side, bottom + 67 + 8),
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 170),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) => Transform.translate(
+              offset: Offset(0, 10 * (1 - value)),
+              child: Opacity(opacity: value, child: child),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: Material(
+                color: const Color(0xF51A222C),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(26),
+                  side: const BorderSide(color: Colors.white12),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(7),
+                  child: ListenableBuilder(
+                    listenable: tools,
+                    builder: (_, _) => _toolStrip(session, tools),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _toolStrip(CallSession session, DirectVideoTools tools) {
+    final ready = tools.canChange && !tools.sharing;
+    final camera = ready && session.isCameraEnabled;
+    return VideoToolStrip(
+      blurred: tools.blurred,
+      onBlur: camera
+          ? () => _selectTool(() => tools.changeBlur(!tools.blurred))
+          : null,
+      onShare: camera ? () => _selectTool(tools.shareScreen) : null,
+      onPictureInPicture: ready && session.isRemoteCameraEnabled
+          ? () => _selectTool(tools.pictureInPicture)
+          : null,
+    );
+  }
+
+  Future<void> _selectTool(Future<void> Function() action) async {
+    _toggleTools();
+    try {
+      await action();
+    } catch (_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.feature_failed)));
+      }
+    }
   }
 
   Widget _round(
@@ -1211,8 +1341,10 @@ class _CallScreenState extends State<CallScreen> {
     required String label,
     required FutureOr<void> Function()? onTap,
     bool haptic = false,
+    bool compact = false,
     bool? toggled,
   }) {
+    final size = Size.square(compact ? 49 : 56);
     final VoidCallback? press = onTap == null
         ? null
         : () {
@@ -1238,12 +1370,12 @@ class _CallScreenState extends State<CallScreen> {
             foregroundColor: fg,
             disabledBackgroundColor: bg.withValues(alpha: .08),
             disabledForegroundColor: Colors.white38,
-            fixedSize: const Size(56, 56),
-            minimumSize: const Size(56, 56),
-            maximumSize: const Size(56, 56),
+            fixedSize: size,
+            minimumSize: size,
+            maximumSize: size,
             padding: EdgeInsets.zero,
           ),
-          icon: Icon(icon, size: 26),
+          icon: Icon(icon, size: compact ? 24 : 26),
         ),
       ),
     );

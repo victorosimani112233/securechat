@@ -1,3 +1,4 @@
+import 'features/onboarding/release_notes.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:app_links/app_links.dart';
@@ -427,7 +428,31 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
           '/onboarding': (_) => const OnboardingScreen(),
           '/permissions': (_) => const PermissionWalkthroughScreen(),
           '/auth': (_) => const AuthScreen(),
-          '/': (_) => const MainShell(),
+          '/': (_) => ReleaseNotesGate(
+            onboarding: widget.container.onboardingRuntime?.service,
+            version: widget
+                .container
+                .diagnosticsRuntime
+                ?.reporter
+                .metadata
+                .versionName,
+            canPresent: () =>
+                _activeRoute == '/' &&
+                _canOfferShare &&
+                !_pendingCallOpen &&
+                _pendingIncomingCallId == null &&
+                _pendingNotificationConversationId == null &&
+                _pendingShortcut == null &&
+                _invite == null &&
+                (widget
+                        .container
+                        .mediaRuntime
+                        ?.calls
+                        .currentSession
+                        ?.isTerminal ??
+                    true),
+            child: const MainShell(),
+          ),
           '/profile': (_) => const ProfileCompletionScreen(),
           '/chat': (_) => const ChatScreen(),
           '/contacts': (_) => const ContactsScreen(),

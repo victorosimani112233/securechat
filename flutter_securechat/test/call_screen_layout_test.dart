@@ -48,6 +48,52 @@ void main() {
     await icons.load();
   });
 
+  for (final config in [
+    (width: 390.0, height: 844.0, scale: 1.0, lang: 'tr'),
+    (width: 320.0, height: 568.0, scale: 1.0, lang: 'en'),
+    (width: 568.0, height: 320.0, scale: 2.0, lang: 'de'),
+    (width: 360.0, height: 780.0, scale: 1.0, lang: 'ar'),
+  ]) {
+    testWidgets(
+      'video tools stay in the dock and keep hangup reachable ${config.lang}',
+      (tester) async {
+        final calls = await _mount(
+          tester,
+          _video.copyWith(peerName: 'Deniz'),
+          size: Size(config.width, config.height),
+          locale: Locale(config.lang),
+          scale: config.scale,
+          rtl: config.lang == 'ar',
+        );
+        final more = find.byIcon(Icons.more_horiz_rounded);
+        final end = find.byIcon(Icons.call_end);
+        final hangup = tester.getCenter(end);
+        expect(tester.getCenter(more).dy, hangup.dy);
+        await _screenshot(tester, '${config.lang}-closed');
+        await tester.tap(more);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 5));
+        expect(find.byIcon(Icons.blur_on_rounded), findsOneWidget);
+        expect(
+          find.byIcon(Icons.picture_in_picture_alt_rounded),
+          findsOneWidget,
+        );
+        expect(tester.getCenter(end), hangup);
+        expect(tester.takeException(), isNull);
+        await _screenshot(tester, '${config.lang}-expanded');
+        calls.media.videoTools.blurred = true;
+        await tester.pump(const Duration(seconds: 1));
+        await _screenshot(tester, '${config.lang}-selected');
+        await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byIcon(Icons.blur_on_rounded), findsNothing);
+        await tester.pump(const Duration(seconds: 5));
+        expect(end, findsNothing);
+      },
+    );
+  }
+
   testWidgets('hangup returns to the previous screen before session cleanup', (
     tester,
   ) async {
@@ -729,7 +775,7 @@ class _Calls implements CallManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Media implements MediaEngine {
+class _Media extends WebRtcMediaEngine {
   @override
   final localRenderer = RTCVideoRenderer();
   @override

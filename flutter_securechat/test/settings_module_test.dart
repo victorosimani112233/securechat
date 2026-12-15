@@ -1153,6 +1153,10 @@ class _FakeFullscreenController implements FullscreenController {
 
 class _TipOnboarding extends Fake implements OnboardingService {
   @override
+  bool hasSeenReleaseNotes = false;
+  @override
+  Future<void> markReleaseNotesSeen() async => hasSeenReleaseNotes = true;
+  @override
   bool hasSeenPhoneSharingTip = false;
   @override
   Future<void> markPhoneSharingTipSeen() async => hasSeenPhoneSharingTip = true;

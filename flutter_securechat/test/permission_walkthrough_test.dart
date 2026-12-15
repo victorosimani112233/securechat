@@ -122,6 +122,10 @@ void main() {
 class _MemoryOnboarding implements OnboardingService {
   var walkthroughSeen = false;
   @override
+  bool hasSeenReleaseNotes = false;
+  @override
+  Future<void> markReleaseNotesSeen() async => hasSeenReleaseNotes = true;
+  @override
   bool hasSeenPhoneSharingTip = false;
   @override
   Future<void> markPhoneSharingTipSeen() async => hasSeenPhoneSharingTip = true;

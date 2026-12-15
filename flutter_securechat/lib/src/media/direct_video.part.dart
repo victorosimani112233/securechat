@@ -287,7 +287,9 @@ class DirectVideoTools extends ChangeNotifier {
           unawaited(stopShare().catchError((Object _) {}));
         }
       };
-      _camera?.enabled = false;
+      // Android restarts only enabled capturers on activity resume. The
+      // sender already carries the screen, and the camera preview is detached.
+      if (!Platform.isAndroid) _camera?.enabled = false;
       // Rendering the shared screen inside itself creates an endless mirror.
       engine._localRenderer.srcObject = null;
     } finally {
@@ -313,9 +315,10 @@ class DirectVideoTools extends ChangeNotifier {
     try {
       if (pc != null) {
         final sender = await _sender(pc);
-        await sender.replaceTrack(_camera);
         if (pc != engine._peerConnection) return;
         _camera?.enabled = resumeCamera;
+        await sender.replaceTrack(_camera);
+        if (pc != engine._peerConnection) return;
         engine._localRenderer.srcObject = engine._localStream;
       }
     } finally {

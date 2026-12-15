@@ -102,6 +102,78 @@ abstract class AppLocalizations {
     Locale('tr'),
   ];
 
+  /// No description provided for @news_title.
+  ///
+  /// In en, this message translates to:
+  /// **'What’s new in this release'**
+  String get news_title;
+
+  /// No description provided for @news_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get news_done;
+
+  /// No description provided for @news_calls.
+  ///
+  /// In en, this message translates to:
+  /// **'Video call controls'**
+  String get news_calls;
+
+  /// No description provided for @news_calls_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Background blur, screen sharing and picture-in-picture are now in one menu.'**
+  String get news_calls_body;
+
+  /// No description provided for @news_photos.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo editing'**
+  String get news_photos;
+
+  /// No description provided for @news_photos_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop photos, add drawings or text and choose the quality before sending.'**
+  String get news_photos_body;
+
+  /// No description provided for @news_groups.
+  ///
+  /// In en, this message translates to:
+  /// **'Group events'**
+  String get news_groups;
+
+  /// No description provided for @news_groups_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Create events, track attendance and invite people to a group with a QR code.'**
+  String get news_groups_body;
+
+  /// No description provided for @news_privacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat privacy'**
+  String get news_privacy;
+
+  /// No description provided for @news_privacy_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a separate password for each chat and send videos that can be viewed once.'**
+  String get news_privacy_body;
+
+  /// No description provided for @news_notes.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes and reminders'**
+  String get news_notes;
+
+  /// No description provided for @news_notes_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Send messages to yourself or press and hold a message to set a reminder.'**
+  String get news_notes_body;
+
   /// No description provided for @personal_notes.
   ///
   /// In en, this message translates to:
@@ -317,6 +389,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Picture in picture'**
   String get pip_mode;
+
+  /// No description provided for @call_blur_short.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur'**
+  String get call_blur_short;
 
   /// No description provided for @call_blur.
   ///

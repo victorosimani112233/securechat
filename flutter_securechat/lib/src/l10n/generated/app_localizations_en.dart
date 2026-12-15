@@ -9,6 +9,47 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get news_title => 'What’s new in this release';
+
+  @override
+  String get news_done => 'Continue';
+
+  @override
+  String get news_calls => 'Video call controls';
+
+  @override
+  String get news_calls_body =>
+      'Background blur, screen sharing and picture-in-picture are now in one menu.';
+
+  @override
+  String get news_photos => 'Photo editing';
+
+  @override
+  String get news_photos_body =>
+      'Crop photos, add drawings or text and choose the quality before sending.';
+
+  @override
+  String get news_groups => 'Group events';
+
+  @override
+  String get news_groups_body =>
+      'Create events, track attendance and invite people to a group with a QR code.';
+
+  @override
+  String get news_privacy => 'Chat privacy';
+
+  @override
+  String get news_privacy_body =>
+      'Set a separate password for each chat and send videos that can be viewed once.';
+
+  @override
+  String get news_notes => 'Notes and reminders';
+
+  @override
+  String get news_notes_body =>
+      'Send messages to yourself or press and hold a message to set a reminder.';
+
+  @override
   String get personal_notes => 'Message myself';
 
   @override
@@ -116,6 +157,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pip_mode => 'Picture in picture';
+
+  @override
+  String get call_blur_short => 'Blur';
 
   @override
   String get call_blur => 'Blur background';

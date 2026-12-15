@@ -9,6 +9,47 @@ class AppLocalizationsDe extends AppLocalizations {
   AppLocalizationsDe([String locale = 'de']) : super(locale);
 
   @override
+  String get news_title => 'Neu in dieser Version';
+
+  @override
+  String get news_done => 'Weiter';
+
+  @override
+  String get news_calls => 'Videoanrufe';
+
+  @override
+  String get news_calls_body =>
+      'Hintergrundunschärfe, Bildschirmfreigabe und Bild-in-Bild sind jetzt in einem Menü verfügbar.';
+
+  @override
+  String get news_photos => 'Fotobearbeitung';
+
+  @override
+  String get news_photos_body =>
+      'Vor dem Senden können Sie Fotos zuschneiden, Zeichnungen oder Text ergänzen und die Qualität wählen.';
+
+  @override
+  String get news_groups => 'Gruppenveranstaltungen';
+
+  @override
+  String get news_groups_body =>
+      'Erstellen Sie Termine, sehen Sie Zusagen ein und laden Sie per QR-Code zur Gruppe ein.';
+
+  @override
+  String get news_privacy => 'Privatsphäre im Chat';
+
+  @override
+  String get news_privacy_body =>
+      'Legen Sie für jeden Chat ein eigenes Passwort fest und senden Sie Videos zur einmaligen Ansicht.';
+
+  @override
+  String get news_notes => 'Notizen und Erinnerungen';
+
+  @override
+  String get news_notes_body =>
+      'Senden Sie sich selbst Nachrichten oder halten Sie eine Nachricht gedrückt, um eine Erinnerung einzurichten.';
+
+  @override
   String get personal_notes => 'Nachricht an mich';
 
   @override
@@ -115,6 +156,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get pip_mode => 'Bild im Bild';
+
+  @override
+  String get call_blur_short => 'Unschärfe';
 
   @override
   String get call_blur => 'Hintergrund weichzeichnen';

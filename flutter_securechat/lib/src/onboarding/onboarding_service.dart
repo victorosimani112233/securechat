@@ -5,7 +5,14 @@ class OnboardingService {
   static const _introKey = 'onboarding_intro_seen_v1';
   static const _permissionsKey = 'permission_walkthrough_seen_v1';
   static const _phoneSharingTipKey = 'phone_sharing_tip_seen_v1';
+  // Change only when the release notes change, independently of platform builds.
+  static const _newsKey = 'release_notes_video_tools_v2';
   final SecureChatDatabase _database;
+
+  bool get hasSeenReleaseNotes =>
+      _database.cryptoState.getNow(_newsKey) == 'true';
+  Future<void> markReleaseNotesSeen() =>
+      _database.cryptoState.put(_newsKey, 'true');
 
   bool get hasSeenPhoneSharingTip =>
       _database.cryptoState.getNow(_phoneSharingTipKey) == 'true';

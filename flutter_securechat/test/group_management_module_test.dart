@@ -43,6 +43,57 @@ void main() {
       expect(await f.groups.invitedGroup(link.token), isNull);
     },
   );
+  test('third participant joins only after explicit admin approval', () async {
+    final admin = await _fixture();
+    addTearDown(admin.close);
+    // A joining device has no local group until it receives CREATE.
+    final third = await _fixture(userId: 'guest');
+    addTearDown(third.close);
+    await third.database.conversations.delete('g1');
+    final receiver = IncomingMessageHandler(
+      signaling: third.signaling,
+      crypto: third.crypto,
+      database: third.database,
+      session: third.session,
+    )..start();
+    addTearDown(receiver.close);
+    final link = await admin.groups.issueInvite('g1');
+    final scan = GroupInvite.parse(link.uri.toString())!;
+    final request = MessageEntity(
+      id: 'guest-request',
+      conversationId: 'guest',
+      senderId: 'guest',
+      content: scan.request,
+      contentType: StorageMessageContentType.text,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      status: StorageMessageStatus.delivered,
+      isOutgoing: false,
+    );
+    await admin.database.messages.insert(request);
+    await expectLater(
+      admin.groups.approveInvite(scan.token, request.id, 'other'),
+      throwsA(isA<GroupManagementException>()),
+    );
+    expect(
+      (await admin.database.conversations.getById('g1'))!.groupMembers,
+      'me,member',
+    );
+    expect(await third.database.conversations.getById('g1'), isNull);
+    await admin.groups.approveInvite(scan.token, request.id, 'guest');
+    final controls = await _outboundControls(admin, action: 'CREATE');
+    final bootstrap = controls.singleWhere((s) => s.recipientId == 'guest');
+    third.signaling.addIncoming(bootstrap);
+    await _eventually(
+      () async =>
+          (await third.database.conversations.getById('g1'))?.groupMembers ==
+          'me,member,guest',
+    );
+    expect(
+      (await admin.database.conversations.getById('g1'))!.groupMembers,
+      'me,member,guest',
+    );
+  });
+
   test('announcement mode is delivered to members joining later', () async {
     final f = await _fixture();
     addTearDown(f.close);

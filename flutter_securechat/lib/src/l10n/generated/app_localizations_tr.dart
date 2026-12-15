@@ -9,6 +9,47 @@ class AppLocalizationsTr extends AppLocalizations {
   AppLocalizationsTr([String locale = 'tr']) : super(locale);
 
   @override
+  String get news_title => 'Bu sürümdeki yenilikler';
+
+  @override
+  String get news_done => 'Devam et';
+
+  @override
+  String get news_calls => 'Görüntülü arama araçları';
+
+  @override
+  String get news_calls_body =>
+      'Arka planı bulanıklaştırma, ekran paylaşımı ve küçük pencere seçenekleri artık aynı menüde.';
+
+  @override
+  String get news_photos => 'Fotoğraf düzenleme';
+
+  @override
+  String get news_photos_body =>
+      'Fotoğrafları göndermeden önce kırpabilir, üzerine çizim veya metin ekleyebilir ve kaliteyi seçebilirsiniz.';
+
+  @override
+  String get news_groups => 'Grup etkinlikleri';
+
+  @override
+  String get news_groups_body =>
+      'Etkinlik oluşturabilir, katılım durumunu görebilir ve QR koduyla gruba davet gönderebilirsiniz.';
+
+  @override
+  String get news_privacy => 'Sohbet gizliliği';
+
+  @override
+  String get news_privacy_body =>
+      'Her sohbet için ayrı parola belirleyebilir ve tek izlemelik video gönderebilirsiniz.';
+
+  @override
+  String get news_notes => 'Notlar ve hatırlatıcılar';
+
+  @override
+  String get news_notes_body =>
+      'Kendinize mesaj gönderebilir veya bir mesaja basılı tutarak hatırlatıcı kurabilirsiniz.';
+
+  @override
   String get personal_notes => 'Kendime mesaj';
 
   @override
@@ -116,6 +157,9 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get pip_mode => 'Küçük pencere';
+
+  @override
+  String get call_blur_short => 'Bulanıklık';
 
   @override
   String get call_blur => 'Arka planı bulanıklaştır';

@@ -6,10 +6,10 @@ Linux uzerinde statik sozlesmeyi kanitlar; Xcode derlemesi yerine gecmez.
 ## Sonuc
 
 - Statik readiness: **PASS**
-- Dart native method sayisi: 46
-- iOS method eslesmesi: 44/44
-- Android method eslesmesi: 38/38
-- Kayitli iOS plugin sayisi: 13
+- Dart native method sayisi: 52
+- iOS method eslesmesi: 48/48
+- Android method eslesmesi: 43/43
+- Kayitli iOS plugin sayisi: 15
 - Minimum deployment target: iOS 15.0
 
 ## Gizlilik kararlari
@@ -39,6 +39,7 @@ Linux uzerinde statik sozlesmeyi kanitlar; Xcode derlemesi yerine gecmez.
 
 ## Kayitli pluginler
 
+- `AppLinksIosPlugin`
 - `AudioSessionPlugin`
 - `ConnectivityPlusPlugin`
 - `FLTFirebaseCorePlugin`
@@ -51,6 +52,7 @@ Linux uzerinde statik sozlesmeyi kanitlar; Xcode derlemesi yerine gecmez.
 - `IntegrationTestPlugin`
 - `JustAudioPlugin`
 - `RecordIosPlugin`
+- `VideoPlayerPlugin`
 - `WorkmanagerPlugin`
 
 ## Resmi Apple dayanaklari
