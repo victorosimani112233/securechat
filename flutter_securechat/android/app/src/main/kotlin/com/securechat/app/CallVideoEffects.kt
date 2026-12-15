@@ -1,5 +1,7 @@
 package com.securechat.app
 
+import android.graphics.Bitmap
+import android.os.SystemClock
 import com.cloudwebrtc.webrtc.video.LocalVideoTrack
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmentation
@@ -7,7 +9,7 @@ import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
 import org.webrtc.JavaI420Buffer
 import org.webrtc.VideoFrame
 import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicBoolean
+
 
 class CallVideoEffects {
     private var camera: LocalVideoTrack? = null
@@ -38,14 +40,21 @@ class CallVideoEffects {
 
 private class BackgroundBlur : LocalVideoTrack.ExternalVideoFrameProcessing {
     private val segmenter = Segmentation.getClient(SelfieSegmenterOptions.Builder()
-        .setDetectorMode(SelfieSegmenterOptions.STREAM_MODE).build())
-    private val processing = AtomicBoolean()
+        .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
+        .enableRawSizeMask()
+        .build())
+    private var processing = false
+    private var closed = false
+    private var nextFrameMs = 0L
     private data class Mask(val width:Int, val height:Int, val confidence:FloatArray)
     @Volatile private var mask:Mask? = null
     private var lastOutput:VideoFrame? = null
 
+    @Synchronized
     fun close() {
-        segmenter.close()
+        if (closed) return
+        closed = true
+        if (!processing) segmenter.close()
         lastOutput?.release()
         lastOutput = null
     }
@@ -53,9 +62,7 @@ private class BackgroundBlur : LocalVideoTrack.ExternalVideoFrameProcessing {
     override fun onFrame(frame:VideoFrame):VideoFrame {
         val input = frame.buffer.toI420() ?: return frame
         try {
-            if (processing.compareAndSet(false,true)) {
-                runCatching { segment(input,frame.rotation) }.onFailure { processing.set(false) }
-            }
+            segment(input, frame.rotation)
             val out = JavaI420Buffer.allocate(input.width,input.height)
             val current = mask
             blurPlane(input.dataY,input.strideY,out.dataY,out.strideY,input.width,input.height,current,frame.rotation)
@@ -72,28 +79,45 @@ private class BackgroundBlur : LocalVideoTrack.ExternalVideoFrameProcessing {
         }
     }
 
-    private fun segment(input:VideoFrame.I420Buffer, rotation:Int) {
-        val w = input.width and -2
-        val h = input.height and -2
-        val bytes = ByteArray(w*h*3/2)
-        val y = input.dataY
-        for(row in 0 until h) {
-            y.position(row*input.strideY)
-            y.get(bytes,row*w,w)
+    // Native segmentation aborts the whole process on an empty ImageFrame.
+    // Send one independently owned, upright bitmap at a time. Never close the
+    // segmenter or release its input while the native task is still running.
+    @Synchronized
+    private fun segment(input: VideoFrame.I420Buffer, rotation: Int) {
+        val now = SystemClock.elapsedRealtime()
+        if (closed || processing || now < nextFrameMs) return
+        nextFrameMs = now + 100
+        val size = SegmentationFrame.SIZE
+        val pixels = SegmentationFrame.pixels(
+            input.width, input.height, rotation,
+            input.dataY, input.strideY, input.dataU, input.strideU, input.dataV, input.strideV
+        )
+        val bitmap = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+        processing = true
+        try {
+            segmenter.process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener { task ->
+                try {
+                    mask = if (task.isSuccessful) {
+                        val result = task.result
+                        val values = FloatArray(result.width * result.height)
+                        result.buffer.asFloatBuffer().get(values)
+                        Mask(result.width, result.height, values)
+                    } else null
+                } finally {
+                    finish(bitmap)
+                }
+            }
+        } catch (_: RuntimeException) {
+            mask = null
+            finish(bitmap)
         }
-        val u = input.dataU
-        val v = input.dataV
-        var offset = w*h
-        for(row in 0 until h/2) for(x in 0 until w/2) {
-            bytes[offset++] = v[row*input.strideV+x]
-            bytes[offset++] = u[row*input.strideU+x]
-        }
-        val image = InputImage.fromByteArray(bytes,w,h,rotation,InputImage.IMAGE_FORMAT_NV21)
-        segmenter.process(image).addOnSuccessListener {
-            val values = FloatArray(it.width*it.height)
-            it.buffer.asFloatBuffer().get(values)
-            mask=Mask(it.width,it.height,values)
-        }.addOnCompleteListener { processing.set(false) }
+    }
+
+    @Synchronized
+    private fun finish(bitmap: Bitmap) {
+        bitmap.recycle()
+        processing = false
+        if (closed) segmenter.close()
     }
 
     // A sliding box filter keeps per-pixel cost independent of the radius.

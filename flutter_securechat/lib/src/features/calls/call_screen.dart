@@ -355,9 +355,17 @@ class _CallScreenState extends State<CallScreen> {
       final incoming = tools.state == VideoRequest.incoming;
       return SafeArea(
         child: Align(
-          alignment: incoming ? Alignment.center : Alignment.topLeft,
+          alignment: incoming
+              ? Alignment.center
+              : AlignmentDirectional.topStart,
           child: Padding(
-            padding: const EdgeInsets.all(8),
+            // Keep the system back action reachable above the video tools.
+            padding: EdgeInsets.fromLTRB(
+              8,
+              incoming || !visible ? 8 : 68,
+              8,
+              8,
+            ),
             child: Material(
               color: Colors.black87,
               shape: RoundedRectangleBorder(
