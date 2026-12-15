@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'invite_dialog.dart';
 
 import '../../contacts/contact_service.dart';
 import '../../core/models.dart';
@@ -163,6 +164,12 @@ class _GroupInfoBody extends StatelessWidget {
                     },
             ),
             const Divider(),
+            if (isAdmin)
+              ListTile(
+                leading: const Icon(Icons.qr_code),
+                title: Text(context.l10n.group_link),
+                onTap: () => showGroupInvite(context, group.id),
+              ),
             SwitchListTile(
               secondary: const Icon(Icons.campaign_outlined),
               title: Text(context.l10n.group_admin_only),
@@ -199,6 +206,8 @@ class _GroupInfoBody extends StatelessWidget {
               value: group.isLocked,
               onChanged: (value) => _setLocked(context, value),
             ),
+            if (group.isLocked)
+              ChangeChatPasswordTile(group.id, group.peerName),
             if (isAdmin)
               ListTile(
                 leading: const Icon(Icons.history),

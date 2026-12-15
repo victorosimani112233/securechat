@@ -8,6 +8,17 @@ import XCTest
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+  func testLauncherActionsUseOnlyPublicDestinations() throws {
+    let shortcuts = try XCTUnwrap(
+      Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: Any]]
+    )
+    XCTAssertEqual(shortcuts.compactMap { $0["UIApplicationShortcutItemType"] as? String },
+                   ["com.elcim.chat", "com.elcim.notes", "com.elcim.calls"])
+    for shortcut in shortcuts {
+      XCTAssertNil(shortcut["UIApplicationShortcutItemUserInfo"])
+    }
+  }
+
   func testIconBadgeReconcilesColdAlertsWithLocalMessagesAndMissedCalls() {
     var badge = IconBadgeState()
     badge.reconcile(owner: "a", count: 1, known: [], asOf: 100_000_000)

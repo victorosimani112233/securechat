@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
+import 'photo_editor.dart';
 import '../../media/media_attachment.dart';
 import '../../widgets/local_image_view.dart';
 
@@ -9,11 +10,15 @@ class MediaSendRequest {
     required this.attachments,
     required this.caption,
     required this.isViewOnce,
+    this.edits = const {},
+    this.quality = PhotoQuality.standard,
   });
 
   final List<MediaAttachment> attachments;
   final String caption;
   final bool isViewOnce;
+  final Map<int, PhotoEdits> edits;
+  final PhotoQuality quality;
 }
 
 class MediaPreviewScreen extends StatefulWidget {
@@ -38,6 +43,8 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
   final _caption = TextEditingController();
   final _page = PageController();
   var _currentPage = 0;
+  final _edits = <int, PhotoEdits>{};
+  var _quality = PhotoQuality.standard;
   var _submitted = false;
   late var _viewOnce = widget.initialViewOnce && _viewOnceAllowed;
 
@@ -60,6 +67,56 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
+        actions: [
+          if (widget.attachments[_currentPage].isImage) ...[
+            if (widget.attachments[_currentPage].mimeType != 'image/gif')
+              IconButton(
+                tooltip: context.l10n.edit_photo,
+                icon: Icon(
+                  _edits.containsKey(_currentPage)
+                      ? Icons.edit_note
+                      : Icons.edit_outlined,
+                ),
+                onPressed: () async {
+                  final index = _currentPage;
+                  final result = await Navigator.push<PhotoEdits>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          PhotoEditor(widget.attachments[index], _edits[index]),
+                    ),
+                  );
+                  if (mounted && result != null)
+                    setState(() => _edits[index] = result);
+                },
+              ),
+            PopupMenuButton<PhotoQuality>(
+              tooltip: context.l10n.photo_quality,
+              initialValue: _quality,
+              icon: Icon(switch (_quality) {
+                PhotoQuality.standard => Icons.sd,
+                PhotoQuality.hd => Icons.hd,
+                PhotoQuality.original => Icons.high_quality,
+              }),
+              onSelected: (q) => setState(() => _quality = q),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: PhotoQuality.standard,
+                  child: Text(context.l10n.photo_standard),
+                ),
+                const PopupMenuItem(value: PhotoQuality.hd, child: Text('HD')),
+                PopupMenuItem(
+                  value: PhotoQuality.original,
+                  child: Text(context.l10n.photo_original),
+                ),
+                PopupMenuItem(
+                  enabled: false,
+                  child: Text(context.l10n.photo_privacy),
+                ),
+              ],
+            ),
+          ],
+        ],
         title: widget.recipient != null
             ? Text(widget.recipient!)
             : widget.attachments.length > 1
@@ -75,8 +132,13 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
                 controller: _page,
                 itemCount: widget.attachments.length,
                 onPageChanged: (value) => setState(() => _currentPage = value),
-                itemBuilder: (context, index) =>
-                    _PreviewContent(attachment: widget.attachments[index]),
+                itemBuilder: (context, index) => _edits[index] != null
+                    ? EditedPhotoPreview(
+                        widget.attachments[index].path,
+                        _edits[index]!,
+                        key: ValueKey(index),
+                      )
+                    : _PreviewContent(attachment: widget.attachments[index]),
               ),
             ),
             if (widget.attachments.length > 1)
@@ -190,6 +252,8 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
                               context,
                               MediaSendRequest(
                                 attachments: widget.attachments,
+                                edits: _edits,
+                                quality: _quality,
                                 caption: _caption.text.trim(),
                                 isViewOnce: _viewOnce && _viewOnceAllowed,
                               ),

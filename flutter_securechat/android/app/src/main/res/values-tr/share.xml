@@ -1,3 +1,7 @@
 <resources>
     <string name="share_import_failed">Seçim içe aktarılamadı. En fazla 10 dosya paylaşabilirsiniz (dosya başına 100 MiB, toplam 200 MiB).</string>
+    <string name="screen_sharing">Ekranınız paylaşılıyor</string>
+    <string name="shortcut_chat">Yeni sohbet</string>
+    <string name="shortcut_notes">Kendime mesaj</string>
+    <string name="shortcut_calls">Aramalar</string>
 </resources>

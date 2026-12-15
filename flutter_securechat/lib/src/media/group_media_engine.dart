@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/session_store.dart';
 import 'dart:typed_data';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -65,9 +66,12 @@ abstract interface class GroupMediaEngine {
 }
 
 class WebRtcGroupMediaEngine implements GroupMediaEngine {
-  WebRtcGroupMediaEngine({AsyncOperationFailureHandler? onAsyncFailure})
-    : _onAsyncFailure = onAsyncFailure;
+  WebRtcGroupMediaEngine({
+    this.settings,
+    AsyncOperationFailureHandler? onAsyncFailure,
+  }) : _onAsyncFailure = onAsyncFailure;
 
+  final SessionStore? settings;
   final AsyncOperationFailureHandler? _onAsyncFailure;
   final _peerStates = StreamController<GroupPeerState>.broadcast();
   final _localRenderer = RTCVideoRenderer();
@@ -204,18 +208,9 @@ class WebRtcGroupMediaEngine implements GroupMediaEngine {
     }
     final audioSynced = await prepareIosCallAudioEngine();
     _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': {
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-      },
+      'audio': callAudioConstraints(settings?.callNoiseFilter ?? true),
       'video': video
-          ? {
-              'facingMode': 'user',
-              'width': {'ideal': 960},
-              'height': {'ideal': 540},
-              'frameRate': {'ideal': 24, 'max': 30},
-            }
+          ? callVideoConstraints(settings?.callDataSaver ?? false, group: true)
           : false,
     });
     _localRenderer.srcObject = _localStream;

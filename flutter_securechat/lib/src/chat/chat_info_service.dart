@@ -1,3 +1,4 @@
+import '../core/models.dart' show isPersonalNotes;
 import '../core/signal_message.dart';
 import '../l10n/service_strings.dart';
 import '../services/crypto_service.dart';
@@ -105,6 +106,7 @@ class ChatInfoService {
       outgoing: true,
       status: StorageMessageStatus.read,
     );
+    if (isPersonalNotes(conversation.id)) return;
     final recipients = conversation.isGroup
         ? conversation.groupMembers
                   ?.split(',')

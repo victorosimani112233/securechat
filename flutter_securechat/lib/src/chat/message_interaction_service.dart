@@ -1,14 +1,15 @@
 import 'dart:convert';
 
+import '../core/models.dart' show isPersonalNotes;
 import '../core/signal_message.dart';
 import '../services/crypto_service.dart';
 import '../services/session_store.dart';
 import '../services/signaling_service.dart';
 import '../storage/secure_chat_database.dart';
 import '../storage/storage_entities.dart';
-import 'private_chat_control.dart';
-import 'message_reactions.dart';
 import 'conversation_preview.dart';
+import 'message_reactions.dart';
+import 'private_chat_control.dart';
 
 export 'message_reactions.dart'
     show parseReactions, allowedMessageReactions, isValidMessageReaction;
@@ -241,6 +242,10 @@ class MessageInteractionService {
     SignalMessage Function(String recipient) build, {
     void Function()? onSent,
   }) async {
+    if (isPersonalNotes(context.conversation.id)) {
+      onSent?.call();
+      return true;
+    }
     final recipients = context.conversation.isGroup
         ? _csv(
             context.conversation.groupMembers,

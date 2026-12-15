@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
+import '../services/app_container.dart';
 import '../security/chat_lock_credential_service.dart';
 
 Future<String?> showCreateChatPasswordDialog(BuildContext context) =>
@@ -198,4 +199,40 @@ class _VerifyChatPasswordDialogState extends State<_VerifyChatPasswordDialog> {
       ),
     ],
   );
+}
+
+class ChangeChatPasswordTile extends StatelessWidget {
+  const ChangeChatPasswordTile(this.id, this.name, {super.key});
+  final String id;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final container = AppContainerScope.of(context);
+    final credentials = container.chatAccessRuntime.credentials;
+    if (credentials == null) return const SizedBox.shrink();
+    return ListTile(
+      leading: const Icon(Icons.password),
+      title: Text(context.l10n.change_chat_password),
+      onTap: () async {
+        final epoch = container.session.sessionEpoch;
+        final valid = await showVerifyChatPasswordDialog(
+          context,
+          chatName: name,
+          verify: (password) => credentials.verifyPassword(id, password),
+        );
+        if (!valid || !context.mounted) return;
+        final password = await showCreateChatPasswordDialog(context);
+        if (password == null || container.session.sessionEpoch != epoch) return;
+        try {
+          await credentials.setPassword(id, password);
+        } catch (_) {
+          if (context.mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(context.l10n.chat_lock_update_failed)),
+            );
+        }
+      },
+    );
+  }
 }

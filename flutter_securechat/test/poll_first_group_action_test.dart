@@ -123,6 +123,13 @@ void main() {
         for (final peer in [alice, bob]) {
           expect((await peer.poll(received.id)).votes, isEmpty);
         }
+        expect(await alice.polls.closePoll(received.id), isFalse);
+        expect(await bob.polls.closePoll(received.id), isTrue);
+        await bob.deliverTo(alice);
+        for (final peer in [alice, bob]) {
+          expect((await peer.poll(received.id)).closed, isTrue);
+          expect(await peer.polls.vote(received.id, 0), isFalse);
+        }
       },
     );
   }

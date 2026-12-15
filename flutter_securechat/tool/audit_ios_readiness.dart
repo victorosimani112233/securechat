@@ -4,6 +4,7 @@ const dartBridgeSources = [
   'lib/src/platform/native_bridge.dart',
   'lib/src/media/native_call_integration.dart',
   'lib/src/media/media_engine.dart',
+  'lib/src/media/direct_video.part.dart',
   'lib/src/media/call_tone_service.dart',
   'lib/src/diagnostics/crash_reporter.dart',
   'lib/src/storage/legacy_room_importer.dart',
@@ -18,6 +19,8 @@ const dartBridgeSources = [
 ];
 
 const _androidOnlyMethods = {
+  'startProjection',
+  'stopProjection',
   'getSystemCallHistoryEnabled',
   'setSystemCallHistoryEnabled',
   'exportLegacyRoomDatabase',

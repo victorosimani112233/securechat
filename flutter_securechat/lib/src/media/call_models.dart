@@ -105,6 +105,7 @@ class CallSession {
   }.contains(state);
 
   CallSession copyWith({
+    CallType? callType,
     String? peerId,
     String? peerName,
     bool? hasDeviceContactName,
@@ -128,7 +129,7 @@ class CallSession {
         (this.hasDeviceContactName &&
             (peerId == null || peerId == this.peerId) &&
             (peerName == null || peerName == this.peerName)),
-    callType: callType,
+    callType: callType ?? this.callType,
     direction: direction,
     state: state ?? this.state,
     createdAt: createdAt,

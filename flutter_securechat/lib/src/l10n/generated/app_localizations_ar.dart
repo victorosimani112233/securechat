@@ -9,6 +9,138 @@ class AppLocalizationsAr extends AppLocalizations {
   AppLocalizationsAr([String locale = 'ar']) : super(locale);
 
   @override
+  String get personal_notes => 'مراسلة نفسي';
+
+  @override
+  String get jump_date => 'انتقل إلى التاريخ';
+
+  @override
+  String get no_messages_date => 'لا رسائل في هذا التاريخ';
+
+  @override
+  String get search_filters => 'عوامل تصفية البحث';
+
+  @override
+  String get filter_person => 'المرسل';
+
+  @override
+  String get filter_direct => 'فردي';
+
+  @override
+  String get remind_me => 'ذكّرني';
+
+  @override
+  String get reminder_body => 'راجع الرسالة المحفوظة';
+
+  @override
+  String get reminder_done => 'تم ضبط التذكير';
+
+  @override
+  String get reminder_failed => 'تحقق من إذن الإشعارات والوقت';
+
+  @override
+  String get photo_quality => 'جودة الصورة';
+
+  @override
+  String get photo_original => 'الحجم الأصلي';
+
+  @override
+  String get photo_standard => 'قياسي';
+
+  @override
+  String get edit_photo => 'تعديل الصورة';
+
+  @override
+  String get photo_crop => 'اقتصاص';
+
+  @override
+  String get photo_draw => 'رسم';
+
+  @override
+  String get photo_text => 'إضافة نص';
+
+  @override
+  String get photo_error => 'تعذر إعداد الصورة';
+
+  @override
+  String get photo_privacy => 'ستتم إزالة بيانات الموقع';
+
+  @override
+  String get poll_end => 'إنهاء الاستطلاع';
+
+  @override
+  String get poll_ended => 'انتهى الاستطلاع';
+
+  @override
+  String get poll_deadline => 'وقت الانتهاء';
+
+  @override
+  String get group_event => 'حدث المجموعة';
+
+  @override
+  String get event_start => 'تاريخ الحدث';
+
+  @override
+  String get event_yes => 'سأحضر';
+
+  @override
+  String get event_no => 'لن أحضر';
+
+  @override
+  String get event_maybe => 'ربما';
+
+  @override
+  String get group_link => 'رابط الدعوة ورمز QR';
+
+  @override
+  String get join_link => 'الانضمام برابط';
+
+  @override
+  String get invite_invalid => 'الدعوة غير صالحة أو منتهية';
+
+  @override
+  String get invite_request => 'طلب الانضمام';
+
+  @override
+  String get invite_review => 'قبول طلب الانضمام';
+
+  @override
+  String get invite_info => 'صالحة لمدة 24 ساعة وتتطلب موافقة المشرف';
+
+  @override
+  String get screen_share => 'مشاركة الشاشة';
+
+  @override
+  String get stop_screen => 'إيقاف المشاركة';
+
+  @override
+  String get pip_mode => 'صورة داخل صورة';
+
+  @override
+  String get call_blur => 'تمويه الخلفية';
+
+  @override
+  String get data_saver => 'توفير البيانات';
+
+  @override
+  String get noise_filter => 'قمع الضوضاء';
+
+  @override
+  String get ask_video => 'التبديل إلى الفيديو';
+
+  @override
+  String get video_consent => 'هل تريد تشغيل الكاميرا والتحويل إلى الفيديو؟';
+
+  @override
+  String get video_pending => 'بانتظار الرد';
+
+  @override
+  String get feature_failed => 'تعذر إكمال العملية';
+
+  @override
+  String get change_chat_password => 'تغيير كلمة مرور المحادثة';
+
+  @override
   String get hide_keyboard => 'إخفاء لوحة المفاتيح';
 
   @override
@@ -2444,7 +2576,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get view_once_only_photo_or_text =>
-      'يمكن إرسال الصور والملفات النصية فقط للعرض لمرة واحدة.';
+      'العرض مرة واحدة للصور وMP4 وMOV والنص العادي';
 
   @override
   String get recipient_no_results => 'لا توجد جهات اتصال مطابقة';

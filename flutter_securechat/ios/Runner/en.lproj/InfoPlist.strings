@@ -5,3 +5,9 @@
 "NSLocationWhenInUseUsageDescription" = "ELÇİM does not use or collect your location. This description exists only because a system component that reads the network connection state references the location API; the app never asks for location permission.";
 "NSMicrophoneUsageDescription" = "Microphone access is needed to record voice messages and to make voice and video calls.";
 "NSPhotoLibraryUsageDescription" = "Photo library access is needed to send photos and videos.";
+
+"shortcut_chat" = "New chat";
+
+"shortcut_notes" = "Message myself";
+
+"shortcut_calls" = "Calls";

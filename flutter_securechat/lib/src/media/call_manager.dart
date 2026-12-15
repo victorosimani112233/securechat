@@ -103,6 +103,17 @@ class CallManager {
       onError: _reportSignalStreamFailure,
     );
     _mediaSubscription = media.connectionStates.listen(_handleMediaState);
+    videoTools?.onVideoReady = () {
+      final session = _current;
+      if (session == null || session.isGroupCall || session.isTerminal) return;
+      _setSession(
+        session.copyWith(
+          callType: CallType.video,
+          isCameraEnabled: true,
+          isRemoteCameraEnabled: true,
+        ),
+      );
+    };
     _nativeSubscription = nativeCalls?.actions.listen(_handleNativeAction);
     _groupMediaSubscription = groupMedia?.peerStates.listen(
       _handleGroupPeerState,
@@ -582,6 +593,7 @@ class CallManager {
 
   CallSession? get currentSession => _current;
   CallSession? get secondarySession => _secondary;
+
   MediaEngine get media => _media;
   GroupMediaEngine? get groupMedia => _groupMedia;
 
@@ -595,9 +607,7 @@ class CallManager {
     final finishing = _finishingCall;
     if (finishing != null) {
       await finishing;
-      _trace(
-        'outgoing prior-call-closed ms=${setupClock.elapsedMilliseconds}',
-      );
+      _trace('outgoing prior-call-closed ms=${setupClock.elapsedMilliseconds}');
     }
     if (_disposed) return false;
     final userId = _requireUserId();
@@ -642,7 +652,9 @@ class CallManager {
         );
     final iceFuture = _iceServers
         .fetch()
-        .then<({List<IceServerConfig>? servers, Object? error, StackTrace? stack})>(
+        .then<
+          ({List<IceServerConfig>? servers, Object? error, StackTrace? stack})
+        >(
           (servers) {
             if (_isLiveSession(session.callId)) {
               _trace(
@@ -1136,6 +1148,14 @@ class CallManager {
         session.callType != CallType.video)
       return;
     final enabled = !session.isCameraEnabled;
+    if (!session.isGroupCall) {
+      final tools = videoTools;
+      if (tools != null && !tools.canChange) return;
+      if (!enabled && tools?.sharing == true) {
+        await tools?.stopShare(resumeCamera: false);
+        if (!_isLiveSession(session.callId)) return;
+      }
+    }
     if (session.isGroupCall) {
       await _groupMedia?.setCameraEnabled(enabled);
     } else {
@@ -1291,9 +1311,7 @@ class CallManager {
     final finishing = _finishingCall;
     if (finishing != null) {
       await finishing;
-      _trace(
-        'offer prior-call-closed ms=${offerClock.elapsedMilliseconds}',
-      );
+      _trace('offer prior-call-closed ms=${offerClock.elapsedMilliseconds}');
     }
     if (_disposed) return;
     _trace('offer received ms=${offerClock.elapsedMilliseconds}');
@@ -1395,9 +1413,7 @@ class CallManager {
     _pendingOffer = signal.sdp;
     _pendingIce.clear();
     _setSession(incoming);
-    _trace(
-      'reporting ring to the system ms=${offerClock.elapsedMilliseconds}',
-    );
+    _trace('reporting ring to the system ms=${offerClock.elapsedMilliseconds}');
     _incomingNativeReport = _reportIncomingSession(incoming);
     await _incomingNativeReport;
     if (!_isLiveSession(incoming.callId)) return;
@@ -1410,9 +1426,7 @@ class CallManager {
       offerRef: ref,
     );
     if (!_isLiveSession(incoming.callId)) return;
-    _trace(
-      'RINGING sent ok=$ringingSent ms=${offerClock.elapsedMilliseconds}',
-    );
+    _trace('RINGING sent ok=$ringingSent ms=${offerClock.elapsedMilliseconds}');
     _applyEarlyNativeDecision(incoming);
     _startRingTimeout();
   }
@@ -1441,12 +1455,14 @@ class CallManager {
       return;
     }
     if (!_awaitingDirectAnswer(current) ||
-        _isBlocked?.call(signal.senderId) == true) return;
+        _isBlocked?.call(signal.senderId) == true)
+      return;
     // A replay from a completed incoming call must not interrupt a new dial.
     if (await _callLogs.getById(ref) != null ||
         !_isLiveSession(current.callId) ||
         !_awaitingDirectAnswer(_current!) ||
-        _cancelledOffers.containsKey((signal.senderId, ref))) return;
+        _cancelledOffers.containsKey((signal.senderId, ref)))
+      return;
 
     _rememberCancelledOffer(signal.senderId, ref);
     // Each caller created its own offer. End both references so a late offer,
@@ -1464,7 +1480,8 @@ class CallManager {
   }
 
   bool _awaitingDirectAnswer(CallSession session) =>
-      session.state == CallState.initiating || session.state == CallState.ringing;
+      session.state == CallState.initiating ||
+      session.state == CallState.ringing;
 
   Future<void> _dismissBlockedRing([String? ref]) async {
     try {
@@ -2666,5 +2683,12 @@ class CallManager {
     } else {
       _hasPendingOpenRequest = true;
     }
+  }
+}
+
+extension DirectVideoControls on CallManager {
+  DirectVideoTools? get videoTools {
+    final current = media;
+    return current is WebRtcMediaEngine ? current.videoTools : null;
   }
 }

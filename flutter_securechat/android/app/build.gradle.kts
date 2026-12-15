@@ -101,6 +101,8 @@ android {
 }
 
 dependencies {
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    implementation("io.github.webrtc-sdk:android:144.7559.09")
     // Keep Flutter integration_test's transitive runner aligned with androidTest.
     constraints {
         debugImplementation("androidx.test:runner:1.6.2")

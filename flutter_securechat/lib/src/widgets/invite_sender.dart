@@ -14,10 +14,11 @@ Future<void> sendInvite(
   BuildContext context, {
   String? phone,
   String? name,
+  String? groupLink,
 }) async {
   final l10n = context.l10n;
   final messenger = ScaffoldMessenger.of(context);
-  final text = l10n.invite_message(InviteLink.url);
+  final text = groupLink ?? l10n.invite_message(InviteLink.url);
   const bridge = NativeBridge();
   var channel = _InviteChannel.share;
   if (phone != null) {

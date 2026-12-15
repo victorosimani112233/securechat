@@ -317,11 +317,32 @@ class _MediaMessageContent extends StatelessWidget {
   }
 }
 
-class _PollMessageContent extends StatelessWidget {
-  const _PollMessageContent({required this.message, required this.onVote});
+class _PollMessageContent extends StatefulWidget {
+  const _PollMessageContent({
+    required this.message,
+    required this.onVote,
+    required this.memberLabel,
+  });
+  final String Function(String) memberLabel;
 
   final LocalMessage message;
   final ValueChanged<int> onVote;
+  @override
+  State<_PollMessageContent> createState() => _PollMessageContentState();
+}
+
+String _localDateTime(BuildContext context, DateTime time) =>
+    '${MaterialLocalizations.of(context).formatMediumDate(time.toLocal())} · ${TimeOfDay.fromDateTime(time.toLocal()).format(context)}';
+
+class _PollMessageContentState extends State<_PollMessageContent> {
+  Timer? _timer;
+  bool _closing = false;
+  LocalMessage get message => widget.message;
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -332,6 +353,12 @@ class _PollMessageContent extends StatelessWidget {
       return Text(context.l10n.poll_load_failed);
     }
     final userId = AppContainerScope.of(context).session.userId ?? '';
+    _timer?.cancel();
+    if (!poll.expired && poll.endsAt != null) {
+      _timer = Timer(poll.endsAt!.difference(DateTime.now()), () {
+        if (mounted) setState(() {});
+      });
+    }
     // Balon `primary` ile DOLU degil: giden balon %19 tonlu bir YUZEY.
     // Bu yuzden yazi rengi `onPrimary` olamaz — koyu temada `onPrimary` koyu
     // bir renktir ve koyu balon uzerinde siyah yazi olarak gorunuyordu
@@ -352,7 +379,9 @@ class _PollMessageContent extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                context.l10n.poll,
+                poll.eventAt == null
+                    ? context.l10n.poll
+                    : context.l10n.group_event,
                 style: TextStyle(
                   color: Theme.of(context).colorScheme.secondary,
                   fontWeight: FontWeight.bold,
@@ -365,6 +394,14 @@ class _PollMessageContent extends StatelessWidget {
             poll.question,
             style: TextStyle(color: foreground, fontWeight: FontWeight.w600),
           ),
+          if (poll.eventAt != null)
+            Text(_localDateTime(context, poll.eventAt!)),
+          if (poll.expired)
+            Text(context.l10n.poll_ended)
+          else if (poll.endsAt != null && poll.eventAt == null)
+            Text(
+              '${context.l10n.poll_deadline} · ${_localDateTime(context, poll.endsAt!)}',
+            ),
           Text(
             poll.singleChoice
                 ? context.l10n.single_choice
@@ -380,7 +417,7 @@ class _PollMessageContent extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 6),
               child: InkWell(
                 key: Key('poll-option-$index'),
-                onTap: () => onVote(index),
+                onTap: poll.expired ? null : () => widget.onVote(index),
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
                   width: double.infinity,
@@ -411,9 +448,26 @@ class _PollMessageContent extends StatelessWidget {
                       ),
                       const SizedBox(width: 7),
                       Expanded(
-                        child: Text(
-                          poll.options[index],
-                          style: TextStyle(color: foreground),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              poll.options[index],
+                              style: TextStyle(color: foreground),
+                            ),
+                            if (poll.eventAt != null &&
+                                (poll.votes[index]?.isNotEmpty ?? false))
+                              Text(
+                                poll.votes[index]!
+                                    .map(
+                                      (id) => id == userId
+                                          ? context.l10n.chat_you
+                                          : widget.memberLabel(id),
+                                    )
+                                    .join(', '),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                          ],
                         ),
                       ),
                       if ((poll.votes[index]?.length ?? 0) > 0)
@@ -425,6 +479,28 @@ class _PollMessageContent extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          if (!poll.expired && message.isOutgoing && userId == message.senderId)
+            TextButton(
+              onPressed: _closing
+                  ? null
+                  : () async {
+                      final polls = AppContainerScope.of(
+                        context,
+                      ).chatInfoRuntime?.polls;
+                      if (polls == null) return;
+                      setState(() => _closing = true);
+                      final ok = await polls
+                          .closePoll(message.id)
+                          .catchError((_) => false);
+                      if (!context.mounted) return;
+                      setState(() => _closing = false);
+                      if (!ok)
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(context.l10n.feature_failed)),
+                        );
+                    },
+              child: Text(context.l10n.poll_end),
             ),
           Text(
             context.l10n.total_votes(poll.totalVotes),
@@ -684,15 +760,18 @@ class _ForwardConversationDialogState
                     itemCount: conversations.length,
                     itemBuilder: (context, index) {
                       final conversation = conversations[index];
+                      final readOnly = conversation.isReadOnlyFor(
+                        AppContainerScope.of(context).session.userId,
+                      );
                       return ListTile(
-                        enabled: !conversation.isReadOnly,
+                        enabled: !readOnly,
                         leading: GeneratedAvatar(
                           name: conversation.peerName,
                           size: 40,
                         ),
                         title: Text(context.conversationTitle(conversation)),
                         subtitle: Text(
-                          conversation.isReadOnly
+                          readOnly
                               ? context.l10n.read_only_chat
                               : conversation.isGroup
                               ? context.l10n.participant_count(
@@ -703,7 +782,7 @@ class _ForwardConversationDialogState
                         trailing: conversation.isLocked
                             ? const Icon(Icons.lock_outline, size: 18)
                             : null,
-                        onTap: conversation.isReadOnly || _picked
+                        onTap: readOnly || _picked
                             ? null
                             : () {
                                 _picked = true;
@@ -729,7 +808,8 @@ class _ForwardConversationDialogState
 }
 
 class _CreatePollDialog extends StatefulWidget {
-  const _CreatePollDialog();
+  const _CreatePollDialog({this.event = false});
+  final bool event;
 
   @override
   State<_CreatePollDialog> createState() => _CreatePollDialogState();
@@ -740,6 +820,7 @@ class _CreatePollDialogState extends State<_CreatePollDialog> {
   final _options = List.generate(4, (_) => TextEditingController());
   var _optionCount = 2;
   var _singleChoice = true;
+  DateTime? deadline;
 
   @override
   void dispose() {
@@ -752,11 +833,13 @@ class _CreatePollDialogState extends State<_CreatePollDialog> {
 
   bool get _valid =>
       _question.text.trim().isNotEmpty &&
-      _options
-              .take(_optionCount)
-              .where((item) => item.text.trim().isNotEmpty)
-              .length >=
-          2;
+      (widget.event
+          ? deadline?.isAfter(DateTime.now()) == true
+          : _options
+                    .take(_optionCount)
+                    .where((item) => item.text.trim().isNotEmpty)
+                    .length >=
+                2);
 
   @override
   Widget build(BuildContext context) {
@@ -765,7 +848,13 @@ class _CreatePollDialogState extends State<_CreatePollDialog> {
         children: [
           Icon(Icons.poll, color: Theme.of(context).colorScheme.secondary),
           const SizedBox(width: 8),
-          Text(context.l10n.create_poll),
+          Flexible(
+            child: Text(
+              widget.event
+                  ? context.l10n.group_event
+                  : context.l10n.create_poll,
+            ),
+          ),
         ],
       ),
       content: SingleChildScrollView(
@@ -779,54 +868,78 @@ class _CreatePollDialogState extends State<_CreatePollDialog> {
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(labelText: context.l10n.question),
             ),
-            for (var index = 0; index < _optionCount; index++)
-              TextField(
-                key: Key('poll-create-option-$index'),
-                controller: _options[index],
-                maxLength: 200,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  labelText: context.l10n.option_number(index + 1),
-                  suffixIcon: _optionCount > 2
-                      ? IconButton(
-                          tooltip: context.l10n.remove_option,
-                          onPressed: () => setState(() {
-                            for (
-                              var move = index;
-                              move < _optionCount - 1;
-                              move++
-                            ) {
-                              _options[move].text = _options[move + 1].text;
-                            }
-                            _options[_optionCount - 1].clear();
-                            _optionCount--;
-                          }),
-                          icon: const Icon(Icons.close),
-                        )
-                      : null,
-                ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_outlined),
+              title: Text(
+                widget.event
+                    ? context.l10n.event_start
+                    : context.l10n.poll_deadline,
               ),
-            if (_optionCount < 4)
+              subtitle: deadline == null
+                  ? null
+                  : Text(_localDateTime(context, deadline!)),
+              trailing: deadline == null
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () => setState(() => deadline = null),
+                    ),
+              onTap: () async {
+                final time = await pickFutureTime(context);
+                if (mounted && time != null) setState(() => deadline = time);
+              },
+            ),
+            if (!widget.event)
+              for (var index = 0; index < _optionCount; index++)
+                TextField(
+                  key: Key('poll-create-option-$index'),
+                  controller: _options[index],
+                  maxLength: 200,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: context.l10n.option_number(index + 1),
+                    suffixIcon: _optionCount > 2
+                        ? IconButton(
+                            tooltip: context.l10n.remove_option,
+                            onPressed: () => setState(() {
+                              for (
+                                var move = index;
+                                move < _optionCount - 1;
+                                move++
+                              ) {
+                                _options[move].text = _options[move + 1].text;
+                              }
+                              _options[_optionCount - 1].clear();
+                              _optionCount--;
+                            }),
+                            icon: const Icon(Icons.close),
+                          )
+                        : null,
+                  ),
+                ),
+            if (!widget.event && _optionCount < 4)
               TextButton.icon(
                 onPressed: () => setState(() => _optionCount++),
                 icon: const Icon(Icons.add),
                 label: Text(context.l10n.add_option),
               ),
-            SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(
-                  value: true,
-                  label: Text(context.l10n.single_choice),
-                ),
-                ButtonSegment(
-                  value: false,
-                  label: Text(context.l10n.multiple_choice),
-                ),
-              ],
-              selected: {_singleChoice},
-              onSelectionChanged: (value) =>
-                  setState(() => _singleChoice = value.single),
-            ),
+            if (!widget.event)
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(
+                    value: true,
+                    label: Text(context.l10n.single_choice),
+                  ),
+                  ButtonSegment(
+                    value: false,
+                    label: Text(context.l10n.multiple_choice),
+                  ),
+                ],
+                selected: {_singleChoice},
+                onSelectionChanged: (value) =>
+                    setState(() => _singleChoice = value.single),
+              ),
           ],
         ),
       ),
@@ -842,11 +955,19 @@ class _CreatePollDialogState extends State<_CreatePollDialog> {
                   context,
                   PollData(
                     question: _question.text.trim(),
-                    options: _options
-                        .take(_optionCount)
-                        .map((item) => item.text.trim())
-                        .where((value) => value.isNotEmpty)
-                        .toList(growable: false),
+                    eventAt: widget.event ? deadline : null,
+                    endsAt: deadline,
+                    options: widget.event
+                        ? [
+                            context.l10n.event_yes,
+                            context.l10n.event_maybe,
+                            context.l10n.event_no,
+                          ]
+                        : _options
+                              .take(_optionCount)
+                              .map((item) => item.text.trim())
+                              .where((value) => value.isNotEmpty)
+                              .toList(growable: false),
                     singleChoice: _singleChoice,
                   ),
                 ),

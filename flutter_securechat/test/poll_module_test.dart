@@ -15,6 +15,33 @@ import 'package:flutter_securechat/src/storage/storage_entities.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'event time and attendance survive encoding and expired polls ignore late votes',
+    () {
+      final when = DateTime.now().add(const Duration(days: 2));
+      final event = PollData(
+        question: 'Team',
+        options: const ['Yes', 'Maybe', 'No'],
+        singleChoice: true,
+        endsAt: when,
+        eventAt: when,
+      ).toggleVote('guest', 0);
+      final parsed = PollData.parse(event.encode());
+      expect(
+        parsed.eventAt?.millisecondsSinceEpoch,
+        when.millisecondsSinceEpoch,
+      );
+      expect(parsed.end().toggleVote('guest', 1).votes[0], ['guest']);
+      final past = PollData(
+        question: 'Q',
+        options: const ['A', 'B'],
+        singleChoice: false,
+        endsAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+      expect(past.toggleVote('late', 1).votes, isEmpty);
+    },
+  );
+
   test('poll model validates schema and toggles single/multiple votes', () {
     final single = PollData(
       question: 'Seçim?',
@@ -120,5 +147,15 @@ void main() {
       envelope: voteSignal.envelope,
     );
     expect(plaintext, contains('POLLVOTE:${pollMessage.id}:1'));
+    expect(await service.vote(pollMessage.id, -1), isFalse);
+    expect(await service.closePoll(pollMessage.id), isTrue);
+    expect(
+      PollData.parse(
+        (await database.messages.getById(pollMessage.id))!.content,
+      ).closed,
+      isTrue,
+    );
+    expect(await service.vote(pollMessage.id, 0), isFalse);
+    expect(await service.closePoll(pollMessage.id), isFalse);
   });
 }

@@ -137,7 +137,9 @@ void main() {
   test('only in-app viewable types qualify for view once', () {
     expect(isViewOnceViewableMime('image/jpeg'), isTrue);
     expect(isViewOnceViewableMime('text/plain; charset=utf-8'), isTrue);
-    expect(isViewOnceViewableMime('video/mp4'), isFalse);
+    expect(isViewOnceViewableMime('video/mp4'), isTrue);
+    expect(isViewOnceViewableMime('video/quicktime'), isTrue);
+    expect(isViewOnceViewableMime('video/webm'), isFalse);
     expect(isViewOnceViewableMime('application/pdf'), isFalse);
     expect(isViewOnceViewableMime('text/html'), isFalse);
   });

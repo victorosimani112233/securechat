@@ -2,7 +2,31 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>ShareGroup</key>
+    <key>UIApplicationShortcutItems</key>
+    <array>
+        <dict>
+          <key>UIApplicationShortcutItemType</key><string>com.elcim.chat</string>
+          <key>UIApplicationShortcutItemTitle</key><string>shortcut_chat</string>
+          <key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeCompose</string>
+        </dict>
+        <dict>
+          <key>UIApplicationShortcutItemType</key><string>com.elcim.notes</string>
+          <key>UIApplicationShortcutItemTitle</key><string>shortcut_notes</string>
+          <key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeBookmark</string>
+        </dict>
+        <dict>
+          <key>UIApplicationShortcutItemType</key><string>com.elcim.calls</string>
+          <key>UIApplicationShortcutItemTitle</key><string>shortcut_calls</string>
+          <key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeAudio</string>
+        </dict>
+    </array>
+    <key>FlutterDeepLinkingEnabled</key><false/>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+      <key>CFBundleURLName</key><string>com.elcim.app.join</string>
+      <key>CFBundleURLSchemes</key><array><string>elcim</string></array>
+    </dict></array>
+    <key>ShareGroup</key>
 	<string>$(ELCIM_SHARE_GROUP)</string>
 	<key>SoundPolicyAccessGroup</key>
 	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).sounds</string>

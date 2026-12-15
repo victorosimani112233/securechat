@@ -16,6 +16,18 @@ import 'support/test_app_container.dart';
 /// Fotograflar gonderilmeden once kucultulur; balonda da tam
 /// cozunurlukte cozulmez.
 void main() {
+  test(
+    'interactive gallery includes videos and leaves photo resolution to the editor',
+    () async {
+      final picker = _RecordingPicker();
+      final selected = await PluginMediaSelectionService(
+        imagePicker: picker,
+      ).pickForEditing(camera: false);
+      expect(selected.single.isVideo, isTrue);
+      expect(selected.single.canSendViewOnce, isTrue);
+    },
+  );
+
   test('gallery and camera photos are scaled and compressed', () async {
     final picker = _RecordingPicker();
     final selection = PluginMediaSelectionService(imagePicker: picker);
@@ -122,6 +134,24 @@ class _PickCall {
 
 class _RecordingPicker extends ImagePicker {
   final calls = <_PickCall>[];
+
+  @override
+  Future<List<XFile>> pickMultipleMedia({
+    double? maxWidth,
+    double? maxHeight,
+    int? imageQuality,
+    int? limit,
+    bool requestFullMetadata = true,
+  }) async {
+    expect(maxWidth, isNull);
+    expect(maxHeight, isNull);
+    expect(imageQuality, isNull);
+    expect(requestFullMetadata, isFalse);
+    final folder = await Directory.systemTemp.createTemp('elcim-pick-');
+    addTearDown(() => folder.delete(recursive: true));
+    final clip = await File('${folder.path}/video.mp4').writeAsBytes([0, 1, 2]);
+    return [XFile(clip.path)];
+  }
 
   @override
   Future<List<XFile>> pickMultiImage({

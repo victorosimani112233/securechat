@@ -219,10 +219,21 @@ class MediaMessageService {
     if (conversation != null && conversation.isGroup != isGroup) {
       throw StateError('Conversation type changed; reopen the conversation');
     }
-    if (!isGroup) {
+    final notes = isPersonalNotes(conversationId);
+    if (notes &&
+        (conversationId != personalNotesId(localUserId) ||
+            isGroup ||
+            recipientId != conversationId)) {
+      throw StateError('Invalid notes destination');
+    }
+    if (!isGroup && !notes) {
       await _phoneSharing?.shareWith(recipientId);
       await _profileNames?.shareWith(recipientId);
     }
+    final album =
+        attachments.where((item) => item.isImage).length > 1 && !isViewOnce
+        ? _newId('album')
+        : null;
     final outcomes = <MediaSendOutcome>[];
     for (var index = 0; index < attachments.length; index++) {
       var recipients = <String>[recipientId];
@@ -236,7 +247,7 @@ class MediaMessageService {
             .toSet()
             .toList();
         if (group?.isGroup != true ||
-            !members.contains(localUserId) ||
+            !group!.canPublish(localUserId) ||
             recipientId != conversationId) {
           throw StateError('Group membership is required to send media');
         }
@@ -250,14 +261,16 @@ class MediaMessageService {
         await _groupControls?.send(
           senderId: localUserId,
           groupId: conversationId,
-          groupName: group!.peerName,
+          groupName: group.peerName,
           memberIds: members,
           recipients: members,
           action: 'CREATE',
         );
       }
       final attachment = attachments[index];
-      final messageId = _newId('media');
+      final messageId = album != null && attachment.isImage
+          ? '${album}_$index'
+          : _newId('media');
       final retained = await _retain(attachment, messageId);
       final itemCaption = index == 0 ? _cleanCaption(caption) : null;
       final wireCaption = voiceNote?.encode() ?? itemCaption;
@@ -270,9 +283,25 @@ class MediaMessageService {
         caption: itemCaption,
         isViewOnce: isViewOnce,
         voiceNote: voiceNote,
-        status: StorageMessageStatus.sending,
-        receiptRecipients: recipients,
+        status: notes
+            ? StorageMessageStatus.read
+            : StorageMessageStatus.sending,
+        receiptRecipients: notes ? const [] : recipients,
       );
+      if (notes) {
+        outcomes.add(
+          MediaSendOutcome(
+            attachment: attachment,
+            result: FileTransferSuccess(
+              transferId: messageId,
+              fileName: attachment.fileName,
+              mimeType: attachment.mimeType,
+              fileSize: attachment.fileSize,
+            ),
+          ),
+        );
+        continue;
+      }
       late final FileTransferResult result;
       // Sifreli yerel kopya degil, kullanicinin sectigi duz kaynak gonderilir.
       final source = _vault == null ? retained : File(attachment.path);
@@ -529,6 +558,15 @@ class MediaMessageService {
     required bool acknowledgeChunks,
   }) async {
     final expiresAt = received.absoluteExpiresAt;
+    final group = received.groupId == null
+        ? null
+        : await _database.conversations.getById(received.groupId!);
+    if (group != null &&
+        group.isReadOnly &&
+        !group.canPublish(received.senderId)) {
+      if (await received.file.exists()) await received.file.delete();
+      return;
+    }
     if ((expiresAt != null && !expiresAt.isAfter(DateTime.now())) ||
         await BlockList(_database.cryptoState).isBlocked(received.senderId)) {
       try {

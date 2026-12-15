@@ -5,3 +5,9 @@
 "NSLocationWhenInUseUsageDescription" = "ELÇİM konum bilgisi kullanmaz ve konumunuzu toplamaz. Bu açıklama, yalnızca ağ bağlantısı durumunu okuyan bir sistem bileşeninin konum API'sine başvurması nedeniyle bulunur; uygulama konum izni istemez.";
 "NSMicrophoneUsageDescription" = "Sesli mesaj kaydetmek ve sesli ya da görüntülü arama yapmak için mikrofon erişimi gerekir.";
 "NSPhotoLibraryUsageDescription" = "Fotoğraf ve video göndermek için fotoğraf arşivine erişim gerekir.";
+
+"shortcut_chat" = "Yeni sohbet";
+
+"shortcut_notes" = "Kendime mesaj";
+
+"shortcut_calls" = "Aramalar";

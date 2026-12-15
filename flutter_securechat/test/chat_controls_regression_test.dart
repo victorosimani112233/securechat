@@ -30,7 +30,60 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/test_app_container.dart';
 
+import 'package:flutter_securechat/src/features/calls/call_history_screen.dart';
+import 'package:flutter_securechat/src/features/contacts/contacts_screen.dart';
+
 void main() {
+  testWidgets('launcher shortcuts open the requested page once after resume', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final container = createWidgetTestContainer();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const channel = MethodChannel('com.elcim/shortcuts');
+    const shares = MethodChannel('com.elcim/share');
+    final lookup = Completer<String?>();
+    messenger.setMockMethodCallHandler(shares, (_) => lookup.future);
+    addTearDown(() => messenger.setMockMethodCallHandler(shares, null));
+    String? pending;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'consume');
+      final action = pending;
+      pending = null;
+      return action;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(SecureChatFlutterApp(container: container));
+    await tester.pumpAndSettle();
+    for (final action in ['chat', 'calls']) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      pending = action;
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('available'),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+      final page = action == 'chat'
+          ? find.byWidgetPredicate((w) => w is ContactsScreen && w.newChat)
+          : find.byWidgetPredicate(
+              (w) => w is CallHistoryScreen && !w.embedded,
+            );
+      expect(page, findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      if (!lookup.isCompleted) lookup.complete(null);
+      await tester.pumpAndSettle();
+      expect(pending, isNull);
+      expect(page, findsOneWidget, reason: action);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final submit in [false, true]) {
     testWidgets(
       'system share reaches the selected chat only on confirm: $submit',

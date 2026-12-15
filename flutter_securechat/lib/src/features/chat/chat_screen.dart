@@ -1,5 +1,11 @@
 import 'dart:async';
 import 'shared_content_browser.dart';
+import 'photo_editor.dart';
+import '../groups/invite_dialog.dart';
+import '../../groups/group_invite.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:crypto/crypto.dart' as hashes;
 import '../calls/group_call_banner.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -264,7 +270,8 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       _composerViewOnce.value = false;
       _mentionQuery = null;
       _pickedMentions.clear();
-      if (!routeConversation.isGroup) {
+      if (!routeConversation.isGroup &&
+          !isPersonalNotes(routeConversation.id)) {
         unawaited(_refreshBlocked(container));
         unawaited(_refreshKnownContact(container));
       }
@@ -313,7 +320,8 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
               );
             });
           });
-      _peerActivityStream = routeConversation.isGroup
+      _peerActivityStream =
+          routeConversation.isGroup || isPersonalNotes(routeConversation.id)
           ? null
           : container.peerActivity?.watch(routeConversation.peerId);
       _stopTyping = container.chatInfoRuntime?.activity.stopTyping;
@@ -514,9 +522,23 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                     child: Text(context.l10n.chat_search_in_chat),
                   ),
                   PopupMenuItem(
-                    value: 'timer',
-                    child: Text(context.l10n.disappearing_messages),
+                    value: 'date',
+                    child: Text(context.l10n.jump_date),
                   ),
+                  if (!isPersonalNotes(conversation.id))
+                    PopupMenuItem(
+                      value: 'timer',
+                      child: Text(context.l10n.disappearing_messages),
+                    ),
+                  if (conversation.isGroup &&
+                      !_readOnlyForLocalUser(
+                        AppContainerScope.of(context),
+                        conversation,
+                      ))
+                    PopupMenuItem(
+                      value: 'event',
+                      child: Text(context.l10n.group_event),
+                    ),
                   if (conversation.isGroup)
                     PopupMenuItem(
                       value: 'group_info',
@@ -749,14 +771,20 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
               ValueListenableBuilder<bool>(
                 valueListenable: _composerViewOnce,
                 builder: (context, pollBlocked, _) => _ChatAttachmentTray(
-                  onCamera: () =>
-                      _selectAttachment((selection) => selection.takePhoto()),
-                  onGallery: () =>
-                      _selectAttachment((selection) => selection.pickGallery()),
+                  onCamera: () => _selectAttachment(
+                    (selection) => selection is PluginMediaSelectionService
+                        ? selection.pickForEditing(camera: true)
+                        : selection.takePhoto(),
+                  ),
+                  onGallery: () => _selectAttachment(
+                    (selection) => selection is PluginMediaSelectionService
+                        ? selection.pickForEditing(camera: false)
+                        : selection.pickGallery(),
+                  ),
                   onFile: () => _selectAttachment(
                     (selection) => selection.pickDocuments(),
                   ),
-                  pollBlocked: pollBlocked,
+                  pollBlocked: pollBlocked || isPersonalNotes(conversation.id),
                   onPoll: () {
                     // Anketler tek gosterimlik gonderilemez; anahtar sessizce
                     // yok sayiliyor ve sonraki metne kaliyordu (QA Bulgu 15).
@@ -770,6 +798,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                 ),
               ),
             if (!conversation.isGroup &&
+                !isPersonalNotes(conversation.id) &&
                 conversation.peerId != container.session.userId &&
                 container.session.phoneNumber?.trim().isNotEmpty == true &&
                 !_readOnlyForLocalUser(container, conversation) &&
@@ -1193,6 +1222,47 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       ),
     ];
     DateTime? previousDay;
+    final albums = <String, List<LocalMessage>>{};
+    final albumByMessage = <String, String>{};
+    if (!_showSearch && _forwardSelection.isEmpty) {
+      String? lastGroup;
+      String? run;
+      for (final entry in timeline) {
+        final m = entry.message;
+        final previous = lastGroup;
+        lastGroup = null;
+        if (m == null ||
+            m.replyToId != null ||
+            m.isDeleted ||
+            m.id == _highlightedMessageId ||
+            m.contentType != MessageContentType.image ||
+            m.isViewOnce ||
+            m.isMediaPreviewDeferred ||
+            m.filePath == null ||
+            m.status == MessageStatus.failed ||
+            m.status == MessageStatus.sending ||
+            m.reactions != null ||
+            m.isPinned ||
+            m.isStarred ||
+            m.id == widget.initialMessageId)
+          continue;
+        final match = RegExp(
+          r'^(album-\d+-[a-f0-9]{24})_\d+$',
+        ).firstMatch(m.id);
+        if (match == null) continue;
+        final day = DateUtils.dateOnly(m.timestamp.toLocal());
+        final group = '${m.senderId}/$day/${match[1]}';
+        if (previous != group ||
+            run == null ||
+            albums[run]!.length >= 10 ||
+            (m.caption?.isNotEmpty ?? false)) {
+          run = m.id;
+        }
+        lastGroup = group;
+        albumByMessage[m.id] = run;
+        (albums[run] ??= []).add(m);
+      }
+    }
     for (final entry in timeline) {
       final local = entry.timestamp.toLocal();
       if (previousDay == null || !_sameCalendarDay(previousDay, local)) {
@@ -1228,6 +1298,80 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       }
       final message = entry.message!;
       final key = _messageKeys.putIfAbsent(message.id, GlobalKey.new);
+      final album = albums[albumByMessage[message.id]];
+      if (album != null && album.length >= 2) {
+        if (message != album.first) continue;
+        items.add(
+          _TimelineItem(
+            key,
+            message.timestamp,
+            () => Align(
+              key: key,
+              alignment: message.isOutgoing
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
+              child: Card(
+                child: SizedBox(
+                  width: 264,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_conversation!.isGroup && !message.isOutgoing)
+                        Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Text(_senderLabel(message)),
+                        ),
+                      GridView.builder(
+                        physics: const NeverScrollableScrollPhysics(),
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.all(4),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              crossAxisSpacing: 3,
+                              mainAxisSpacing: 3,
+                            ),
+                        itemCount: album.length,
+                        itemBuilder: (context, index) {
+                          final photo = album[index];
+                          return _AlbumTile(
+                            key: index == 0
+                                ? null
+                                : _messageKeys.putIfAbsent(
+                                    photo.id,
+                                    GlobalKey.new,
+                                  ),
+                            photo: photo,
+                            onOpen: () => _openMessage(context, photo),
+                            onActions: () => _showMessageActions(photo),
+                            onReply: _canReply(photo)
+                                ? () => _replyTo(photo)
+                                : null,
+                          );
+                        },
+                      ),
+                      if (message.caption?.isNotEmpty == true)
+                        Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Text(message.caption!),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Text(
+                          TimeOfDay.fromDateTime(
+                            message.timestamp.toLocal(),
+                          ).format(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
       items.add(
         _TimelineItem(
           key,
@@ -1254,6 +1398,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     final selecting = _forwardSelection.isNotEmpty;
     final canForward = _canForward(message);
     final bubble = _MessageBubble(
+      memberLabel: _memberLabel,
       message: message,
       showReactionCounts: _conversation!.isGroup,
       mentionLabels: _conversation!.isGroup ? _mentionHighlightLabels() : null,
@@ -1303,15 +1448,15 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     if (selecting || !_canReply(message)) return selectable;
     return _SwipeToReply(
       key: ValueKey('chat-reply-${message.id}'),
-      onReply: () {
-        setState(() {
-          _replying = message;
-          _showAttachments = false;
-        });
-      },
+      onReply: () => _replyTo(message),
       child: selectable,
     );
   }
+
+  void _replyTo(LocalMessage message) => setState(() {
+    _replying = message;
+    _showAttachments = false;
+  });
 
   String _senderLabel(LocalMessage message) {
     if (message.isOutgoing) return context.l10n.chat_you;
@@ -1495,10 +1640,8 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     AppContainer container,
     Conversation conversation,
   ) =>
-      conversation.hasLeftGroup(container.session.userId) ||
-      (!conversation.isGroup && _peerBlocked) ||
-      (conversation.isReadOnly &&
-          !conversation.groupAdmins.contains(container.session.userId));
+      conversation.isReadOnlyFor(container.session.userId) ||
+      (!conversation.isGroup && _peerBlocked);
 
   void _onComposerChanged(Conversation conversation, String value) {
     final clean = value
@@ -1513,6 +1656,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       );
     }
     _updateMentionQuery(conversation);
+    if (isPersonalNotes(conversation.id)) return;
     final activity = AppContainerScope.of(context).chatInfoRuntime?.activity;
     if (activity != null) {
       unawaited(activity.updateTyping(conversation, clean.trim().isNotEmpty));
@@ -1934,11 +2078,32 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     // Anahtar bu gonderimde kullanildi; sonraki metne tasinmaz.
     _composerViewOnce.value = false;
     late final List<MediaSendOutcome> outcomes;
+    Directory? staging;
+    final session = AppContainerScope.of(context).session;
+    final epoch = session.sessionEpoch;
     try {
+      final prepared = <MediaAttachment>[];
+      for (final (index, source) in request.attachments.indexed) {
+        if (!source.isImage) {
+          prepared.add(source);
+          continue;
+        }
+        staging ??= await Directory.systemTemp.createTemp('elcim-photo-');
+        prepared.add(
+          await preparePhoto(
+            source,
+            staging,
+            index,
+            request.quality,
+            request.edits[index],
+          ),
+        );
+      }
+      if (!mounted || session.sessionEpoch != epoch || !_accessGranted) return;
       outcomes = await runtime.mediaMessages.send(
         conversationId: conversation.id,
         recipientId: conversation.peerId,
-        attachments: request.attachments,
+        attachments: prepared,
         isGroup: conversation.isGroup,
         groupMembers: conversation.groupMembers,
         caption: request.caption,
@@ -1947,6 +2112,9 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     } catch (error) {
       if (mounted) _notice(context, context.l10n.media_send_failed('$error'));
       return;
+    } finally {
+      if (staging != null && await staging.exists())
+        await staging.delete(recursive: true);
     }
     if (!mounted) return;
     final failures = outcomes
@@ -2071,10 +2239,13 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   /// Ekranin kendi context'ini kullanir. Ek paneli anket secilince kapanir;
   /// onun context'i pencere kapandiktan sonra gecersizdir ve servis aramasi
   /// hata verip anketi dusururdu (QA 2026-10-13 T15).
-  Future<void> _showPollDialog(Conversation conversation) async {
+  Future<void> _showPollDialog(
+    Conversation conversation, {
+    bool event = false,
+  }) async {
     final poll = await showDialog<PollData>(
       context: context,
-      builder: (_) => const _CreatePollDialog(),
+      builder: (_) => _CreatePollDialog(event: event),
     );
     if (!mounted || poll == null) return;
     final service = AppContainerScope.of(context).chatInfoRuntime?.polls;
@@ -2156,6 +2327,14 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                       title: Text(sheetContext.l10n.msg_action_reply),
                       onTap: () => Navigator.pop(sheetContext, 'reply'),
                     ),
+                    if (!message.isViewOnce &&
+                        !message.isDeleted &&
+                        message.expiresAt == null)
+                      ListTile(
+                        leading: const Icon(Icons.alarm_add),
+                        title: Text(sheetContext.l10n.remind_me),
+                        onTap: () => Navigator.pop(sheetContext, 'remind'),
+                      ),
                     if (_canCopy(message))
                       ListTile(
                         key: const ValueKey('message-action-copy'),
@@ -2240,6 +2419,53 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       },
     );
     if (!mounted || action == null) return;
+    if (action == 'remind') {
+      final time = await pickFutureTime(context);
+      if (!mounted || time == null) return;
+      final strings = context.l10n;
+      try {
+        final plugin = FlutterLocalNotificationsPlugin();
+        final permission =
+            await plugin
+                .resolvePlatformSpecificImplementation<
+                  AndroidFlutterLocalNotificationsPlugin
+                >()
+                ?.areNotificationsEnabled() ??
+            await plugin
+                .resolvePlatformSpecificImplementation<
+                  IOSFlutterLocalNotificationsPlugin
+                >()
+                ?.checkPermissions()
+                .then((settings) => settings?.isEnabled);
+        if (permission == false) throw StateError('Notifications disabled');
+        final hash = hashes.sha256.convert(utf8.encode(message.id)).toString();
+        await plugin.zonedSchedule(
+          id: 0x60000000 | int.parse(hash.substring(0, 7), radix: 16),
+          scheduledDate: tz.TZDateTime.from(time, tz.UTC),
+          title: strings.remind_me,
+          body: strings.reminder_body,
+          notificationDetails: NotificationDetails(
+            android: AndroidNotificationDetails(
+              'elcim_reminders',
+              strings.remind_me,
+              importance: Importance.high,
+            ),
+            iOS: const DarwinNotificationDetails(
+              presentAlert: true,
+              presentSound: true,
+            ),
+          ),
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          payload: _conversation?.isLocked == false
+              ? message.conversationId
+              : null,
+        );
+        if (mounted) _notice(context, strings.reminder_done);
+      } catch (_) {
+        if (mounted) _notice(context, strings.reminder_failed);
+      }
+      return;
+    }
     if (action == 'copy') {
       await Clipboard.setData(ClipboardData(text: message.content));
       await HapticFeedback.selectionClick();
@@ -2476,6 +2702,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   }
 
   bool _canCall(Conversation conversation) =>
+      !isPersonalNotes(conversation.id) &&
       !_peerBlocked &&
       !conversation.hasLeftGroup(AppContainerScope.of(context).session.userId);
 
@@ -2605,6 +2832,28 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       return;
     }
     final chatInfo = container.chatInfoRuntime?.service;
+    if (value == 'event') {
+      await _showPollDialog(conversation, event: true);
+      return;
+    }
+    if (value == 'date') {
+      final date = await showDatePicker(
+        context: context,
+        firstDate: DateTime(1970),
+        lastDate: DateTime.now(),
+      );
+      if (date == null || !context.mounted) return;
+      final rows = await AppContainerScope.of(
+        context,
+      ).conversations.watchMessages(conversation.id).first;
+      if (!context.mounted) return;
+      final hit = rows
+          .where((m) => DateUtils.isSameDay(m.timestamp.toLocal(), date))
+          .firstOrNull;
+      if (hit == null) return _notice(context, context.l10n.no_messages_date);
+      _scrollToMessage(hit.id);
+      return;
+    }
     if (value == 'search') {
       setState(() {
         _showSearch = true;
@@ -2752,4 +3001,26 @@ class _TimelineItem {
   /// (sifreleme notu) her zaman en ustte.
   final DateTime? at;
   final Widget Function() build;
+}
+
+Future<DateTime?> pickFutureTime(BuildContext context) async {
+  final now = DateTime.now();
+  final day = await showDatePicker(
+    context: context,
+    firstDate: now,
+    lastDate: DateTime(now.year + 5),
+  );
+  if (day == null || !context.mounted) return null;
+  final time = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))),
+  );
+  if (time == null) return null;
+  final result = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+  if (result.isAfter(DateTime.now())) return result;
+  if (context.mounted)
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(context.l10n.feature_failed)));
+  return null;
 }

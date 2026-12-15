@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../core/models.dart';
 import '../../l10n/l10n.dart';
@@ -205,6 +206,8 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                 child: Center(
                   child: !exists
                       ? const _UnavailableMedia()
+                      : message.isViewOnce && isViewOnceVideoMime(mime)
+                      ? _SinglePlayVideo(path)
                       : message.isViewOnce && !isImage
                       // Tek gosterimlik icerik dis uygulamaya ASLA verilmez:
                       // orada kalici kopyalanabilir (QA 2026-10-12 Bulgu 12).
@@ -423,4 +426,66 @@ class _UnavailableMedia extends StatelessWidget {
       ),
     ],
   );
+}
+
+class _SinglePlayVideo extends StatefulWidget {
+  const _SinglePlayVideo(this.path);
+  final String path;
+  @override
+  State<_SinglePlayVideo> createState() => _SinglePlayVideoState();
+}
+
+class _SinglePlayVideoState extends State<_SinglePlayVideo> {
+  late final player = VideoPlayerController.file(
+    File(widget.path),
+    videoPlayerOptions: VideoPlayerOptions(
+      mixWithOthers: true,
+      allowBackgroundPlayback: false,
+    ),
+  );
+  bool failed = false;
+  bool closing = false;
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    try {
+      await player.initialize();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      player.addListener(_checkPlayback);
+      setState(() {});
+      await player.play();
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
+  }
+
+  void _checkPlayback() {
+    if (!mounted || closing) return;
+    if (player.value.hasError && !failed) setState(() => failed = true);
+    if (player.value.isCompleted && ModalRoute.of(context)?.isCurrent == true) {
+      closing = true;
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  void dispose() {
+    player.removeListener(_checkPlayback);
+    unawaited(player.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (failed) return const _UnavailableMedia();
+    if (!player.value.isInitialized) return const CircularProgressIndicator();
+    return AspectRatio(
+      aspectRatio: player.value.aspectRatio,
+      child: VideoPlayer(player),
+    );
+  }
 }

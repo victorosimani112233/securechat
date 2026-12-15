@@ -261,6 +261,8 @@ void main() {
           l10n.registration_lock_title,
           l10n.settings_auto_download,
           l10n.settings_call_readiness,
+          l10n.data_saver,
+          l10n.noise_filter,
         ],
         [l10n.settings_manage_scheduled],
         [

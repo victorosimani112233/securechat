@@ -8,6 +8,9 @@ enum ConnectionStateKind { disconnected, connecting, connected, error }
 
 const _unchanged = Object();
 
+String personalNotesId(String userId) => 'local-notes-$userId';
+bool isPersonalNotes(String id) => id.startsWith('local-notes-');
+
 class Conversation {
   const Conversation({
     required this.id,
@@ -79,6 +82,15 @@ class Conversation {
       userId != null &&
       userId.isNotEmpty &&
       !groupMembers.contains(userId);
+
+  bool isReadOnlyFor(String? userId) {
+    if (hasLeftGroup(userId)) return true;
+    if (!isReadOnly) return false;
+    if (!isGroup || userId == null) return true;
+    return groupAdmins.isEmpty
+        ? groupMembers.firstOrNull != userId
+        : !groupAdmins.contains(userId);
+  }
 
   Conversation copyWith({
     bool clearLastMessage = false,

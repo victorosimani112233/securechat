@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../l10n/l10n.dart';
 import '../../contacts/contact_service.dart';
 import '../../media/call_manager.dart';
+import '../../media/media_engine.dart';
 import '../../media/call_models.dart';
 import '../../services/app_container.dart';
 import '../../widgets/avatar.dart';
@@ -263,7 +264,10 @@ class _CallScreenState extends State<CallScreen> {
                   renderer: localLarge
                       ? calls.media.localRenderer
                       : calls.media.remoteRenderer,
-                  mirror: localLarge && session.isUsingFrontCamera,
+                  mirror:
+                      localLarge &&
+                      session.isUsingFrontCamera &&
+                      calls.videoTools?.sharing != true,
                   placeholder: const SizedBox.expand(),
                 ),
               // Video uzerindeki yazi ve dugmeler okunur kalsin diye ust ve
@@ -317,11 +321,132 @@ class _CallScreenState extends State<CallScreen> {
                 ),
               ),
             ],
+            if (session.state == CallState.active &&
+                !session.isGroupCall &&
+                calls.videoTools != null)
+              _videoActions(calls.videoTools!, session, controls),
           ],
         ),
       ),
     );
   }
+
+  Widget _videoActions(
+    DirectVideoTools tools,
+    CallSession session,
+    bool visible,
+  ) => ListenableBuilder(
+    listenable: tools,
+    builder: (context, _) {
+      final strings = context.l10n;
+      final isVideo = session.callType == CallType.video;
+      if (!visible && !tools.sharing) return const SizedBox.shrink();
+      Future<void> run(Future<void> Function() action) async {
+        try {
+          await action();
+        } catch (_) {
+          if (context.mounted)
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(strings.feature_failed)));
+        }
+      }
+
+      final incoming = tools.state == VideoRequest.incoming;
+      return SafeArea(
+        child: Align(
+          alignment: incoming ? Alignment.center : Alignment.topLeft,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Material(
+              color: Colors.black87,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: incoming
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            strings.video_consent,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          Wrap(
+                            children: [
+                              TextButton(
+                                onPressed: () =>
+                                    run(() => tools.respond(false)),
+                                child: Text(strings.reject),
+                              ),
+                              FilledButton(
+                                onPressed: () => run(() => tools.respond(true)),
+                                child: Text(strings.confirm),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    )
+                  : tools.sharing
+                  ? TextButton.icon(
+                      icon: const Icon(Icons.stop_screen_share),
+                      label: Text(strings.stop_screen),
+                      onPressed: () => run(tools.stopShare),
+                    )
+                  : isVideo
+                  ? PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert, color: Colors.white),
+                      tooltip: strings.cd_more,
+                      onSelected: (action) => run(switch (action) {
+                        'screen' => tools.shareScreen,
+                        'pip' => tools.pictureInPicture,
+                        _ => () => tools.changeBlur(!tools.blurred),
+                      }),
+                      itemBuilder: (_) => [
+                        if (session.isCameraEnabled && tools.canChange)
+                          PopupMenuItem(
+                            value: 'screen',
+                            child: Text(strings.screen_share),
+                          ),
+                        if (session.isCameraEnabled)
+                          CheckedPopupMenuItem(
+                            value: 'blur',
+                            checked: tools.blurred,
+                            child: Text(strings.call_blur),
+                          ),
+                        if (session.isRemoteCameraEnabled)
+                          PopupMenuItem(
+                            value: 'pip',
+                            child: Text(strings.pip_mode),
+                          ),
+                      ],
+                    )
+                  : tools.state != VideoRequest.idle
+                  ? Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        strings.video_pending,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    )
+                  : tools.available
+                  ? IconButton(
+                      tooltip: strings.ask_video,
+                      icon: const Icon(
+                        Icons.videocam_outlined,
+                        color: Colors.white,
+                      ),
+                      onPressed: () => run(tools.request),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   Widget _voiceLayout(
     CallSession session,
@@ -1043,7 +1168,10 @@ class _CallScreenState extends State<CallScreen> {
               _CallPalette.buttonIdle,
               Colors.white,
               label: context.l10n.flip_camera,
-              onTap: session.isCameraEnabled ? calls.switchCamera : null,
+              onTap:
+                  session.isCameraEnabled && calls.videoTools?.sharing != true
+                  ? calls.switchCamera
+                  : null,
               haptic: true,
             ),
           _round(

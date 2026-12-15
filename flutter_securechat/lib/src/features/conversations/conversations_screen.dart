@@ -23,7 +23,14 @@ import '../chat/starred_messages_screen.dart';
 
 enum ConversationFilter { none, unread, groups, favorites }
 
-enum _ConversationMenuAction { newChat, newGroup, bulk, scheduled, starred }
+enum _ConversationMenuAction {
+  notes,
+  newChat,
+  newGroup,
+  bulk,
+  scheduled,
+  starred,
+}
 
 class ConversationsScreen extends StatefulWidget {
   const ConversationsScreen({super.key, this.embedded = false});
@@ -40,6 +47,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   final _searchController = TextEditingController();
   Timer? _searchDebounce;
   String _query = '';
+  _MessageFilter _messageFilter = const _MessageFilter();
+  List<Conversation> _searchConversations = const [];
   int _searchGeneration = 0;
   bool _searchVisible = false;
   bool _showArchived = false;
@@ -153,6 +162,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     icon: const Icon(Icons.more_vert),
                     onSelected: _handleMenu,
                     itemBuilder: (context) => [
+                      if (repo is StorageConversationRepository &&
+                          container.session.userId != null)
+                        _menuItem(
+                          _ConversationMenuAction.notes,
+                          Icons.bookmark_add_outlined,
+                          context.l10n.personal_notes,
+                        ),
                       _menuItem(
                         _ConversationMenuAction.starred,
                         Icons.star_outline,
@@ -193,6 +209,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                 final archived = all
                     .where((conversation) => conversation.isArchived)
                     .toList(growable: false);
+                _searchConversations = all;
                 final source = _showArchived ? archived : active;
                 final filtered = _applyFilter(source);
                 return StreamBuilder<Map<String, bool>>(
@@ -231,6 +248,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     final names = {
       for (final conversation in all) conversation.id: conversation,
     };
+    // A conversation can be locked or deleted after the asynchronous search.
+    final visibleResults = _globalResults
+        .where(
+          (m) =>
+              names[m.conversationId]?.isLocked == false &&
+              !m.isViewOnce &&
+              !m.isDeleted,
+        )
+        .toList(growable: false);
     return Column(
       children: [
         AnimatedSize(
@@ -247,7 +273,31 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     onChanged: (value) => _updateQuery(repo, value),
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search),
+                      prefixIcon: repo is! StorageConversationRepository
+                          ? const Icon(Icons.search)
+                          : IconButton(
+                              tooltip: context.l10n.search_filters,
+                              icon: Badge(
+                                isLabelVisible: _messageFilter.used,
+                                child: const Icon(Icons.tune),
+                              ),
+                              onPressed: () async {
+                                final result =
+                                    await showModalBottomSheet<_MessageFilter>(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      useSafeArea: true,
+                                      builder: (_) => _SearchOptions(
+                                        _messageFilter,
+                                        all,
+                                        container.session.userId,
+                                      ),
+                                    );
+                                if (!mounted || result == null) return;
+                                _messageFilter = result;
+                                _updateQuery(repo, _query);
+                              },
+                            ),
                       hintText: context.l10n.conversations_search,
                       suffixIcon: _query.isEmpty
                           ? null
@@ -288,7 +338,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       _archiveBanner(archived.length),
                       const SizedBox(height: 8),
                     ],
-                    if (filtered.isEmpty && _globalResults.isEmpty)
+                    if (filtered.isEmpty && visibleResults.isEmpty)
                       _emptyState(
                         firstChat:
                             all.isEmpty &&
@@ -308,10 +358,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       const SizedBox(height: 7),
                     ],
                     if (!_showArchived &&
-                        _query.trim().length >= 2 &&
-                        _globalResults.isNotEmpty) ...[
-                      _messageSearchHeader(_globalResults.length),
-                      for (final message in _globalResults) ...[
+                        (_query.trim().length >= 2 || _messageFilter.used) &&
+                        visibleResults.isNotEmpty) ...[
+                      _messageSearchHeader(visibleResults.length),
+                      for (final message in visibleResults) ...[
                         _messageSearchResult(
                           message,
                           names[message.conversationId],
@@ -782,7 +832,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         leading: GeneratedAvatar(name: title),
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
-          message.content,
+          message.searchText,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -816,8 +866,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     ),
   );
 
-  void _handleMenu(_ConversationMenuAction action) {
+  Future<void> _handleMenu(_ConversationMenuAction action) async {
     switch (action) {
+      case _ConversationMenuAction.notes:
+        final container = AppContainerScope.of(context);
+        final epoch = container.session.sessionEpoch;
+        final repo = container.conversations as StorageConversationRepository;
+        final notes = await repo.personalNotes(context.l10n.personal_notes);
+        if (mounted && container.session.sessionEpoch == epoch) {
+          Navigator.pushNamed(context, '/chat', arguments: notes);
+        }
       case _ConversationMenuAction.starred:
         Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -843,6 +901,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     final visible = !_searchVisible;
     setState(() => _searchVisible = visible);
     if (!visible) {
+      _messageFilter = const _MessageFilter();
       _searchController.clear();
       _updateQuery(repo, '');
       _searchFocus.unfocus();
@@ -859,12 +918,31 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     final generation = ++_searchGeneration;
     setState(() {
       _query = value;
-      if (clean.length < 2) _globalResults = const [];
+      _globalResults = const [];
     });
-    if (clean.length < 2) return;
+    if (clean.length < 2 && !_messageFilter.used) return;
     _searchDebounce = Timer(const Duration(milliseconds: 250), () async {
       try {
-        final matches = await repo.searchAllMessages(clean, limit: 50);
+        final allowed = _searchConversations
+            .where(
+              (c) =>
+                  !c.isLocked &&
+                  (_messageFilter.group == null ||
+                      c.isGroup == _messageFilter.group),
+            )
+            .map((c) => c.id)
+            .toSet();
+        final matches =
+            repo is StorageConversationRepository && _messageFilter.used
+            ? repo.filterMessages(
+                conversations: allowed,
+                query: clean,
+                matches: _messageFilter.matches,
+              )
+            : (await repo.searchAllMessages(
+                clean,
+                limit: 50,
+              )).where((m) => allowed.contains(m.conversationId)).toList();
         if (!mounted || generation != _searchGeneration) return;
         setState(() => _globalResults = matches);
       } catch (_) {
@@ -979,6 +1057,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   }
 
   List<Conversation> _applyFilter(List<Conversation> source) {
+    if (_messageFilter.used) return const [];
     final cleanQuery = _query.trim().toLowerCase();
     return source
         .where((conversation) {
@@ -1323,4 +1402,150 @@ class _ConversationShimmerListState extends State<_ConversationShimmerList>
       ),
     ),
   );
+}
+
+class _MessageFilter {
+  const _MessageFilter({this.sender, this.day, this.group, this.kind});
+  final String? sender;
+  final DateTime? day;
+  final bool? group;
+  final MessageContentType? kind;
+  bool get used =>
+      sender != null || day != null || group != null || kind != null;
+  bool matches(LocalMessage m) =>
+      (sender == null || m.senderId == sender) &&
+      (day == null || DateUtils.isSameDay(m.timestamp.toLocal(), day)) &&
+      (kind == null || kind == m.contentType) &&
+      !m.isDeleted &&
+      !m.isViewOnce;
+}
+
+class _SearchOptions extends StatefulWidget {
+  const _SearchOptions(this.filter, this.chats, this.userId);
+  final _MessageFilter filter;
+  final List<Conversation> chats;
+  final String? userId;
+  @override
+  State<_SearchOptions> createState() => _SearchOptionsState();
+}
+
+class _SearchOptionsState extends State<_SearchOptions> {
+  late var day = widget.filter.day;
+  late var sender = widget.filter.sender;
+  late var group = widget.filter.group;
+  late var kind = widget.filter.kind;
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final names = <String, String>{
+      for (final c in widget.chats.where((c) => c.isGroup && !c.isLocked))
+        for (final id in c.groupMembers) id: id,
+      for (final c in widget.chats.where(
+        (c) => !c.isGroup && !c.isLocked && !isPersonalNotes(c.id),
+      ))
+        c.peerId: context.conversationTitle(c),
+      if (widget.userId != null) widget.userId!: l.chat_you,
+    };
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l.search_filters,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: names.containsKey(sender) ? sender : null,
+              decoration: InputDecoration(labelText: l.filter_person),
+              items: [
+                DropdownMenuItem(value: null, child: Text(l.conv_filter_all)),
+                for (final row in names.entries)
+                  DropdownMenuItem(
+                    value: row.key,
+                    child: Text(row.value, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (v) => setState(() => sender = v),
+            ),
+            ListTile(
+              leading: const Icon(Icons.event),
+              title: Text(
+                day == null
+                    ? l.jump_date
+                    : MaterialLocalizations.of(context).formatFullDate(day!),
+              ),
+              trailing: day == null
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () => setState(() => day = null),
+                    ),
+              onTap: () async {
+                final result = await showDatePicker(
+                  context: context,
+                  firstDate: DateTime(1970),
+                  lastDate: DateTime.now(),
+                );
+                if (mounted && result != null) setState(() => day = result);
+              },
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final option in {
+                  true: l.conv_filter_groups,
+                  false: l.filter_direct,
+                }.entries)
+                  ChoiceChip(
+                    label: Text(option.value),
+                    selected: group == option.key,
+                    onSelected: (v) =>
+                        setState(() => group = v ? option.key : null),
+                  ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final option in {
+                  MessageContentType.image: l.photos,
+                  MessageContentType.file: l.documents,
+                  MessageContentType.voiceNote: l.voice_message,
+                  MessageContentType.poll: l.poll,
+                  MessageContentType.text: l.message_content,
+                }.entries)
+                  ChoiceChip(
+                    label: Text(option.value),
+                    selected: kind == option.key,
+                    onSelected: (v) =>
+                        setState(() => kind = v ? option.key : null),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                context,
+                _MessageFilter(
+                  sender: sender,
+                  day: day,
+                  kind: kind,
+                  group: group,
+                ),
+              ),
+              child: Text(l.cd_search),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, const _MessageFilter()),
+              child: Text(l.clear_search),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

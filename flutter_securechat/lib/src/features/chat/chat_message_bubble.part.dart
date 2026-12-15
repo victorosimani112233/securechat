@@ -5,6 +5,7 @@ class _MessageBubble extends StatelessWidget {
     required this.message,
     required this.onTap,
     required this.onVote,
+    required this.memberLabel,
     required this.onLongPress,
     this.replyMessage,
     this.senderLabel,
@@ -30,6 +31,7 @@ class _MessageBubble extends StatelessWidget {
   final bool showReactionCounts;
   final VoidCallback onTap;
   final ValueChanged<int> onVote;
+  final String Function(String) memberLabel;
   final VoidCallback onLongPress;
 
   @override
@@ -138,7 +140,11 @@ class _MessageBubble extends StatelessWidget {
                             outgoing: message,
                           )
                         else if (message.contentType == MessageContentType.poll)
-                          _PollMessageContent(message: message, onVote: onVote)
+                          _PollMessageContent(
+                            message: message,
+                            onVote: onVote,
+                            memberLabel: memberLabel,
+                          )
                         else if (message.contentType ==
                             MessageContentType.voiceNote)
                           _VoiceNoteContent(
@@ -173,6 +179,32 @@ class _MessageBubble extends StatelessWidget {
                           )
                         else if (message.isViewOnce)
                           _ViewOnceTextContent(message: message)
+                        else if (GroupInvite.parse(message.content)
+                            case final GroupInvite invite)
+                          TextButton.icon(
+                            icon: const Icon(Icons.group_add_outlined),
+                            label: Text(context.l10n.join_link),
+                            onPressed: () =>
+                                requestGroupInvite(context, invite),
+                          )
+                        else if (GroupInvite.requestToken(message.content)
+                            case final String token)
+                          TextButton(
+                            onPressed:
+                                message.isOutgoing ||
+                                    message.conversationId != message.senderId
+                                ? null
+                                : () => reviewGroupInvite(
+                                    context,
+                                    message,
+                                    token,
+                                  ),
+                            child: Text(
+                              message.isOutgoing
+                                  ? context.l10n.video_pending
+                                  : context.l10n.invite_review,
+                            ),
+                          )
                         else
                           _HighlightedMessageText(
                             key: ValueKey('message-text-${message.id}'),
@@ -215,19 +247,7 @@ class _MessageBubble extends StatelessWidget {
                             ),
                             if (outgoing) ...[
                               const SizedBox(width: 4),
-                              Icon(
-                                _statusIcon(message.status),
-                                semanticLabel: _statusLabel(context),
-                                size: 15,
-                                color: message.status == MessageStatus.failed
-                                    ? scheme.error
-                                    : message.status == MessageStatus.read &&
-                                          AppContainerScope.of(
-                                            context,
-                                          ).session.shareReadReceipts
-                                    ? scheme.primary
-                                    : scheme.onSurface,
-                              ),
+                              _DeliveryMark(message),
                             ],
                           ],
                         ),
@@ -277,29 +297,11 @@ class _MessageBubble extends StatelessWidget {
     );
   }
 
-  String _statusLabel(BuildContext context) => switch (message.status) {
-    MessageStatus.sending => context.l10n.sending,
-    MessageStatus.sent => context.l10n.sent,
-    MessageStatus.delivered => context.l10n.delivered,
-    MessageStatus.read =>
-      AppContainerScope.of(context).session.shareReadReceipts
-          ? context.l10n.read
-          : context.l10n.delivered,
-    MessageStatus.failed => context.l10n.failed,
-  };
-
   static String _time(DateTime time) {
     final local = time.toLocal();
     return '${local.hour.toString().padLeft(2, '0')}:'
         '${local.minute.toString().padLeft(2, '0')}';
   }
-
-  static IconData _statusIcon(MessageStatus status) => switch (status) {
-    MessageStatus.sending => Icons.schedule,
-    MessageStatus.sent => Icons.check,
-    MessageStatus.delivered || MessageStatus.read => Icons.done_all,
-    MessageStatus.failed => Icons.error_outline,
-  };
 }
 
 class _BubbleReplyPreview extends StatelessWidget {
@@ -648,5 +650,108 @@ class _SwipeToReplyState extends State<_SwipeToReply>
         ],
       ),
     );
+  }
+}
+
+class _DeliveryMark extends StatelessWidget {
+  const _DeliveryMark(this.message);
+  final LocalMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final showRead =
+        message.status == MessageStatus.read &&
+        AppContainerScope.of(context).session.shareReadReceipts;
+    return Icon(
+      _statusIcon(message.status),
+      semanticLabel: _statusLabel(context),
+      size: 15,
+      color: message.status == MessageStatus.failed
+          ? scheme.error
+          : showRead
+          ? scheme.primary
+          : scheme.onSurface,
+    );
+  }
+
+  String _statusLabel(BuildContext context) => switch (message.status) {
+    MessageStatus.sending => context.l10n.sending,
+    MessageStatus.sent => context.l10n.sent,
+    MessageStatus.delivered => context.l10n.delivered,
+    MessageStatus.read =>
+      AppContainerScope.of(context).session.shareReadReceipts
+          ? context.l10n.read
+          : context.l10n.delivered,
+    MessageStatus.failed => context.l10n.failed,
+  };
+
+  static IconData _statusIcon(MessageStatus status) => switch (status) {
+    MessageStatus.sending => Icons.schedule,
+    MessageStatus.sent => Icons.check,
+    MessageStatus.delivered || MessageStatus.read => Icons.done_all,
+    MessageStatus.failed => Icons.error_outline,
+  };
+}
+
+class _AlbumTile extends StatelessWidget {
+  const _AlbumTile({
+    super.key,
+    required this.photo,
+    required this.onOpen,
+    required this.onActions,
+    required this.onReply,
+  });
+  final LocalMessage photo;
+  final VoidCallback onOpen;
+  final VoidCallback onActions;
+  final VoidCallback? onReply;
+
+  @override
+  Widget build(BuildContext context) {
+    final tile = GestureDetector(
+      onTap: onOpen,
+      onLongPress: onActions,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ResolvedMediaPath(
+              path: photo.filePath!,
+              fallback: const Icon(Icons.broken_image_outlined),
+              builder: (context, path) => Image.file(
+                File(path),
+                fit: BoxFit.cover,
+                cacheWidth: 400,
+                errorBuilder: (_, _, _) =>
+                    const Icon(Icons.broken_image_outlined),
+              ),
+            ),
+            if (photo.isOutgoing)
+              PositionedDirectional(
+                bottom: 4,
+                end: 4,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 1,
+                      horizontal: 4,
+                    ),
+                    child: _DeliveryMark(photo),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    return onReply == null
+        ? tile
+        : _SwipeToReply(onReply: onReply!, child: tile);
   }
 }

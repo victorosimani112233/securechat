@@ -198,6 +198,22 @@ class SettingsScreen extends StatelessWidget {
               l10n.settings_call_readiness_desc,
               onTap: () => Navigator.pushNamed(context, '/call-readiness'),
             ),
+            if (settings != null && service != null) ...[
+              SwitchListTile(
+                secondary: const Icon(Icons.data_saver_on),
+                title: Text(l10n.data_saver),
+                value: settings.callDataSaver,
+                onChanged: (value) =>
+                    _run(context, () => service.setCallDataSaver(value)),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.noise_control_off),
+                title: Text(l10n.noise_filter),
+                value: settings.callNoiseFilter,
+                onChanged: (value) =>
+                    _run(context, () => service.setCallNoiseFilter(value)),
+              ),
+            ],
             const Divider(),
             _tile(
               Icons.schedule_send_outlined,
@@ -587,10 +603,8 @@ class SettingsScreen extends StatelessWidget {
                   context.l10n.settings_block_identity_changes_desc,
                 ),
                 value: settings.blockIdentityChanges,
-                onChanged: (value) => _run(
-                  context,
-                  () => service.setBlockIdentityChanges(value),
-                ),
+                onChanged: (value) =>
+                    _run(context, () => service.setBlockIdentityChanges(value)),
               ),
               ListTile(
                 leading: const Icon(Icons.screenshot_monitor_outlined),

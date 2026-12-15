@@ -790,6 +790,14 @@ class IncomingMessageHandler {
     if (plaintext.startsWith('SKDM:')) {
       return _handleSenderKeyDistribution(signal, plaintext);
     }
+    if (isGroup) {
+      final group = await _database.conversations.getById(conversationId);
+      if (group != null &&
+          group.isReadOnly &&
+          !group.canPublish(signal.senderId)) {
+        return const _EncryptedProcessingResult.rejected();
+      }
+    }
     if (plaintext.startsWith(blobPointerPrefix)) {
       return _blobPointer(
         signal,
@@ -1680,10 +1688,16 @@ class IncomingMessageHandler {
     tx.updatePollContent(
       vote.pollMessageId,
       conversationId: conversationId,
+      requiredAuthor: vote.optionIndex == PollService.endPollIndex
+          ? senderId
+          : null,
       update: (conversation, content) {
         if (!_senderAllowed(conversation, senderId)) return null;
         try {
           final poll = PollData.parse(content);
+          if (!conversation.canPublish(senderId) || poll.expired) return null;
+          if (vote.optionIndex == PollService.endPollIndex)
+            return poll.end().encode();
           final selected = vote.selected;
           final updated = selected == null
               ? poll.toggleVote(senderId, vote.optionIndex)

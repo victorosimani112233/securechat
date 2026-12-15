@@ -1,3 +1,7 @@
 <resources>
     <string name="share_import_failed">Could not import this selection. Share up to 10 files (100 MiB per file, 200 MiB total).</string>
+    <string name="screen_sharing">Sharing your screen</string>
+    <string name="shortcut_chat">New chat</string>
+    <string name="shortcut_notes">Message myself</string>
+    <string name="shortcut_calls">Calls</string>
 </resources>

@@ -11,7 +11,101 @@ import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
 import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_securechat/src/services/conversation_repository.dart';
+
 void main() {
+  test(
+    'notes are account-local even offline and never use the encrypted transport',
+    () async {
+      final fixture = await _openFixture();
+      addTearDown(fixture.close);
+      final db = fixture.database;
+      final signaling = InMemorySignalingService();
+      addTearDown(signaling.dispose);
+      final crypto = _RecordingCrypto();
+      final sender = _sender(db, crypto, signaling);
+      final repo = StorageConversationRepository(
+        db,
+        sender: sender,
+        session: SessionStore(userId: 'me'),
+      );
+      final notes = await repo.personalNotes('Notes');
+      expect(notes.id, 'local-notes-me');
+      expect(
+        await sender(
+          SendMessageRequest(
+            conversationId: notes.id,
+            content: 'private draft',
+          ),
+        ),
+        SendMessageOutcome.sent,
+      );
+      expect(
+        await sender(
+          const SendMessageRequest(
+            conversationId: 'local-notes-someone-else',
+            content: 'no',
+          ),
+        ),
+        SendMessageOutcome.deliveryFailed,
+      );
+      expect(
+        (await db.messages.getAllMessages()).single.status,
+        StorageMessageStatus.read,
+      );
+      expect(crypto.directCalls, 0);
+      expect(signaling.sentMessages, isEmpty);
+      expect(
+        repo.filterMessages(
+          conversations: {notes.id},
+          query: 'draft',
+          matches: (_) => true,
+        ),
+        hasLength(1),
+      );
+      expect(
+        repo.filterMessages(
+          conversations: {'someone-else'},
+          query: 'draft',
+          matches: (_) => true,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'announcement mode rejects non-admin messages before persistence',
+    () async {
+      final fixture = await _openFixture();
+      addTearDown(fixture.close);
+      final db = fixture.database;
+      await db.conversations.insert(
+        const ConversationEntity(
+          id: 'news',
+          peerId: 'news',
+          peerName: 'News',
+          peerPhone: '',
+          groupMembers: 'admin,me',
+          groupAdmins: 'admin',
+          isReadOnly: true,
+          isGroup: true,
+        ),
+      );
+      final signaling = InMemorySignalingService()..setConnected(true);
+      addTearDown(signaling.dispose);
+      final sender = _sender(db, _RecordingCrypto(), signaling);
+      expect(
+        await sender(
+          const SendMessageRequest(conversationId: 'news', content: 'no'),
+        ),
+        SendMessageOutcome.deliveryFailed,
+      );
+      expect(await db.messages.getAllMessages(), isEmpty);
+      expect(signaling.sentMessages, isEmpty);
+    },
+  );
+
   test('departed member cannot bootstrap or send to a former group', () async {
     final fixture = await _openFixture();
     addTearDown(fixture.close);

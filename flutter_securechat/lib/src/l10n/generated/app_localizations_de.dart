@@ -9,6 +9,138 @@ class AppLocalizationsDe extends AppLocalizations {
   AppLocalizationsDe([String locale = 'de']) : super(locale);
 
   @override
+  String get personal_notes => 'Nachricht an mich';
+
+  @override
+  String get jump_date => 'Zum Datum';
+
+  @override
+  String get no_messages_date => 'Keine Nachrichten an diesem Tag';
+
+  @override
+  String get search_filters => 'Suchfilter';
+
+  @override
+  String get filter_person => 'Absender';
+
+  @override
+  String get filter_direct => 'Direkt';
+
+  @override
+  String get remind_me => 'Erinnerung';
+
+  @override
+  String get reminder_body => 'Gespeicherte Nachricht prüfen';
+
+  @override
+  String get reminder_done => 'Erinnerung geplant';
+
+  @override
+  String get reminder_failed => 'Benachrichtigungsrechte und Uhrzeit prüfen.';
+
+  @override
+  String get photo_quality => 'Fotoqualität';
+
+  @override
+  String get photo_original => 'Originalgröße';
+
+  @override
+  String get photo_standard => 'Standard';
+
+  @override
+  String get edit_photo => 'Foto bearbeiten';
+
+  @override
+  String get photo_crop => 'Zuschneiden';
+
+  @override
+  String get photo_draw => 'Zeichnen';
+
+  @override
+  String get photo_text => 'Text hinzufügen';
+
+  @override
+  String get photo_error => 'Foto konnte nicht vorbereitet werden';
+
+  @override
+  String get photo_privacy => 'Standortdaten werden entfernt';
+
+  @override
+  String get poll_end => 'Umfrage beenden';
+
+  @override
+  String get poll_ended => 'Umfrage beendet';
+
+  @override
+  String get poll_deadline => 'Endzeit';
+
+  @override
+  String get group_event => 'Gruppentermin';
+
+  @override
+  String get event_start => 'Termin';
+
+  @override
+  String get event_yes => 'Zusagen';
+
+  @override
+  String get event_no => 'Absagen';
+
+  @override
+  String get event_maybe => 'Vielleicht';
+
+  @override
+  String get group_link => 'Einladungslink und QR-Code';
+
+  @override
+  String get join_link => 'Per Link beitreten';
+
+  @override
+  String get invite_invalid => 'Ungültige oder abgelaufene Einladung';
+
+  @override
+  String get invite_request => 'Beitritt anfragen';
+
+  @override
+  String get invite_review => 'Beitritt bestätigen';
+
+  @override
+  String get invite_info => '24 Stunden gültig. Ein Admin muss zustimmen.';
+
+  @override
+  String get screen_share => 'Bildschirm teilen';
+
+  @override
+  String get stop_screen => 'Freigabe beenden';
+
+  @override
+  String get pip_mode => 'Bild im Bild';
+
+  @override
+  String get call_blur => 'Hintergrund weichzeichnen';
+
+  @override
+  String get data_saver => 'Daten sparen';
+
+  @override
+  String get noise_filter => 'Rauschunterdrückung';
+
+  @override
+  String get ask_video => 'Zu Video wechseln';
+
+  @override
+  String get video_consent => 'Kamera einschalten und zu Video wechseln?';
+
+  @override
+  String get video_pending => 'Warte auf Antwort';
+
+  @override
+  String get feature_failed => 'Aktion fehlgeschlagen';
+
+  @override
+  String get change_chat_password => 'Chat-Passwort ändern';
+
+  @override
   String get hide_keyboard => 'Tastatur ausblenden';
 
   @override
@@ -2484,7 +2616,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get view_once_only_photo_or_text =>
-      'Nur Fotos und Textdateien können als Einmalansicht gesendet werden.';
+      'Einmalansicht für Fotos, MP4, MOV und Text.';
 
   @override
   String get recipient_no_results => 'Keine passenden Kontakte';

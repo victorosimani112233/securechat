@@ -678,7 +678,10 @@ class AppContainer {
         );
         resources.register('voip-push-coordinator', voipPushCoordinator.close);
       }
-      final mediaEngine = WebRtcMediaEngine(onAsyncFailure: reportAsyncFailure);
+      final mediaEngine = WebRtcMediaEngine(
+        settings: session,
+        onAsyncFailure: reportAsyncFailure,
+      );
       onStage?.call('native-calls');
       final nativeCalls = await MethodChannelNativeCallIntegration.open(
         redactIdentity: () => !session.showNotificationContent,
@@ -738,7 +741,10 @@ class AppContainer {
         session: session,
         signaling: callSignaling,
         media: mediaEngine,
-        groupMedia: WebRtcGroupMediaEngine(onAsyncFailure: reportAsyncFailure),
+        groupMedia: WebRtcGroupMediaEngine(
+          settings: session,
+          onAsyncFailure: reportAsyncFailure,
+        ),
         iceServers: iceServerProvider,
         callLogs: database.callLogs,
         nativeCalls: nativeCalls,

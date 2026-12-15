@@ -179,6 +179,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
             ? null
             : (value) => _setLocked(service, c, value),
       ),
+      if (c.isLocked) ChangeChatPasswordTile(c.id, c.peerName),
       // Sohbete ozel ses. Susturulmus bir sohbette anlamsiz oldugu icin
       // satir orada gizleniyor: susturma daha guclu bir karar ve ikisini
       // ayni anda gostermek celiskili goruntu veriyor.

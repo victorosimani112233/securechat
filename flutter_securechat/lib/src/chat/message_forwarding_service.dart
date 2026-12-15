@@ -47,7 +47,7 @@ class MessageForwardingService {
     if (source.isViewOnce ||
         source.isDeleted ||
         source.contentType == MessageContentType.system ||
-        target.isReadOnly) {
+        target.isReadOnlyFor(_sender.localUserId)) {
       return ForwardMessageOutcome.notAllowed;
     }
 

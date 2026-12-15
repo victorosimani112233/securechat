@@ -14,7 +14,50 @@ import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
 import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_securechat/src/groups/group_invite.dart';
+
 void main() {
+  test(
+    'invite is scoped to its issuing admin and cannot add an unverified applicant',
+    () async {
+      final f = await _fixture();
+      addTearDown(f.close);
+      final link = await f.groups.issueInvite('g1');
+      expect(GroupInvite.parse(link.uri.toString())?.admin, 'me');
+      expect(GroupInvite.requestToken(link.request), link.token);
+      expect(GroupInvite.parse('${link.uri}?spoof=true'), isNull);
+      expect(GroupInvite.parse('https://join/me/${link.token}'), isNull);
+      expect((await f.groups.invitedGroup(link.token))?.id, 'g1');
+      await expectLater(
+        f.groups.approveInvite(link.token, 'not-real', 'guest'),
+        throwsA(isA<GroupManagementException>()),
+      );
+      expect(
+        (await f.database.conversations.getById('g1'))!.groupMembers,
+        'me,member',
+      );
+      await f.database.cryptoState.put(
+        'group-invite:${link.token}',
+        '{"group":"g1","issuer":"me","until":1}',
+      );
+      expect(await f.groups.invitedGroup(link.token), isNull);
+    },
+  );
+  test('announcement mode is delivered to members joining later', () async {
+    final f = await _fixture();
+    addTearDown(f.close);
+    await f.groups.setReadOnly('g1', true);
+    await f.groups.addMembers('g1', ['late']);
+    final signals = await _outboundControls(f, action: 'SET_READ_ONLY');
+    expect(
+      signals.any(
+        (signal) =>
+            signal.recipientId == 'late' && signal.targetMemberId == 'true',
+      ),
+      isTrue,
+    );
+  });
+
   test(
     'admin manages members, name and announcement policy with fanout',
     () async {

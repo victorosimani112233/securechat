@@ -18,6 +18,8 @@ class SessionStore {
     this.pushToken,
     this.profilePhotoUri,
     this.shareLastSeen = false,
+    this.callDataSaver = false,
+    this.callNoiseFilter = true,
     this.shareOnline = true,
     this.shareReadReceipts = true,
     this.sharePhoneNumber = defaultSharePhoneNumber,
@@ -41,6 +43,8 @@ class SessionStore {
   String? pushToken;
   String? profilePhotoUri;
   bool shareLastSeen;
+  bool callDataSaver;
+  bool callNoiseFilter;
   bool shareOnline;
   bool shareReadReceipts;
   bool sharePhoneNumber;
@@ -143,6 +147,8 @@ class SessionStore {
     pushToken = null;
     profilePhotoUri = null;
     shareLastSeen = false;
+    callDataSaver = false;
+    callNoiseFilter = true;
     shareOnline = true;
     shareReadReceipts = true;
     sharePhoneNumber = defaultSharePhoneNumber;
@@ -233,6 +239,8 @@ class SessionStore {
     'pushToken': pushToken,
     'profilePhotoUri': profilePhotoUri,
     'shareLastSeen': shareLastSeen,
+    'callDataSaver': callDataSaver,
+    'callNoiseFilter': callNoiseFilter,
     'shareOnline': shareOnline,
     'shareReadReceipts': shareReadReceipts,
     'sharePhoneNumber': sharePhoneNumber,
@@ -261,6 +269,8 @@ class SessionStore {
     pushToken = json['pushToken'] as String?;
     profilePhotoUri = json['profilePhotoUri'] as String?;
     shareLastSeen = json['shareLastSeen'] as bool? ?? false;
+    callDataSaver = json['callDataSaver'] as bool? ?? false;
+    callNoiseFilter = json['callNoiseFilter'] as bool? ?? true;
     shareOnline = json['shareOnline'] as bool? ?? true;
     shareReadReceipts = json['shareReadReceipts'] as bool? ?? true;
     sharePhoneNumber =

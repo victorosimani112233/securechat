@@ -80,6 +80,22 @@ class ConversationEntity {
   final bool manuallyUnread;
   final bool isReadOnly;
 
+  bool canPublish(String sender) {
+    if (!isGroup) return true;
+    final members =
+        groupMembers?.split(',').map((id) => id.trim()).toList() ?? [];
+    if (!members.contains(sender)) return false;
+    if (!isReadOnly) return true;
+    final admins =
+        groupAdmins
+            ?.split(',')
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toList() ??
+        [];
+    return admins.isEmpty ? members.first == sender : admins.contains(sender);
+  }
+
   /// Yoneticinin yazdigi grup aciklamasi; yoksa null.
   final String? groupDescription;
 

@@ -1,3 +1,7 @@
 <resources>
     <string name="share_import_failed">تعذر استيراد التحديد. الحد 10 ملفات، 100 MiB للملف و200 MiB إجمالاً.</string>
+    <string name="screen_sharing">تتم مشاركة شاشتك</string>
+    <string name="shortcut_chat">محادثة جديدة</string>
+    <string name="shortcut_notes">ملاحظاتي</string>
+    <string name="shortcut_calls">المكالمات</string>
 </resources>

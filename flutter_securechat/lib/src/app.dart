@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:app_links/app_links.dart';
+import 'groups/group_invite.dart';
+import 'features/groups/invite_dialog.dart';
 
 import 'package:flutter/services.dart';
 import 'sharing/incoming_share.dart';
@@ -13,6 +16,9 @@ import 'media/call_models.dart';
 import 'notifications/message_notification_service.dart';
 import 'features/backup/backup_screen.dart';
 import 'features/calls/call_screen.dart';
+import 'features/calls/call_history_screen.dart';
+import 'services/conversation_repository.dart';
+import 'l10n/l10n.dart';
 import 'features/calls/call_readiness_screen.dart';
 import 'features/calls/ongoing_call_bar.dart';
 import 'features/chat/chat_screen.dart';
@@ -67,6 +73,52 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
 
   static const _shareChannel = MethodChannel('com.elcim/share');
   int? _shareHomeEpoch;
+  StreamSubscription<Uri>? _links;
+  GroupInvite? _invite;
+  static const _shortcuts = MethodChannel('com.elcim/shortcuts');
+  String? _pendingShortcut;
+
+  Future<void> _openShortcut(String action) async {
+    final nav = _navigatorKey.currentState!;
+    switch (action) {
+      case 'chat':
+        unawaited(
+          nav.push<void>(
+            MaterialPageRoute(
+              builder: (_) => const ContactsScreen(newChat: true),
+            ),
+          ),
+        );
+      case 'calls':
+        unawaited(
+          nav.push<void>(
+            MaterialPageRoute(builder: (_) => const CallHistoryScreen()),
+          ),
+        );
+      case 'notes':
+        final repo = widget.container.conversations;
+        final epoch = widget.container.session.sessionEpoch;
+        if (repo is! StorageConversationRepository) return;
+        final notes = await repo.personalNotes(nav.context.l10n.personal_notes);
+        if (_canOfferShare && widget.container.session.sessionEpoch == epoch) {
+          unawaited(nav.pushNamed('/chat', arguments: notes));
+        }
+    }
+  }
+
+  Future<void> _readShortcut() async {
+    try {
+      final action = await _shortcuts.invokeMethod<String>('consume');
+      if (!mounted || action == null) return;
+      _pendingShortcut = action;
+      _scheduleShareCheck();
+    } on PlatformException {
+      // A launcher failure must not block opening the application.
+    } on MissingPluginException {
+      // Desktop builds have no launcher actions.
+    }
+  }
+
   bool _checkingShares = false;
   bool _shareCheckRequested = false;
 
@@ -95,6 +147,22 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
       do {
         _shareCheckRequested = false;
         final epoch = widget.container.session.sessionEpoch;
+        final shortcut = _pendingShortcut;
+        if (shortcut != null) {
+          _pendingShortcut = null;
+          await _openShortcut(shortcut);
+          break;
+        }
+        final invite = _invite;
+        if (invite != null) {
+          _invite = null;
+          await requestGroupInvite(
+            _navigatorKey.currentState!.overlay!.context,
+            invite,
+          );
+          _shareCheckRequested = true;
+          continue;
+        }
         final path = await _shareChannel.invokeMethod<String>('directory');
         if (path == null || !_canOfferShare) break;
         final batch = await IncomingShare.next(Directory(path));
@@ -130,12 +198,28 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
       // The OS may evict share caches; recheck on the next resume.
     } finally {
       _checkingShares = false;
+      // A quick action may have arrived while waiting for the share directory.
+      if (_shareCheckRequested &&
+          (_pendingShortcut != null || _invite != null)) {
+        _scheduleShareCheck();
+      }
     }
   }
 
   @override
   void initState() {
     super.initState();
+    if ((Platform.isIOS || Platform.isAndroid) &&
+        widget.container.groupRuntime != null) {
+      _links = AppLinks().uriLinkStream.listen((uri) {
+        final invite = GroupInvite.parse(uri.toString());
+        if (invite == null) return;
+        _invite = invite;
+        _scheduleShareCheck();
+      }, onError: (Object _) {});
+    }
+    _shortcuts.setMethodCallHandler((_) => _readShortcut());
+    if (Platform.isAndroid || Platform.isIOS) unawaited(_readShortcut());
     _shareChannel.setMethodCallHandler((call) async {
       if (call.method == 'ready') _scheduleShareCheck();
     });
@@ -267,6 +351,8 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
 
   @override
   void dispose() {
+    _links?.cancel();
+    _shortcuts.setMethodCallHandler(null);
     _shareChannel.setMethodCallHandler(null);
     _dismissMessageBubble();
     widget.container.notificationRuntime?.coordinator.presentInApp = null;

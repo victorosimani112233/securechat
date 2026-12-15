@@ -1,11 +1,52 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../services/async_operation_tracker.dart';
+import '../services/session_store.dart';
 import 'call_models.dart';
+
+part 'direct_video.part.dart';
+
+Map<String, dynamic> callAudioConstraints(bool noise) => {
+  'autoGainControl': true,
+  'echoCancellation': true,
+  'noiseSuppression': noise,
+  'optional': [
+    {'googNoiseSuppression': noise.toString()},
+    {'googEchoCancellation': 'true'},
+    {'googAutoGainControl': 'true'},
+  ],
+};
+
+Map<String, dynamic> callVideoConstraints(bool saver, {bool group = false}) {
+  final fps = saver
+      ? 15
+      : group
+      ? 24
+      : 30;
+  return {
+    'facingMode': 'user',
+    'width': {
+      'ideal': saver
+          ? 480
+          : group
+          ? 960
+          : 1280,
+    },
+    'height': {
+      'ideal': saver
+          ? 270
+          : group
+          ? 540
+          : 720,
+    },
+    'frameRate': {'ideal': fps, 'max': saver ? 15 : 30},
+  };
+}
 
 const _nativeCallAudioChannel = MethodChannel('com.securechat/native');
 
@@ -114,11 +155,15 @@ abstract interface class MediaEngine {
 }
 
 class WebRtcMediaEngine implements MediaEngine {
-  WebRtcMediaEngine({AsyncOperationFailureHandler? onAsyncFailure})
-    : _onAsyncFailure = onAsyncFailure;
+  WebRtcMediaEngine({
+    this.settings,
+    AsyncOperationFailureHandler? onAsyncFailure,
+  }) : _onAsyncFailure = onAsyncFailure;
 
+  final SessionStore? settings;
   final AsyncOperationFailureHandler? _onAsyncFailure;
   final _states = StreamController<MediaConnectionState>.broadcast();
+  late final videoTools = DirectVideoTools(this);
   final _localRenderer = RTCVideoRenderer();
   final _remoteRenderer = RTCVideoRenderer();
   RTCPeerConnection? _peerConnection;
@@ -158,18 +203,9 @@ class WebRtcMediaEngine implements MediaEngine {
     }
     final audioSynced = await prepareIosCallAudioEngine();
     final stream = await navigator.mediaDevices.getUserMedia({
-      'audio': {
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-      },
+      'audio': callAudioConstraints(settings?.callNoiseFilter ?? true),
       'video': video
-          ? {
-              'facingMode': 'user',
-              'width': {'ideal': 1280},
-              'height': {'ideal': 720},
-              'frameRate': {'ideal': 30, 'max': 30},
-            }
+          ? callVideoConstraints(settings?.callDataSaver ?? false, group: false)
           : false,
     });
     _localStream = stream;
@@ -227,6 +263,7 @@ class WebRtcMediaEngine implements MediaEngine {
       iceServers: iceServers,
       onIceCandidate: onIceCandidate,
     );
+    if (!video) await videoTools.offerUpgradeChannel(pc);
     final offer = await pc.createOffer({
       'offerToReceiveAudio': true,
       'offerToReceiveVideo': video,
@@ -250,6 +287,8 @@ class WebRtcMediaEngine implements MediaEngine {
       iceServers: iceServers,
       onIceCandidate: onIceCandidate,
     );
+    if (!video)
+      pc.onDataChannel = (channel) => videoTools.receiveChannel(pc, channel);
     await pc.setRemoteDescription(RTCSessionDescription(offerSdp, 'offer'));
     final answer = await pc.createAnswer({
       'offerToReceiveAudio': true,
@@ -311,6 +350,7 @@ class WebRtcMediaEngine implements MediaEngine {
     _generation++;
     final pc = _peerConnection;
     _peerConnection = null;
+    if (pc != null) await videoTools.close();
     if (pc != null) {
       await pc.close();
       await pc.dispose();
@@ -347,6 +387,7 @@ class WebRtcMediaEngine implements MediaEngine {
       await _localRenderer.dispose();
       await _remoteRenderer.dispose();
     }
+    videoTools.dispose();
     await _states.close();
   }
 

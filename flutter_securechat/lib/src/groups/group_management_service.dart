@@ -8,6 +8,7 @@ import '../services/signaling_service.dart';
 import '../storage/secure_chat_database.dart';
 import '../storage/storage_entities.dart';
 import 'group_removals.dart';
+import 'group_invite.dart';
 import 'private_group_control.dart';
 
 class GroupManagementException implements Exception {
@@ -79,6 +80,59 @@ class GroupManagementService {
   Future<void> setLocked(String groupId, bool locked) =>
       _database.conversations.updateLocked(groupId, locked);
 
+  Future<GroupInvite> issueInvite(String id) async {
+    final state = await _adminState(id);
+    final invite = GroupInvite.create(state.userId);
+    final until = DateTime.now().add(const Duration(hours: 24));
+    await _database.cryptoState.put(
+      'group-invite:${invite.token}',
+      jsonEncode({
+        'group': id,
+        'issuer': state.userId,
+        'until': until.millisecondsSinceEpoch,
+      }),
+    );
+    return invite;
+  }
+
+  Future<ConversationEntity?> invitedGroup(String token) async {
+    final key = 'group-invite:$token';
+    final raw = await _database.cryptoState.get(key);
+    if (raw == null) return null;
+    final entry = jsonDecode(raw) as Map;
+    if (entry['issuer'] != localUserId) return null;
+    if ((entry['until'] as int) <= DateTime.now().millisecondsSinceEpoch) {
+      await _database.cryptoState.delete(key);
+      return null;
+    }
+    final group = await _database.conversations.getById(
+      entry['group'] as String,
+    );
+    if (group == null || !group.isGroup || !isLocalAdmin(group)) return null;
+    return group;
+  }
+
+  Future<void> approveInvite(
+    String token,
+    String messageId,
+    String applicant,
+  ) async {
+    final message = await _database.messages.getById(messageId);
+    final group = await invitedGroup(token);
+    if (group == null ||
+        message == null ||
+        message.isOutgoing ||
+        message.isViewOnce ||
+        message.senderId != applicant ||
+        message.conversationId != applicant ||
+        GroupInvite.requestToken(message.content) != token ||
+        (message.expiresAt != null &&
+            message.expiresAt! <= DateTime.now().millisecondsSinceEpoch)) {
+      throw const GroupManagementException('Invalid invitation');
+    }
+    await addMembers(group.id, [applicant]);
+  }
+
   Future<void> addMembers(String groupId, Iterable<String> newMemberIds) async {
     final state = await _adminState(groupId);
     final additions = newMemberIds
@@ -114,6 +168,15 @@ class GroupManagementService {
         description: state.group.groupDescription,
         photo: state.group.groupPhoto,
       );
+      if (state.group.isReadOnly) {
+        await _fanout(
+          state.group,
+          [newMember],
+          action: 'SET_READ_ONLY',
+          targetMemberId: 'true',
+          advertisedMembers: updated,
+        );
+      }
       await _fanout(
         state.group,
         state.members,

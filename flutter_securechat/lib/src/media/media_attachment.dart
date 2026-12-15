@@ -74,6 +74,19 @@ class PluginMediaSelectionService implements MediaSelectionService {
   static const sentPhotoMaxDimension = 1600.0;
   static const sentPhotoQuality = 80;
 
+  // The preview owns resizing when the user can choose the output resolution.
+  Future<List<MediaAttachment>> pickForEditing({required bool camera}) async {
+    if (!camera)
+      return _fromXFiles(
+        await _imagePicker.pickMultipleMedia(requestFullMetadata: false),
+      );
+    final photo = await _imagePicker.pickImage(
+      source: ImageSource.camera,
+      requestFullMetadata: false,
+    );
+    return photo == null ? const [] : _fromXFiles([photo]);
+  }
+
   @override
   Future<List<MediaAttachment>> pickGallery() async => _fromXFiles(
     await _imagePicker.pickMultiImage(
@@ -161,14 +174,17 @@ String sanitizeMediaFileName(String raw) {
   return safe.isEmpty || safe == '.' || safe == '..' ? 'dosya' : safe;
 }
 
-/// Tek gosterimlik icerik yalniz uygulama icinde gosterilebilen turlerde
-/// izinlidir: gorsel ve duz metin. Diger turler ancak dis uygulamayla
-/// acilabilir; dis uygulama icerigi kalici kopyalayabilecegi icin tek
-/// gosterim vaadi tutulamaz (QA 2026-10-12 Bulgu 12). Uygulamada video
-/// oynatici yok, video da bu yuzden disarida.
+/// Only formats handled inside the protected viewer can be sent once.
+bool isViewOnceVideoMime(String mime) => const {
+  'video/mp4',
+  'video/quicktime',
+}.contains(mime.split(';').first.trim().toLowerCase());
+
 bool isViewOnceViewableMime(String mimeType) {
   final mime = mimeType.trim().toLowerCase();
-  return mime.startsWith('image/') || mime.startsWith('text/plain');
+  return mime.startsWith('image/') ||
+      mime.split(';').first.trim() == 'text/plain' ||
+      isViewOnceVideoMime(mime);
 }
 
 String mediaMimeType(String fileName) {

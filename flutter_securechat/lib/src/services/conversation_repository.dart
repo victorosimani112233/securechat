@@ -325,6 +325,37 @@ class StorageConversationRepository implements ConversationRepository {
        _session = session;
 
   final SecureChatDatabase _db;
+
+  List<LocalMessage> filterMessages({
+    required Set<String> conversations,
+    required String query,
+    required bool Function(LocalMessage) matches,
+  }) {
+    final results = <LocalMessage>[];
+    _db.messages.searchWithin(conversations, query, (entity) {
+      final local = _messageFromEntity(entity, isGroup: false);
+      if (matches(local)) results.add(local);
+      return results.length >= 100;
+    });
+    return results;
+  }
+
+  Future<Conversation> personalNotes(String label) async {
+    final owner = _session!.userId!;
+    final id = personalNotesId(owner);
+    var entity = await _db.conversations.getById(id);
+    if (entity == null) {
+      entity = storage.ConversationEntity(
+        id: id,
+        peerId: id,
+        peerName: label,
+        peerPhone: '',
+      );
+      await _db.conversations.insert(entity);
+    }
+    return _conversationFromEntity(entity);
+  }
+
   final SendMessageUseCase _sender;
   final SessionStore? _session;
 

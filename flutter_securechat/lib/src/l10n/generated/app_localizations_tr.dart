@@ -9,6 +9,140 @@ class AppLocalizationsTr extends AppLocalizations {
   AppLocalizationsTr([String locale = 'tr']) : super(locale);
 
   @override
+  String get personal_notes => 'Kendime mesaj';
+
+  @override
+  String get jump_date => 'Tarihe git';
+
+  @override
+  String get no_messages_date => 'Bu tarihte mesaj yok';
+
+  @override
+  String get search_filters => 'Arama filtreleri';
+
+  @override
+  String get filter_person => 'Gönderen';
+
+  @override
+  String get filter_direct => 'Birebir';
+
+  @override
+  String get remind_me => 'Bana hatırlat';
+
+  @override
+  String get reminder_body => 'Kaydettiğin mesajı kontrol et';
+
+  @override
+  String get reminder_done => 'Hatırlatıcı kuruldu';
+
+  @override
+  String get reminder_failed =>
+      'Hatırlatıcı kurulamadı. Bildirim iznini ve saati kontrol et.';
+
+  @override
+  String get photo_quality => 'Fotoğraf kalitesi';
+
+  @override
+  String get photo_original => 'Orijinal boyut';
+
+  @override
+  String get photo_standard => 'Standart';
+
+  @override
+  String get edit_photo => 'Fotoğrafı düzenle';
+
+  @override
+  String get photo_crop => 'Kırp';
+
+  @override
+  String get photo_draw => 'Çiz';
+
+  @override
+  String get photo_text => 'Yazı ekle';
+
+  @override
+  String get photo_error => 'Fotoğraf hazırlanamadı';
+
+  @override
+  String get photo_privacy => 'Konum bilgisi kaldırılır';
+
+  @override
+  String get poll_end => 'Anketi sonlandır';
+
+  @override
+  String get poll_ended => 'Anket sona erdi';
+
+  @override
+  String get poll_deadline => 'Bitiş zamanı';
+
+  @override
+  String get group_event => 'Grup etkinliği';
+
+  @override
+  String get event_start => 'Etkinlik tarihi';
+
+  @override
+  String get event_yes => 'Katılıyorum';
+
+  @override
+  String get event_no => 'Katılmıyorum';
+
+  @override
+  String get event_maybe => 'Belki';
+
+  @override
+  String get group_link => 'Grup daveti ve QR kodu';
+
+  @override
+  String get join_link => 'Davet bağlantısıyla katıl';
+
+  @override
+  String get invite_invalid => 'Davet geçersiz veya süresi doldu';
+
+  @override
+  String get invite_request => 'Katılma isteği gönder';
+
+  @override
+  String get invite_review => 'Katılım isteğini onayla';
+
+  @override
+  String get invite_info => 'Bağlantı 24 saat geçerli. Yönetici onayı gerekir.';
+
+  @override
+  String get screen_share => 'Ekran paylaş';
+
+  @override
+  String get stop_screen => 'Paylaşımı durdur';
+
+  @override
+  String get pip_mode => 'Küçük pencere';
+
+  @override
+  String get call_blur => 'Arka planı bulanıklaştır';
+
+  @override
+  String get data_saver => 'Düşük veri tüketimi';
+
+  @override
+  String get noise_filter => 'Gürültü engelleme';
+
+  @override
+  String get ask_video => 'Görüntülü görüşmeye geç';
+
+  @override
+  String get video_consent =>
+      'Kameranı açıp görüntülü görüşmeye geçmek istiyor musun?';
+
+  @override
+  String get video_pending => 'Yanıt bekleniyor';
+
+  @override
+  String get feature_failed => 'İşlem tamamlanamadı';
+
+  @override
+  String get change_chat_password => 'Sohbet parolasını değiştir';
+
+  @override
   String get hide_keyboard => 'Klavyeyi kapat';
 
   @override
@@ -2437,7 +2571,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get view_once_only_photo_or_text =>
-      'Yalnız fotoğraf ve metin dosyaları tek gösterimlik gönderilebilir.';
+      'Tek gösterim fotoğraf, MP4, MOV ve düz metin dosyalarını destekler.';
 
   @override
   String get recipient_no_results => 'Eşleşen kişi yok';

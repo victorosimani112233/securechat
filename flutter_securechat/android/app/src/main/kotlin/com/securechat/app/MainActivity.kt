@@ -34,6 +34,41 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterFragmentActivity() {
+    private val videoEffects = CallVideoEffects()
+    private var shortcutChannel: MethodChannel? = null
+    private var pendingShortcut: String? = null
+
+    private fun installShortcuts() {
+        val actions = listOf(
+            Triple("chat", R.string.shortcut_chat, android.R.drawable.ic_menu_send),
+            Triple("notes", R.string.shortcut_notes, android.R.drawable.ic_menu_edit),
+            Triple("calls", R.string.shortcut_calls, android.R.drawable.ic_menu_call)
+        )
+        val manager = getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
+        if (!getSystemService(android.os.UserManager::class.java).isUserUnlocked) return
+        val items = actions.take(manager.maxShortcutCountPerActivity).map { (id, label, icon) ->
+            android.content.pm.ShortcutInfo.Builder(this, id)
+                .setShortLabel(getString(label))
+                .setIcon(android.graphics.drawable.Icon.createWithResource(this, icon))
+                .setIntent(Intent(this, MainActivity::class.java).setAction("$packageName.shortcut.$id"))
+                .build()
+        }
+        runCatching {
+            val current = manager.dynamicShortcuts.associate { it.id to it.shortLabel.toString() }
+            if (items.any { current[it.id] != it.shortLabel }) manager.dynamicShortcuts = items
+        }
+    }
+
+    private fun receiveShortcut(source: Intent?) {
+        val action = source?.action ?: return
+        if (!action.startsWith("$packageName.shortcut.")) return
+        val id = action.substringAfterLast('.')
+        if (id !in setOf("chat", "notes", "calls")) return
+        source.action = Intent.ACTION_MAIN
+        pendingShortcut = id
+        shortcutChannel?.invokeMethod("available", null)
+    }
+
     private val channelName = "com.securechat/native"
     private val videoThumbnailExecutor = ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(24)
@@ -80,7 +115,11 @@ class MainActivity : FlutterFragmentActivity() {
         super.onCreate(savedInstanceState)
         applyScreenProtectionPolicy()
         handleCallNotificationIntent(intent)
-        if (savedInstanceState == null) receiveShare(intent)
+        if (savedInstanceState == null) {
+            receiveShare(intent)
+            receiveShortcut(intent)
+        }
+        installShortcuts()
     }
 
     private fun updateReadMessageBadge(arguments: Any?) {
@@ -109,12 +148,24 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        receiveShortcut(intent)
         handleCallNotificationIntent(intent)
         receiveShare(intent)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shortcutChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.elcim/shortcuts").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "consume") {
+                    val action = pendingShortcut
+                    pendingShortcut = null
+                    result.success(action)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.elcim/share").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 if (call.method == "directory") result.success(incomingShare.directory.absolutePath)
@@ -124,6 +175,29 @@ class MainActivity : FlutterFragmentActivity() {
         nativeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         nativeChannel.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "startProjection" -> ScreenShareService.start(this) { result.success(it) }
+                    "stopProjection" -> {
+                        stopService(Intent(this, ScreenShareService::class.java))
+                        result.success(null)
+                    }
+                    "enterVideoPip" -> {
+                        val supported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                        val params = android.app.PictureInPictureParams.Builder()
+                            .setAspectRatio(android.util.Rational(9, 16)).build()
+                        result.success(supported && runCatching { enterPictureInPictureMode(params) }.getOrDefault(false))
+                    }
+                    "videoBlur" -> {
+                        val plugin = flutterEngine.plugins.get(com.cloudwebrtc.webrtc.FlutterWebRTCPlugin::class.java)
+                            as? com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
+                        val track = plugin?.getLocalTrack(call.argument<String>("id") ?: "")
+                            as? com.cloudwebrtc.webrtc.video.LocalVideoTrack
+                        result.success(videoEffects.set(track, call.argument<Boolean>("enabled") == true))
+                    }
+                    "clearVideoEffects" -> {
+                        videoEffects.clear()
+                        if (isInPictureInPictureMode) moveTaskToBack(true)
+                        result.success(null)
+                    }
                     "enableScreenProtection" -> {
                         enableScreenProtection()
                         result.success(null)
@@ -247,6 +321,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        videoEffects.clear()
         videoThumbnailExecutor.shutdown()
         biometricPrompt?.cancelAuthentication()
         pendingAuthentication?.success(false)

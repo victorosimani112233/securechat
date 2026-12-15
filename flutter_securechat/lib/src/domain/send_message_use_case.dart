@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import '../core/models.dart' show isPersonalNotes, personalNotesId;
 import 'dart:math';
 
 import 'package:crypto/crypto.dart' as hashes;
@@ -72,6 +73,7 @@ class SendMessageUseCase {
   final SecureChatDatabase _database;
   final SignalingService _signaling;
   final SessionStore _session;
+  String? get localUserId => _session.userId;
   final CryptoService _crypto;
   final PrivateGroupControlSender _groupControls;
   final OfflineMessageQueue? _reliableQueue;
@@ -92,11 +94,15 @@ class SendMessageUseCase {
       request.conversationId,
     );
     final isGroup = conversation?.isGroup ?? false;
-    if (isGroup && !_members(conversation?.groupMembers).contains(senderId)) {
+    final notes = isPersonalNotes(request.conversationId);
+    if ((notes && request.conversationId != personalNotesId(senderId)) ||
+        (conversation != null && !conversation.canPublish(senderId))) {
       return SendMessageOutcome.deliveryFailed;
     }
     final recipients = List<String>.unmodifiable(
-      isGroup
+      notes
+          ? <String>[]
+          : isGroup
           ? _members(conversation?.groupMembers).where((id) => id != senderId)
           : [request.conversationId],
     );
@@ -142,7 +148,7 @@ class SendMessageUseCase {
       content: request.content,
       contentType: request.contentType,
       timestamp: now.millisecondsSinceEpoch,
-      status: StorageMessageStatus.sending,
+      status: notes ? StorageMessageStatus.read : StorageMessageStatus.sending,
       isOutgoing: true,
       receiptRecipients: recipients,
       replyToId: request.replyToId,
@@ -176,9 +182,13 @@ class SendMessageUseCase {
         now.millisecondsSinceEpoch,
         type: request.contentType,
         outgoing: true,
-        status: StorageMessageStatus.sending,
+        status: notes
+            ? StorageMessageStatus.read
+            : StorageMessageStatus.sending,
       );
     }
+
+    if (notes) return SendMessageOutcome.sent;
 
     final envelopeContent = _buildEnvelopeContent(
       messageId: messageId,

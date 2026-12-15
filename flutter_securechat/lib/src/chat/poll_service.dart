@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import '../core/models.dart' show isPersonalNotes;
 import '../core/signal_message.dart';
 import '../crypto/group_sender_key_distribution.dart';
 import '../domain/send_message_use_case.dart';
@@ -16,6 +17,9 @@ class PollData {
     required this.question,
     required List<String> options,
     required this.singleChoice,
+    this.endsAt,
+    this.eventAt,
+    this.closed = false,
     Map<int, List<String>> votes = const {},
   }) : options = List.unmodifiable(options),
        votes = {
@@ -40,6 +44,25 @@ class PollData {
   final String question;
   final List<String> options;
   final bool singleChoice;
+  final DateTime? endsAt;
+  final DateTime? eventAt;
+  final bool closed;
+  bool get expired =>
+      closed || (endsAt != null && !DateTime.now().isBefore(endsAt!));
+  PollData end() => PollData(
+    question: question,
+    options: options,
+    singleChoice: singleChoice,
+    votes: votes,
+    endsAt: endsAt,
+    eventAt: eventAt,
+    closed: true,
+  );
+
+  static DateTime? _date(Object? value) =>
+      value is int && value > 0 && value <= 8640000000000000
+      ? DateTime.fromMillisecondsSinceEpoch(value)
+      : null;
   final Map<int, List<String>> votes;
 
   factory PollData.parse(String raw) {
@@ -73,6 +96,9 @@ class PollData {
       options: options,
       singleChoice: json['singleChoice'] as bool? ?? true,
       votes: votes,
+      eventAt: _date(json['eventAt']),
+      endsAt: _date(json['endsAt']),
+      closed: json['closed'] == true,
     );
   }
 
@@ -86,6 +112,7 @@ class PollData {
     if (userId.isEmpty || optionIndex < 0 || optionIndex >= options.length) {
       throw const FormatException('Geçersiz anket oyu');
     }
+    if (expired) return this;
     final mutable = {
       for (final entry in votes.entries) entry.key: entry.value.toSet(),
     };
@@ -103,6 +130,9 @@ class PollData {
       question: question,
       options: options,
       singleChoice: singleChoice,
+      endsAt: endsAt,
+      eventAt: eventAt,
+      closed: closed,
       votes: {
         for (final entry in mutable.entries)
           if (entry.value.isNotEmpty) entry.key: entry.value.toList(),
@@ -114,6 +144,9 @@ class PollData {
       votes.values.fold(0, (sum, value) => sum + value.length);
 
   String encode() => jsonEncode({
+    if (endsAt != null) 'endsAt': endsAt!.millisecondsSinceEpoch,
+    if (eventAt != null) 'eventAt': eventAt!.millisecondsSinceEpoch,
+    if (closed) 'closed': true,
     'question': question.trim(),
     'options': options.map((option) => option.trim()).toList(),
     'singleChoice': singleChoice,
@@ -153,7 +186,14 @@ class PollService {
         ),
       );
 
-  Future<bool> vote(String pollMessageId, int optionIndex) {
+  // The reserved index is outside every legacy poll's option range.
+  static const endPollIndex = -1;
+  Future<bool> closePoll(String id) => _queue(id, endPollIndex);
+  Future<bool> vote(String pollMessageId, int optionIndex) => optionIndex < 0
+      ? Future.value(false)
+      : _queue(pollMessageId, optionIndex);
+
+  Future<bool> _queue(String pollMessageId, int optionIndex) {
     final userId = _session.userId;
     if (userId == null || userId.isEmpty) return Future.value(false);
     final epoch = _session.sessionEpoch;
@@ -179,11 +219,18 @@ class PollService {
       return false;
     }
     final poll = PollData.parse(message.content);
-    if (optionIndex < 0 || optionIndex >= poll.options.length) return false;
+    final closing = optionIndex == endPollIndex;
+    if (poll.expired ||
+        optionIndex >= poll.options.length ||
+        (closing && (message.senderId != userId || !message.isOutgoing)))
+      return false;
     final conversation = await _database.conversations.getById(
       message.conversationId,
     );
-    if (conversation == null) return false;
+    if (conversation == null ||
+        isPersonalNotes(conversation.id) ||
+        !conversation.canPublish(userId))
+      return false;
     final selected = !(poll.votes[optionIndex]?.contains(userId) ?? false);
     final plaintext =
         'MSGID:${_newId()}:POLLVOTE:$pollMessageId:$optionIndex:${selected ? 1 : 0}';
@@ -265,9 +312,14 @@ class PollService {
       tx.updatePollContent(
         pollMessageId,
         conversationId: conversation.id,
-        update: (_, content) => PollData.parse(
-          content,
-        ).setVote(userId, optionIndex, selected: selected).encode(),
+        update: (group, content) {
+          if (!group.canPublish(userId)) return null;
+          final current = PollData.parse(content);
+          return (closing
+                  ? current.end()
+                  : current.setVote(userId, optionIndex, selected: selected))
+              .encode();
+        },
       );
     });
     return true;

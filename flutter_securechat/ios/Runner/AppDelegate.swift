@@ -34,6 +34,7 @@ enum SecureChatContactsAccess {
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private let videoEffects = CallVideoEffects()
   private static let maintenanceTask = "com.securechat.app.background.maintenance"
   private static let senderKeyRotationTask = "com.securechat.app.background.sender-key-rotation"
   private let channelName = "com.securechat/native"
@@ -232,11 +233,13 @@ enum SecureChatContactsAccess {
       // Capture the main engine's plugin before any Workmanager background
       // isolate registers plugins and overwrites FlutterWebRTCPlugin.sharedSingleton().
       callIntegration.attachWebRtcPlugin(webRtcPlugin)
+      videoEffects.plugin = webRtcPlugin
     }
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "native_bridge") else {
       assertionFailure("SecureChat native bridge registrar is unavailable")
       return
     }
+    SceneDelegate.registerShortcuts(registrar.messenger())
     let share = FlutterMethodChannel(name: "com.elcim/share", binaryMessenger: registrar.messenger())
     share.setMethodCallHandler { call, result in
       guard call.method == "directory" else { result(FlutterMethodNotImplemented); return }
@@ -327,6 +330,17 @@ enum SecureChatContactsAccess {
         // CallKit owns the call lifecycle, while flutter_webrtc owns the
         // AVAudioSession route. Returning false keeps that route as fallback.
         result(false)
+      case "enterVideoPip":
+        guard let id = call.arguments as? String, let effects = self?.videoEffects,
+              let source = registrar.viewController?.view else { result(false); return }
+        effects.picture(id, source: source) { result($0) }
+      case "videoBlur":
+        guard let args = call.arguments as? [String: Any], let id = args["id"] as? String,
+              let enabled = args["enabled"] as? Bool else { result(false); return }
+        result(self?.videoEffects.blur(id, enabled: enabled) ?? false)
+      case "clearVideoEffects":
+        self?.videoEffects.clear()
+        result(nil)
       case "syncCallAudioEngine":
         self?.callIntegration.syncAudioEngineAvailability { synced in
           result(synced)

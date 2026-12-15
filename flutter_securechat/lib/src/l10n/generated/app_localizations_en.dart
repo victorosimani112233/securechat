@@ -9,6 +9,139 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get personal_notes => 'Message myself';
+
+  @override
+  String get jump_date => 'Jump to date';
+
+  @override
+  String get no_messages_date => 'No messages on this date';
+
+  @override
+  String get search_filters => 'Search filters';
+
+  @override
+  String get filter_person => 'Sender';
+
+  @override
+  String get filter_direct => 'Direct';
+
+  @override
+  String get remind_me => 'Remind me';
+
+  @override
+  String get reminder_body => 'Check your saved message';
+
+  @override
+  String get reminder_done => 'Reminder scheduled';
+
+  @override
+  String get reminder_failed => 'Check notification permissions and time.';
+
+  @override
+  String get photo_quality => 'Photo quality';
+
+  @override
+  String get photo_original => 'Original size';
+
+  @override
+  String get photo_standard => 'Standard';
+
+  @override
+  String get edit_photo => 'Edit photo';
+
+  @override
+  String get photo_crop => 'Crop';
+
+  @override
+  String get photo_draw => 'Draw';
+
+  @override
+  String get photo_text => 'Add text';
+
+  @override
+  String get photo_error => 'Unable to prepare photo';
+
+  @override
+  String get photo_privacy => 'Location data will be removed';
+
+  @override
+  String get poll_end => 'End poll';
+
+  @override
+  String get poll_ended => 'Poll closed';
+
+  @override
+  String get poll_deadline => 'End time';
+
+  @override
+  String get group_event => 'Group event';
+
+  @override
+  String get event_start => 'Event date';
+
+  @override
+  String get event_yes => 'Going';
+
+  @override
+  String get event_no => 'Not going';
+
+  @override
+  String get event_maybe => 'Maybe';
+
+  @override
+  String get group_link => 'Invite link and QR code';
+
+  @override
+  String get join_link => 'Join via invite link';
+
+  @override
+  String get invite_invalid => 'Invalid or expired invitation';
+
+  @override
+  String get invite_request => 'Request to join';
+
+  @override
+  String get invite_review => 'Approve join request';
+
+  @override
+  String get invite_info =>
+      'Valid for 24 hours. An admin must approve each request.';
+
+  @override
+  String get screen_share => 'Share screen';
+
+  @override
+  String get stop_screen => 'Stop sharing';
+
+  @override
+  String get pip_mode => 'Picture in picture';
+
+  @override
+  String get call_blur => 'Blur background';
+
+  @override
+  String get data_saver => 'Use less data';
+
+  @override
+  String get noise_filter => 'Noise suppression';
+
+  @override
+  String get ask_video => 'Switch to video';
+
+  @override
+  String get video_consent => 'Turn on your camera and switch to video?';
+
+  @override
+  String get video_pending => 'Waiting for response';
+
+  @override
+  String get feature_failed => 'Action could not be completed';
+
+  @override
+  String get change_chat_password => 'Change chat password';
+
+  @override
   String get hide_keyboard => 'Hide keyboard';
 
   @override
@@ -2447,7 +2580,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get view_once_only_photo_or_text =>
-      'Only photos and text files can be sent as view once.';
+      'View once supports photos, MP4, MOV and plain text.';
 
   @override
   String get recipient_no_results => 'No matching contacts';

@@ -1436,6 +1436,24 @@ class MessageDao {
           newestFirst: true,
         ),
       );
+  void searchWithin(
+    Set<String> ids,
+    String text,
+    bool Function(MessageEntity) visit,
+  ) {
+    final snapshot = _db._snapshot;
+    final query = text.trim().toLowerCase();
+    for (final m in snapshot.messages.select(
+      test: (m) =>
+          ids.contains(m.conversationId) &&
+          snapshot.conversations[m.conversationId]?.isLocked == false &&
+          (query.isEmpty ? _canBrowse(m) : _matchesSearch(m, query)),
+      newestFirst: true,
+    )) {
+      if (visit(m)) break;
+    }
+  }
+
   Future<List<MessageEntity>> searchAllMessages(
     String q, {
     int limit = 100,
@@ -2402,11 +2420,13 @@ class ProtocolWrite {
   void updatePollContent(
     String messageId, {
     required String conversationId,
+    String? requiredAuthor,
     required String? Function(ConversationEntity, String) update,
   }) {
     final message = _s.messages[messageId];
     if (message == null ||
         message.conversationId != conversationId ||
+        (requiredAuthor != null && requiredAuthor != message.senderId) ||
         message.contentType != StorageMessageContentType.poll) {
       return;
     }

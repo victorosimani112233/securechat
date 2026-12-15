@@ -5,3 +5,9 @@
 "NSLocationWhenInUseUsageDescription" = "ELÇİM verwendet und erfasst deinen Standort nicht. Dieser Hinweis besteht nur, weil eine Systemkomponente, die den Netzwerkstatus liest, auf die Standort-API verweist; die App fragt nie nach einer Standortberechtigung.";
 "NSMicrophoneUsageDescription" = "Der Mikrofonzugriff wird für Sprachnachrichten sowie Sprach- und Videoanrufe benötigt.";
 "NSPhotoLibraryUsageDescription" = "Der Zugriff auf die Fotomediathek wird benötigt, um Fotos und Videos zu senden.";
+
+"shortcut_chat" = "Neuer Chat";
+
+"shortcut_notes" = "Meine Notizen";
+
+"shortcut_calls" = "Anrufe";

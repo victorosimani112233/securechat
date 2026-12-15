@@ -102,6 +102,270 @@ abstract class AppLocalizations {
     Locale('tr'),
   ];
 
+  /// No description provided for @personal_notes.
+  ///
+  /// In en, this message translates to:
+  /// **'Message myself'**
+  String get personal_notes;
+
+  /// No description provided for @jump_date.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to date'**
+  String get jump_date;
+
+  /// No description provided for @no_messages_date.
+  ///
+  /// In en, this message translates to:
+  /// **'No messages on this date'**
+  String get no_messages_date;
+
+  /// No description provided for @search_filters.
+  ///
+  /// In en, this message translates to:
+  /// **'Search filters'**
+  String get search_filters;
+
+  /// No description provided for @filter_person.
+  ///
+  /// In en, this message translates to:
+  /// **'Sender'**
+  String get filter_person;
+
+  /// No description provided for @filter_direct.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct'**
+  String get filter_direct;
+
+  /// No description provided for @remind_me.
+  ///
+  /// In en, this message translates to:
+  /// **'Remind me'**
+  String get remind_me;
+
+  /// No description provided for @reminder_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your saved message'**
+  String get reminder_body;
+
+  /// No description provided for @reminder_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder scheduled'**
+  String get reminder_done;
+
+  /// No description provided for @reminder_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Check notification permissions and time.'**
+  String get reminder_failed;
+
+  /// No description provided for @photo_quality.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo quality'**
+  String get photo_quality;
+
+  /// No description provided for @photo_original.
+  ///
+  /// In en, this message translates to:
+  /// **'Original size'**
+  String get photo_original;
+
+  /// No description provided for @photo_standard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get photo_standard;
+
+  /// No description provided for @edit_photo.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit photo'**
+  String get edit_photo;
+
+  /// No description provided for @photo_crop.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop'**
+  String get photo_crop;
+
+  /// No description provided for @photo_draw.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw'**
+  String get photo_draw;
+
+  /// No description provided for @photo_text.
+  ///
+  /// In en, this message translates to:
+  /// **'Add text'**
+  String get photo_text;
+
+  /// No description provided for @photo_error.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to prepare photo'**
+  String get photo_error;
+
+  /// No description provided for @photo_privacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Location data will be removed'**
+  String get photo_privacy;
+
+  /// No description provided for @poll_end.
+  ///
+  /// In en, this message translates to:
+  /// **'End poll'**
+  String get poll_end;
+
+  /// No description provided for @poll_ended.
+  ///
+  /// In en, this message translates to:
+  /// **'Poll closed'**
+  String get poll_ended;
+
+  /// No description provided for @poll_deadline.
+  ///
+  /// In en, this message translates to:
+  /// **'End time'**
+  String get poll_deadline;
+
+  /// No description provided for @group_event.
+  ///
+  /// In en, this message translates to:
+  /// **'Group event'**
+  String get group_event;
+
+  /// No description provided for @event_start.
+  ///
+  /// In en, this message translates to:
+  /// **'Event date'**
+  String get event_start;
+
+  /// No description provided for @event_yes.
+  ///
+  /// In en, this message translates to:
+  /// **'Going'**
+  String get event_yes;
+
+  /// No description provided for @event_no.
+  ///
+  /// In en, this message translates to:
+  /// **'Not going'**
+  String get event_no;
+
+  /// No description provided for @event_maybe.
+  ///
+  /// In en, this message translates to:
+  /// **'Maybe'**
+  String get event_maybe;
+
+  /// No description provided for @group_link.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite link and QR code'**
+  String get group_link;
+
+  /// No description provided for @join_link.
+  ///
+  /// In en, this message translates to:
+  /// **'Join via invite link'**
+  String get join_link;
+
+  /// No description provided for @invite_invalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid or expired invitation'**
+  String get invite_invalid;
+
+  /// No description provided for @invite_request.
+  ///
+  /// In en, this message translates to:
+  /// **'Request to join'**
+  String get invite_request;
+
+  /// No description provided for @invite_review.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve join request'**
+  String get invite_review;
+
+  /// No description provided for @invite_info.
+  ///
+  /// In en, this message translates to:
+  /// **'Valid for 24 hours. An admin must approve each request.'**
+  String get invite_info;
+
+  /// No description provided for @screen_share.
+  ///
+  /// In en, this message translates to:
+  /// **'Share screen'**
+  String get screen_share;
+
+  /// No description provided for @stop_screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop sharing'**
+  String get stop_screen;
+
+  /// No description provided for @pip_mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture in picture'**
+  String get pip_mode;
+
+  /// No description provided for @call_blur.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur background'**
+  String get call_blur;
+
+  /// No description provided for @data_saver.
+  ///
+  /// In en, this message translates to:
+  /// **'Use less data'**
+  String get data_saver;
+
+  /// No description provided for @noise_filter.
+  ///
+  /// In en, this message translates to:
+  /// **'Noise suppression'**
+  String get noise_filter;
+
+  /// No description provided for @ask_video.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to video'**
+  String get ask_video;
+
+  /// No description provided for @video_consent.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on your camera and switch to video?'**
+  String get video_consent;
+
+  /// No description provided for @video_pending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for response'**
+  String get video_pending;
+
+  /// No description provided for @feature_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Action could not be completed'**
+  String get feature_failed;
+
+  /// No description provided for @change_chat_password.
+  ///
+  /// In en, this message translates to:
+  /// **'Change chat password'**
+  String get change_chat_password;
+
   /// No description provided for @hide_keyboard.
   ///
   /// In en, this message translates to:
@@ -4467,7 +4731,7 @@ abstract class AppLocalizations {
   /// No description provided for @view_once_only_photo_or_text.
   ///
   /// In en, this message translates to:
-  /// **'Only photos and text files can be sent as view once.'**
+  /// **'View once supports photos, MP4, MOV and plain text.'**
   String get view_once_only_photo_or_text;
 
   /// No description provided for @recipient_no_results.

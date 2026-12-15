@@ -116,6 +116,8 @@ class AppSettingsState {
     required this.scheduledMessagesEnabled,
     required this.blockIdentityChanges,
     required this.shareLastSeen,
+    this.callDataSaver = false,
+    this.callNoiseFilter = true,
     this.shareOnline = true,
     this.shareReadReceipts = true,
     this.sharePhoneNumber = SessionStore.defaultSharePhoneNumber,
@@ -134,6 +136,8 @@ class AppSettingsState {
   final bool scheduledMessagesEnabled;
   final bool blockIdentityChanges;
   final bool shareLastSeen;
+  final bool callDataSaver;
+  final bool callNoiseFilter;
   final bool shareOnline;
   final bool shareReadReceipts;
   final bool sharePhoneNumber;
@@ -216,6 +220,8 @@ class SettingsService {
     scheduledMessagesEnabled: _session.scheduledMessagesEnabled,
     blockIdentityChanges: _session.blockIdentityChanges,
     shareLastSeen: _session.shareLastSeen,
+    callDataSaver: _session.callDataSaver,
+    callNoiseFilter: _session.callNoiseFilter,
     shareOnline: _session.shareOnline,
     shareReadReceipts: _session.shareReadReceipts,
     sharePhoneNumber: _session.sharePhoneNumber,
@@ -322,6 +328,16 @@ class SettingsService {
     await _session.persist();
     if (!value) await _scheduledMessages.setGloballyEnabled(false);
     _emit();
+  }
+
+  Future<void> setCallDataSaver(bool enabled) async {
+    _session.callDataSaver = enabled;
+    await _persistAndEmit();
+  }
+
+  Future<void> setCallNoiseFilter(bool enabled) async {
+    _session.callNoiseFilter = enabled;
+    await _persistAndEmit();
   }
 
   Future<void> setShareLastSeen(bool value) async {

@@ -1,3 +1,7 @@
 <resources>
     <string name="share_import_failed">Auswahl konnte nicht importiert werden. Bis zu 10 Dateien (je 100 MiB, insgesamt 200 MiB).</string>
+    <string name="screen_sharing">Bildschirm wird geteilt</string>
+    <string name="shortcut_chat">Neuer Chat</string>
+    <string name="shortcut_notes">Meine Notizen</string>
+    <string name="shortcut_calls">Anrufe</string>
 </resources>
