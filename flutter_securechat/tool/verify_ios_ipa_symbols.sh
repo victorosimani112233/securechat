@@ -35,16 +35,24 @@ with zipfile.ZipFile(ipa) as archive, tempfile.TemporaryDirectory(prefix='elcim-
         sys.exit('IPA must contain exactly one main app Info.plist.')
     info = plistlib.loads(archive.read(infos[0]))
     app = pathlib.PurePosixPath(infos[0]).parent
-    extension = str(app / 'PlugIns/MessageNotification.appex/Info.plist')
-    if extension not in archive.namelist():
-        sys.exit('MessageNotification is missing from the exported IPA.')
-    for target, plist in [('Runner', info), ('MessageNotification', plistlib.loads(archive.read(extension)))]:
+    targets = [('Runner', info)]
+    for target in ['MessageNotification', 'ShareExtension']:
+        entry = str(app / f'PlugIns/{target}.appex/Info.plist')
+        if entry not in archive.namelist():
+            sys.exit(f'{target} is missing from the exported IPA.')
+        targets.append((target, plistlib.loads(archive.read(entry))))
+    share = dict(targets)['ShareExtension']
+    if (share.get('NSExtension', {}).get('NSExtensionPointIdentifier') != 'com.apple.share-services'
+            or not info.get('ShareGroup', '').startswith('group.')
+            or share.get('ShareGroup') != info['ShareGroup']):
+        sys.exit('ShareExtension must register as a share service and use the same App Group as Runner.')
+    for target, plist in targets:
         version = plist.get('CFBundleShortVersionString')
         build = plist.get('CFBundleVersion')
         if (version, build) != expected:
             sys.exit(f'{target}: IPA {version} ({build}), expected {expected[0]} ({expected[1]}). '
                      'Rebuild with ./tool/ios_testflight.sh before uploading.')
-    print(f'IPA version OK: Runner and MessageNotification {expected[0]} ({expected[1]})')
+    print(f'IPA version OK: Runner, MessageNotification and ShareExtension {expected[0]} ({expected[1]})')
     executable = info['CFBundleExecutable']
     if '/' in executable or executable in ('.', '..'):
         sys.exit('Invalid CFBundleExecutable.')

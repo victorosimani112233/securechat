@@ -1,0 +1,3 @@
+<resources>
+    <string name="share_import_failed">تعذر استيراد التحديد. الحد 10 ملفات، 100 MiB للملف و200 MiB إجمالاً.</string>
+</resources>

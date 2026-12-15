@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'sharing/incoming_share.dart';
 
 import 'package:flutter/material.dart';
 
@@ -61,9 +65,80 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
   bool _isForeground = true;
   String? _notificationPermissionAccount;
 
+  static const _shareChannel = MethodChannel('com.elcim/share');
+  int? _shareHomeEpoch;
+  bool _checkingShares = false;
+  bool _shareCheckRequested = false;
+
+  bool get _canOfferShare =>
+      mounted &&
+      _isForeground &&
+      widget.container.session.isLoggedIn &&
+      (!_blocksIncomingCallRoute ||
+          (_activeRoute == null &&
+              _navigatorObserver.isPage &&
+              _shareHomeEpoch == widget.container.session.sessionEpoch)) &&
+      _activeRoute != '/profile' &&
+      _activeRoute != '/calls';
+
+  void _scheduleShareCheck() {
+    if (!_canOfferShare) return;
+    _shareCheckRequested = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkShares());
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _checkShares() async {
+    if (_checkingShares || !_shareCheckRequested || !_canOfferShare) return;
+    _checkingShares = true;
+    try {
+      do {
+        _shareCheckRequested = false;
+        final epoch = widget.container.session.sessionEpoch;
+        final path = await _shareChannel.invokeMethod<String>('directory');
+        if (path == null || !_canOfferShare) break;
+        final batch = await IncomingShare.next(Directory(path));
+        if (batch == null) continue;
+        if (!_canOfferShare || widget.container.session.sessionEpoch != epoch)
+          break;
+        final nav = _navigatorKey.currentState!;
+        final target = await pickShareConversation(
+          nav.overlay!.context,
+          widget.container.conversations.watchConversations(),
+        );
+        if (target == null ||
+            !mounted ||
+            widget.container.session.sessionEpoch != epoch) {
+          await batch.finish();
+        } else {
+          unawaited(
+            nav.push<void>(
+              MaterialPageRoute(
+                settings: RouteSettings(name: '/chat', arguments: target),
+                builder: (_) =>
+                    ChatScreen(sharedFiles: batch, shareSessionEpoch: epoch),
+              ),
+            ),
+          );
+          await batch.finished;
+        }
+        _shareCheckRequested = true;
+      } while (_canOfferShare && _shareCheckRequested);
+    } on MissingPluginException {
+      // Desktop and widget tests don't have a system share receiver.
+    } on FileSystemException {
+      // The OS may evict share caches; recheck on the next resume.
+    } finally {
+      _checkingShares = false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _shareChannel.setMethodCallHandler((call) async {
+      if (call.method == 'ready') _scheduleShareCheck();
+    });
     _themeMode = _themeModeFor(
       widget.container.settingsRuntime?.service.current.theme ??
           AppThemePreference.system,
@@ -192,6 +267,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
 
   @override
   void dispose() {
+    _shareChannel.setMethodCallHandler(null);
     _dismissMessageBubble();
     widget.container.notificationRuntime?.coordinator.presentInApp = null;
     widget.container.notificationRuntime?.coordinator.dismissInApp = null;
@@ -211,6 +287,7 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _isForeground = true;
+      _scheduleShareCheck();
       if (_activeRoute == '/') _requestNotificationPermissionOnce();
       _onCallSessionChanged(
         widget.container.mediaRuntime?.calls.currentSession,
@@ -403,6 +480,9 @@ class _SecureChatFlutterAppState extends State<SecureChatFlutterApp>
 
   void _onRouteChanged(String? routeName) {
     _activeRoute = routeName;
+    if (routeName == '/')
+      _shareHomeEpoch = widget.container.session.sessionEpoch;
+    _scheduleShareCheck();
     _dismissMessageBubble();
     if (routeName == '/') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -439,7 +519,11 @@ class _AppNavigatorObserver extends NavigatorObserver {
   /// calisir; bu da route geri yukleme sirasinda build fazina denk gelebilir.
   /// Bildirimi kare sonuna erteleyerek `ValueListenableBuilder` dinleyicisinin
   /// build sirasinda `setState` cagirmasi engellenir.
-  void _setActiveRoute(String? routeName) {
+  bool isPage = false;
+
+  void _setActiveRoute(Route<dynamic>? route) {
+    isPage = route is PageRoute;
+    final routeName = route?.settings.name;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_disposed) return;
       activeRoute.value = routeName;
@@ -449,22 +533,22 @@ class _AppNavigatorObserver extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _setActiveRoute(route.settings.name);
+    _setActiveRoute(route);
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _setActiveRoute(previousRoute?.settings.name);
+    _setActiveRoute(previousRoute);
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    _setActiveRoute(newRoute?.settings.name);
+    _setActiveRoute(newRoute);
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _setActiveRoute(previousRoute?.settings.name);
+    _setActiveRoute(previousRoute);
   }
 
   void dispose() {

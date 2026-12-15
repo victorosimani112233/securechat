@@ -51,10 +51,36 @@ class MainActivity : FlutterFragmentActivity() {
         SecureChatCallTonePlayer(applicationContext)
     }
 
+    private val incomingShare by lazy { IncomingShare(applicationContext) }
+    private var shareChannel: MethodChannel? = null
+
+    private fun receiveShare(source: Intent?) {
+        if (source?.action != Intent.ACTION_SEND && source?.action != Intent.ACTION_SEND_MULTIPLE) return
+        val request = Intent(source)
+        source.action = null
+        try {
+            shareImports.execute {
+                try {
+                    incomingShare.import(request)
+                    runOnUiThread { shareChannel?.invokeMethod("ready", null) }
+                } catch (_: Exception) {
+                    runOnUiThread { showShareError() }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            showShareError()
+        }
+    }
+
+    private fun showShareError() {
+        android.widget.Toast.makeText(this, R.string.share_import_failed, android.widget.Toast.LENGTH_LONG).show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyScreenProtectionPolicy()
         handleCallNotificationIntent(intent)
+        if (savedInstanceState == null) receiveShare(intent)
     }
 
     private fun updateReadMessageBadge(arguments: Any?) {
@@ -84,10 +110,17 @@ class MainActivity : FlutterFragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleCallNotificationIntent(intent)
+        receiveShare(intent)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.elcim/share").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "directory") result.success(incomingShare.directory.absolutePath)
+                else result.notImplemented()
+            }
+        }
         nativeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         nativeChannel.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -943,5 +976,8 @@ class MainActivity : FlutterFragmentActivity() {
             result.error("FILE_NOT_ALLOWED", error.message, null)
             return null
         }
+    }
+    private companion object {
+        val shareImports = ThreadPoolExecutor(1, 1, 10L, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(4))
     }
 }

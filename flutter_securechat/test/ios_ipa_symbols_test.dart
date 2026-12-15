@@ -21,6 +21,8 @@ void main() {
       Future<void> writeIpa({
         String? appBuild,
         String? extensionBuild,
+        String? shareBuild,
+        bool includeShare = true,
         String? appVersion,
         bool includeExtension = true,
       }) async {
@@ -30,12 +32,16 @@ void main() {
 import plistlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'w') as z:
     z.writestr('Payload/Runner.app/Info.plist', plistlib.dumps({
-        'CFBundleExecutable': 'Runner', 'CFBundleShortVersionString': sys.argv[2],
+        'CFBundleExecutable': 'Runner', 'ShareGroup': 'group.test', 'CFBundleShortVersionString': sys.argv[2],
         'CFBundleVersion': sys.argv[3]}))
     if sys.argv[6] == 'true':
         z.writestr('Payload/Runner.app/PlugIns/MessageNotification.appex/Info.plist',
                    plistlib.dumps({'CFBundleShortVersionString': sys.argv[4],
                                    'CFBundleVersion': sys.argv[5]}, fmt=plistlib.FMT_BINARY))
+    if sys.argv[8] == 'true':
+        z.writestr('Payload/Runner.app/PlugIns/ShareExtension.appex/Info.plist',
+                   plistlib.dumps({'CFBundleShortVersionString': sys.argv[4], 'CFBundleVersion': sys.argv[7],
+                                  'ShareGroup': 'group.test', 'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.share-services'}}))
     z.writestr('Payload/Runner.app/Runner', b'fixture')
 ''',
           ipa,
@@ -44,6 +50,8 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
           version,
           extensionBuild ?? build,
           includeExtension.toString(),
+          shareBuild ?? build,
+          includeShare.toString(),
         ]);
         expect(fixture.exitCode, 0, reason: '${fixture.stderr}');
       }
@@ -86,16 +94,23 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
       expect(valid.exitCode, 0, reason: '${valid.stderr}');
       expect(
         valid.stdout,
-        contains('Runner and MessageNotification $version ($build)'),
+        contains(
+          'Runner, MessageNotification and ShareExtension $version ($build)',
+        ),
       );
       for (final missing in ['sc_abi_version', 'sqlite3_key']) {
         final invalid = await check(symbols.difference({missing}));
         expect(invalid.exitCode, isNot(0));
         expect(invalid.stderr, contains(missing));
       }
-      for (final target in ['Runner', 'MessageNotification']) {
+      for (final target in [
+        'Runner',
+        'MessageNotification',
+        'ShareExtension',
+      ]) {
         await writeIpa(
           appBuild: target == 'Runner' ? '0' : build,
+          shareBuild: target == 'ShareExtension' ? '0' : build,
           extensionBuild: target == 'MessageNotification' ? '0' : build,
         );
         final invalid = await check(symbols);
@@ -109,6 +124,11 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
       final wrongVersion = await check(symbols);
       expect(wrongVersion.exitCode, isNot(0));
       expect(wrongVersion.stderr, contains('Runner: IPA 0.1.0'));
+      await writeIpa(includeShare: false);
+      expect(
+        (await check(symbols)).stderr,
+        contains('ShareExtension is missing'),
+      );
       await writeIpa(includeExtension: false);
       final missingExtension = await check(symbols);
       expect(missingExtension.exitCode, isNot(0));

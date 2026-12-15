@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_securechat/src/app.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_securechat/src/chat/chat_activity_service.dart';
@@ -27,6 +31,98 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/test_app_container.dart';
 
 void main() {
+  for (final submit in [false, true]) {
+    testWidgets(
+      'system share reaches the selected chat only on confirm: $submit',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        final root = Directory.systemTemp.createTempSync(
+          'elcim-incoming-share-',
+        );
+        addTearDown(() => root.deleteSync(recursive: true));
+        final batch = Directory('${root.path}/ready-test')..createSync();
+        File('${batch.path}/0').writeAsStringSync('test document');
+        File(
+          '${batch.path}/items.json',
+        ).writeAsStringSync('[{"name":"shared.pdf","mime":"application/pdf"}]');
+        const channel = MethodChannel('com.elcim/share');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final messages = _SharedMessages();
+        final transfers = _FakeFileTransfers(initial: []);
+        addTearDown(transfers.close);
+        final container = createWidgetTestContainer(
+          mediaRuntime: AppMediaRuntime(
+            calls: _DummyCallManager(),
+            callHistory: _DummyCallHistory(null),
+            mediaSelection: _DummyMediaSelection(),
+            mediaMessages: messages,
+            fileTransfers: transfers,
+            voiceNotes: _DummyVoiceNotes(),
+            localFiles: _DummyLocalFiles(),
+          ),
+        );
+        await tester.pumpWidget(SecureChatFlutterApp(container: container));
+        await tester.pumpAndSettle();
+        Future<void> pumpUntil(bool Function() done) async {
+          for (var i = 0; i < 100 && !done(); i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 12)),
+            );
+            await tester.pumpAndSettle();
+          }
+        }
+
+        final target = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Ayse Demir'),
+        );
+        await pumpUntil(() => target.evaluate().isNotEmpty);
+        expect(target, findsOneWidget);
+        await tester.tap(target);
+        await pumpUntil(
+          () => find.byKey(const Key('media-send')).evaluate().isNotEmpty,
+        );
+        expect(find.byKey(const Key('media-send')), findsOneWidget);
+        expect(messages.sent, isEmpty);
+        if (submit) {
+          await tester.tap(find.byKey(const Key('media-send')));
+        } else {
+          await tester.binding.handlePopRoute();
+        }
+        await pumpUntil(() => !batch.existsSync());
+        expect(messages.sent, submit ? ['peer-ayse/shared.pdf'] : isEmpty);
+        expect(batch.existsSync(), isFalse);
+        if (submit) {
+          // A second Android intent can arrive while the first chat is still open.
+          final next = Directory('${root.path}/ready-second')..createSync();
+          File('${next.path}/0').writeAsStringSync('second document');
+          File('${next.path}/items.json').writeAsStringSync(
+            '[{"name":"second.pdf","mime":"application/pdf"}]',
+          );
+          await messenger.handlePlatformMessage(
+            channel.name,
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('ready'),
+            ),
+            (_) {},
+          );
+          await pumpUntil(() => target.evaluate().isNotEmpty);
+          expect(target, findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await pumpUntil(() => !next.existsSync());
+          expect(next.existsSync(), isFalse);
+          expect(messages.sent, ['peer-ayse/shared.pdf']);
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   for (final outcome in [
     SendMessageOutcome.sent,
     SendMessageOutcome.deliveryFailed,
@@ -564,6 +660,8 @@ class _FakeFileTransfers implements FileTransferManager {
 
 class _DummyCallManager implements CallManager {
   @override
+  Stream<void> get openRequests => const Stream.empty();
+  @override
   Stream<CallSession?> get sessions => const Stream.empty();
   @override
   CallSession? get currentSession => null;
@@ -576,6 +674,10 @@ class _DummyCallManager implements CallManager {
 
 class _DummyCallHistory implements CallHistoryService {
   _DummyCallHistory(this.calls);
+  @override
+  Stream<int> watchUnseenMissedCount() => Stream.value(0);
+  @override
+  Stream<List<CallHistoryEntry>> watchAll() => Stream.value(const []);
   final Stream<List<CallHistoryEntry>>? calls;
 
   @override
@@ -606,4 +708,25 @@ class _DummyVoiceNotes implements VoiceNoteRecorder {
 class _DummyLocalFiles implements LocalFileActions {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SharedMessages extends _DummyMediaMessages {
+  final sent = <String>[];
+  @override
+  Future<List<MediaSendOutcome>> send({
+    required String conversationId,
+    required String recipientId,
+    required List<MediaAttachment> attachments,
+    required bool isGroup,
+    required List<String> groupMembers,
+    String? caption,
+    bool isViewOnce = false,
+    VoiceNoteMetadata? voiceNote,
+  }) async {
+    for (final attachment in attachments) {
+      expect(File(attachment.path).readAsStringSync(), 'test document');
+      sent.add('$recipientId/${attachment.fileName}');
+    }
+    return [];
+  }
 }

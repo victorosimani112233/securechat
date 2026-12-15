@@ -26,6 +26,7 @@ import '../../domain/send_message_use_case.dart';
 import '../../media/call_models.dart';
 import '../../media/file_transfer_manager.dart';
 import '../../media/media_attachment.dart';
+import '../../sharing/incoming_share.dart';
 import '../../media/media_message_service.dart';
 import '../../media/voice_note_service.dart';
 import '../../services/app_container.dart';
@@ -59,15 +60,21 @@ class ChatScreen extends StatelessWidget {
     super.key,
     this.initialMessageId,
     this.openStarred = false,
+    this.sharedFiles,
+    this.shareSessionEpoch,
   });
   final String? initialMessageId;
   final bool openStarred;
+  final IncomingShare? sharedFiles;
+  final int? shareSessionEpoch;
 
   @override
   Widget build(BuildContext context) => IosChatCaptureProtection(
     child: _ChatContent(
       initialMessageId: initialMessageId,
       openStarred: openStarred,
+      sharedFiles: sharedFiles,
+      shareSessionEpoch: shareSessionEpoch,
     ),
   );
 }
@@ -76,9 +83,13 @@ class _ChatContent extends StatefulWidget {
   const _ChatContent({
     required this.initialMessageId,
     required this.openStarred,
+    required this.sharedFiles,
+    required this.shareSessionEpoch,
   });
   final String? initialMessageId;
   final bool openStarred;
+  final IncomingShare? sharedFiles;
+  final int? shareSessionEpoch;
 
   @override
   State<_ChatContent> createState() => _ChatScreenState();
@@ -91,6 +102,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   final _timelineEndKey = GlobalKey();
   int _scrollToEndRequest = 0;
   var _lostSelectionChecked = false;
+  var _shareStarted = false;
   var _showSearch = false;
   var _showAttachments = false;
   var _nearBottom = true;
@@ -197,6 +209,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (!_shareStarted) unawaited(widget.sharedFiles?.finish());
     _conversationSubscription?.cancel();
     _groupIdentitySubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -316,15 +329,17 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       _scheduledExpiryAt = null;
       _unseenCount = 0;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         if (routeConversation.isLocked) {
           _authorizeConversation(routeConversation);
         } else {
           _markRead(routeConversation.id);
+          unawaited(_offerSharedFiles(routeConversation));
         }
       });
     }
     _syncNotificationVisibility();
-    if (_lostSelectionChecked) return;
+    if (_lostSelectionChecked || widget.sharedFiles != null) return;
     _lostSelectionChecked = true;
     final selection = AppContainerScope.of(
       context,
@@ -1653,6 +1668,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       _accessGranted = true;
       _accessChecking = false;
     });
+    unawaited(_offerSharedFiles(conversation));
     await _markRead(conversation.id);
   }
 
@@ -1831,7 +1847,52 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _previewAndSend(List<MediaAttachment> attachments) async {
+  Future<bool> _shareTargetAvailable(Conversation target) async {
+    final container = AppContainerScope.of(context);
+    bool sameSession() =>
+        container.session.isLoggedIn &&
+        container.session.sessionEpoch == widget.shareSessionEpoch;
+    if (!sameSession() || !_accessGranted) return false;
+    final conversations = await container.conversations
+        .watchConversations()
+        .first;
+    final current = conversations.where((c) => c.id == target.id).firstOrNull;
+    if (current == null ||
+        current.peerId != target.peerId ||
+        current.isGroup != target.isGroup ||
+        current.isLocked && !target.isLocked ||
+        _readOnlyForLocalUser(container, current))
+      return false;
+    final blocked =
+        !current.isGroup &&
+        (await container.safety?.blockList.isBlocked(current.peerId) ?? false);
+    return mounted &&
+        sameSession() &&
+        !blocked &&
+        ModalRoute.of(context)?.isCurrent == true;
+  }
+
+  Future<void> _offerSharedFiles(Conversation target) async {
+    final share = widget.sharedFiles;
+    if (share == null || _shareStarted) return;
+    _shareStarted = true;
+    try {
+      if (!await _shareTargetAvailable(target)) {
+        if (mounted) _notice(context, context.l10n.read_only_chat);
+        return;
+      }
+      if (mounted) await _previewAndSend(share.attachments, share: share);
+    } catch (error) {
+      if (mounted) _notice(context, context.l10n.media_send_failed('$error'));
+    } finally {
+      await share.finish();
+    }
+  }
+
+  Future<void> _previewAndSend(
+    List<MediaAttachment> attachments, {
+    IncomingShare? share,
+  }) async {
     final conversation =
         ModalRoute.of(context)?.settings.arguments as Conversation? ??
         const Conversation(
@@ -1846,15 +1907,32 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         fullscreenDialog: true,
         builder: (_) => MediaPreviewScreen(
           attachments: attachments,
+          recipient: share == null
+              ? null
+              : context.conversationTitle(conversation),
           initialViewOnce: _composerViewOnce.value,
         ),
       ),
     );
     if (!mounted || request == null) return;
+    final runtime = AppContainerScope.of(context).mediaRuntime;
+    if (runtime == null) {
+      _notice(context, context.l10n.file_transfer_unavailable);
+      return;
+    }
+    if (share != null) {
+      if (!await _shareTargetAvailable(conversation)) {
+        if (mounted) _notice(context, context.l10n.read_only_chat);
+        return;
+      }
+      await share.markSubmitted();
+      if (!mounted ||
+          AppContainerScope.of(context).session.sessionEpoch !=
+              widget.shareSessionEpoch)
+        return;
+    }
     // Anahtar bu gonderimde kullanildi; sonraki metne tasinmaz.
     _composerViewOnce.value = false;
-    final runtime = AppContainerScope.of(context).mediaRuntime;
-    if (runtime == null) return;
     late final List<MediaSendOutcome> outcomes;
     try {
       outcomes = await runtime.mediaMessages.send(
@@ -2237,11 +2315,9 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       _notice(context, context.l10n.forward_service_unavailable);
       return;
     }
-    final target = await showDialog<Conversation>(
-      context: context,
-      builder: (_) => _ForwardConversationDialog(
-        conversations: container.conversations.watchConversations(),
-      ),
+    final target = await pickShareConversation(
+      context,
+      container.conversations.watchConversations(),
     );
     if (!mounted || target == null || _forwarding) return;
     final selectedIds = Set<String>.from(_forwardSelection);

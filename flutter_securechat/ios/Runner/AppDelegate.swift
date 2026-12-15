@@ -237,6 +237,13 @@ enum SecureChatContactsAccess {
       assertionFailure("SecureChat native bridge registrar is unavailable")
       return
     }
+    let share = FlutterMethodChannel(name: "com.elcim/share", binaryMessenger: registrar.messenger())
+    share.setMethodCallHandler { call, result in
+      guard call.method == "directory" else { result(FlutterMethodNotImplemented); return }
+      let group = Bundle.main.object(forInfoDictionaryKey: "ShareGroup") as? String
+      let url = group.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+      result(url?.appendingPathComponent("Library/Caches/share-inbox", isDirectory: true).path)
+    }
     let channel = FlutterMethodChannel(
       name: channelName,
       binaryMessenger: registrar.messenger()

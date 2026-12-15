@@ -611,6 +611,14 @@ class _ReceiptSection extends StatelessWidget {
   }
 }
 
+Future<Conversation?> pickShareConversation(
+  BuildContext context,
+  Stream<List<Conversation>> conversations,
+) => showDialog<Conversation>(
+  context: context,
+  builder: (_) => _ForwardConversationDialog(conversations: conversations),
+);
+
 class _ForwardConversationDialog extends StatefulWidget {
   const _ForwardConversationDialog({required this.conversations});
 

@@ -1,0 +1,7 @@
+"explanation" = "Dosyaları kaydedin, ardından ELÇİM’i açıp sohbet seçin.";
+"save" = "Kaydet";
+"cancel" = "Vazgeç";
+"saving" = "Dosyalar hazırlanıyor…";
+"saved" = "Dosyalar hazır. Göndermek için ELÇİM’i açın.";
+"done" = "Tamam";
+"error" = "Dosyalar alınamadı. En fazla 10 dosya, dosya başına 100 MiB ve toplam 200 MiB paylaşabilirsiniz.";

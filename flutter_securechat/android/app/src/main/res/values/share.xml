@@ -1,0 +1,3 @@
+<resources>
+    <string name="share_import_failed">Could not import this selection. Share up to 10 files (100 MiB per file, 200 MiB total).</string>
+</resources>

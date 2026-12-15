@@ -1,0 +1,7 @@
+"explanation" = "Dateien speichern und anschließend ELÇİM öffnen, um einen Chat auszuwählen.";
+"save" = "Speichern";
+"cancel" = "Abbrechen";
+"saving" = "Dateien werden vorbereitet…";
+"saved" = "Dateien bereit. Öffne ELÇİM zum Senden.";
+"done" = "Fertig";
+"error" = "Import fehlgeschlagen. Bis zu 10 Dateien, je 100 MiB und insgesamt 200 MiB.";

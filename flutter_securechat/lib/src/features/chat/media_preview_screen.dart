@@ -21,12 +21,14 @@ class MediaPreviewScreen extends StatefulWidget {
     super.key,
     required this.attachments,
     this.initialViewOnce = false,
+    this.recipient,
   });
 
   final List<MediaAttachment> attachments;
 
   /// Giris cubugunda tek gosterim acikken secilen ek ayni kararla acilir.
   final bool initialViewOnce;
+  final String? recipient;
 
   @override
   State<MediaPreviewScreen> createState() => _MediaPreviewScreenState();
@@ -58,7 +60,9 @@ class _MediaPreviewScreenState extends State<MediaPreviewScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
-        title: widget.attachments.length > 1
+        title: widget.recipient != null
+            ? Text(widget.recipient!)
+            : widget.attachments.length > 1
             ? Text(context.l10n.files_selected(widget.attachments.length))
             : null,
       ),

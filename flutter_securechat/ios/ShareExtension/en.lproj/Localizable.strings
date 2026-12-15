@@ -1,0 +1,7 @@
+"explanation" = "Save the files, then open ELÇİM to choose a chat.";
+"save" = "Save";
+"cancel" = "Cancel";
+"saving" = "Preparing files…";
+"saved" = "Files ready. Open ELÇİM to send them.";
+"done" = "Done";
+"error" = "Could not import the selection. Share up to 10 files, 100 MiB per file and 200 MiB in total.";
