@@ -11,3 +11,7 @@
 "shortcut_notes" = "Meine Notizen";
 
 "shortcut_calls" = "Anrufe";
+"broadcast_prompt" = "Tippen Sie unten auf das Symbol. Andere Apps und Mitteilungen können für die andere Person sichtbar sein.";
+"broadcast_active" = "Sie teilen Ihren Bildschirm. ELÇİM bleibt verborgen. Wechseln Sie zur gewünschten App.";
+"broadcast_cancel" = "Abbrechen";
+"broadcast_stop" = "Freigabe beenden";

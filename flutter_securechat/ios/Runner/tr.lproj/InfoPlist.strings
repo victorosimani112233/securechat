@@ -11,3 +11,7 @@
 "shortcut_notes" = "Kendime mesaj";
 
 "shortcut_calls" = "Aramalar";
+"broadcast_prompt" = "Yayını başlatmak için aşağıdaki simgeye dokunun. Diğer uygulamalar ve bildirimler karşı tarafa görünebilir.";
+"broadcast_active" = "Ekranınız paylaşılıyor. ELÇİM içeriği gizli. Paylaşmak istediğiniz uygulamaya geçin.";
+"broadcast_cancel" = "Vazgeç";
+"broadcast_stop" = "Paylaşımı durdur";

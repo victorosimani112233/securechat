@@ -13,6 +13,9 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		AF5000010000000000000011 /* ChatCaptureCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF5000010000000000000012 /* ChatCaptureCover.swift */; };
+		AF5000020000000000000011 /* ScreenBroadcastController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF5000020000000000000012 /* ScreenBroadcastController.swift */; };
+		5A0F00000000000000000021 /* BroadcastSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0F00000000000000000020; };
+		5A0F00000000000000000022 /* BroadcastSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0F00000000000000000020; };
 		ACB000000000000000000001 /* CallVideoEffects.m in Sources */ = {isa = PBXBuildFile; fileRef = ACB000000000000000000002 /* CallVideoEffects.m */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		5C1FE00000000000000003AA /* SQLCipher in Frameworks */ = {isa = PBXBuildFile; productRef = 5C1FE00000000000000002AA /* SQLCipher */; };
@@ -39,8 +42,10 @@
 		5A0D00000000000000000003 /* SoundPolicy.swift in extension */ = { isa = PBXBuildFile; fileRef = 5A0D00000000000000000001; };
 		5A0D00000000000000000004 /* NotificationService.swift in extension */ = { isa = PBXBuildFile; fileRef = 5A0D00000000000000000006; };
 		5A0E00000000000000000004 /* ShareViewController.swift in extension */ = { isa = PBXBuildFile; fileRef = 5A0E00000000000000000006; };
+		5A0F00000000000000000004 /* SampleHandler.swift in extension */ = { isa = PBXBuildFile; fileRef = 5A0F00000000000000000006; };
 		5A0D00000000000000000005 /* MessageNotification.appex in Embed App Extensions */ = { isa = PBXBuildFile; fileRef = 5A0D00000000000000000007; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A0E00000000000000000005 /* ShareExtension.appex in Embed App Extensions */ = { isa = PBXBuildFile; fileRef = 5A0E00000000000000000007; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5A0F00000000000000000005 /* ScreenBroadcast.appex in Embed App Extensions */ = { isa = PBXBuildFile; fileRef = 5A0F00000000000000000007; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A0E00000000000000000016 = {isa = PBXBuildFile; fileRef = 5A0E00000000000000000015; };
 		5A0E0000000000000000001B /* ShareViewController.swift in Tests */ = {isa = PBXBuildFile; fileRef = 5A0E00000000000000000006; };
 		5A0E0000000000000000001C /* ShareImportTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = 5A0E0000000000000000001D; };
@@ -56,6 +61,7 @@
 		};
 		5A0D0000000000000000000D /* Extension target proxy */ = { isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = 5A0D0000000000000000000F; remoteInfo = MessageNotification; };
 		5A0E0000000000000000000D /* Extension target proxy */ = { isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = 5A0E0000000000000000000F; remoteInfo = ShareExtension; };
+		5A0F0000000000000000000D /* Extension target proxy */ = { isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = 5A0F0000000000000000000F; remoteInfo = ScreenBroadcast; };
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -69,7 +75,7 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		5A0D0000000000000000000C /* Embed App Extensions */ = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (5A0D00000000000000000005, 5A0E00000000000000000005, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		5A0D0000000000000000000C /* Embed App Extensions */ = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (5A0D00000000000000000005, 5A0E00000000000000000005, 5A0F00000000000000000005, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -82,6 +88,8 @@
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		AF5000010000000000000012 /* ChatCaptureCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCaptureCover.swift; sourceTree = "<group>"; };
+		AF5000020000000000000012 /* ScreenBroadcastController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenBroadcastController.swift; sourceTree = "<group>"; };
+		5A0F00000000000000000020 /* BroadcastSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroadcastSession.swift; sourceTree = "<group>"; };
 		ACB000000000000000000002 /* CallVideoEffects.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CallVideoEffects.m; sourceTree = "<group>"; };
 		ACB000000000000000000003 /* CallVideoEffects.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CallVideoEffects.h; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
@@ -115,12 +123,16 @@
 		5A0D00000000000000000001 /* SoundPolicy.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundPolicy.swift; sourceTree = "<group>"; };
 		5A0D00000000000000000006 /* NotificationService.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		5A0E00000000000000000006 /* ShareViewController.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		5A0F00000000000000000006 /* SampleHandler.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleHandler.swift; sourceTree = "<group>"; };
 		5A0D00000000000000000008 /* Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A0E00000000000000000008 /* Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5A0F00000000000000000008 /* Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A0D00000000000000000009 /* MessageNotification.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MessageNotification.entitlements; sourceTree = "<group>"; };
 		5A0E00000000000000000009 /* ShareExtension.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
+		5A0F00000000000000000009 /* ScreenBroadcast.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ScreenBroadcast.entitlements; sourceTree = "<group>"; };
 		5A0D00000000000000000007 /* MessageNotification.appex */ = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = MessageNotification.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A0E00000000000000000007 /* ShareExtension.appex */ = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A0F00000000000000000007 /* ScreenBroadcast.appex */ = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = ScreenBroadcast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A0E00000000000000000017 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		5A0E00000000000000000018 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		5A0E00000000000000000019 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -181,6 +193,7 @@
 			children = (
 				5A0D0000000000000000000A /* MessageNotification */,
 				5A0E0000000000000000000A /* ShareExtension */,
+				5A0F0000000000000000000A /* ScreenBroadcast */,
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
 				97C146EF1CF9000F007C117D /* Products */,
@@ -193,6 +206,7 @@
 			children = (
 				5A0D00000000000000000007 /* MessageNotification.appex */,
 				5A0E00000000000000000007 /* ShareExtension.appex */,
+				5A0F00000000000000000007 /* ScreenBroadcast.appex */,
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 			);
@@ -214,6 +228,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				AF5000010000000000000012 /* ChatCaptureCover.swift */,
+				AF5000020000000000000012 /* ScreenBroadcastController.swift */,
 				ACB000000000000000000002 /* CallVideoEffects.m */,
 				ACB000000000000000000003 /* CallVideoEffects.h */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -223,6 +238,7 @@
 		};
 		5A0D0000000000000000000A /* MessageNotification */ = { isa = PBXGroup; children = (5A0D00000000000000000001, 5A0D00000000000000000006, 5A0D00000000000000000008, 5A0D00000000000000000009, ); path = MessageNotification; sourceTree = "<group>"; };
 		5A0E0000000000000000000A /* ShareExtension */ = { isa = PBXGroup; children = (5A0E00000000000000000006, 5A0E00000000000000000008, 5A0E00000000000000000009, 5A0E00000000000000000015, ); path = ShareExtension; sourceTree = "<group>"; };
+		5A0F0000000000000000000A /* ScreenBroadcast */ = { isa = PBXGroup; children = (5A0F00000000000000000006, 5A0F00000000000000000020, 5A0F00000000000000000008, 5A0F00000000000000000009, ); path = ScreenBroadcast; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -260,6 +276,7 @@
 			dependencies = (
 				5A0D0000000000000000000E /* MessageNotification */,
 				5A0E0000000000000000000E /* ShareExtension */,
+				5A0F0000000000000000000E /* ScreenBroadcast */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -273,6 +290,7 @@
 		};
 		5A0D0000000000000000000F /* MessageNotification */ = { isa = PBXNativeTarget; buildConfigurationList = 5A0D00000000000000000010; buildPhases = (5A0D0000000000000000000B, ); buildRules = (); dependencies = (); name = MessageNotification; productName = MessageNotification; productReference = 5A0D00000000000000000007; productType = "com.apple.product-type.app-extension"; };
 		5A0E0000000000000000000F /* ShareExtension */ = { isa = PBXNativeTarget; buildConfigurationList = 5A0E00000000000000000010; buildPhases = (5A0E0000000000000000000B, 5A0E00000000000000000014, ); buildRules = (); dependencies = (); name = ShareExtension; productName = ShareExtension; productReference = 5A0E00000000000000000007; productType = "com.apple.product-type.app-extension"; };
+		5A0F0000000000000000000F /* ScreenBroadcast */ = { isa = PBXNativeTarget; buildConfigurationList = 5A0F00000000000000000010; buildPhases = (5A0F0000000000000000000B, ); buildRules = (); dependencies = (); name = ScreenBroadcast; productName = ScreenBroadcast; productReference = 5A0F00000000000000000007; productType = "com.apple.product-type.app-extension"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -316,6 +334,7 @@
 			targets = (
 				5A0D0000000000000000000F /* MessageNotification */,
 				5A0E0000000000000000000F /* ShareExtension */,
+				5A0F0000000000000000000F /* ScreenBroadcast */,
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
@@ -413,12 +432,15 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				AF5000010000000000000011 /* ChatCaptureCover.swift in Sources */,
+				AF5000020000000000000011 /* ScreenBroadcastController.swift in Sources */,
+				5A0F00000000000000000022 /* BroadcastSession.swift in Sources */,
 				ACB000000000000000000001 /* CallVideoEffects.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5A0D0000000000000000000B /* Extension Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (5A0D00000000000000000003, 5A0D00000000000000000004, ); runOnlyForDeploymentPostprocessing = 0; };
 		5A0E0000000000000000000B /* Extension Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (5A0E00000000000000000004, ); runOnlyForDeploymentPostprocessing = 0; };
+		5A0F0000000000000000000B /* Extension Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (5A0F00000000000000000004, 5A0F00000000000000000021, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -429,6 +451,7 @@
 		};
 		5A0D0000000000000000000E /* MessageNotification */ = { isa = PBXTargetDependency; target = 5A0D0000000000000000000F; targetProxy = 5A0D0000000000000000000D; };
 		5A0E0000000000000000000E /* ShareExtension */ = { isa = PBXTargetDependency; target = 5A0E0000000000000000000F; targetProxy = 5A0E0000000000000000000D; };
+		5A0F0000000000000000000E /* ScreenBroadcast */ = { isa = PBXTargetDependency; target = 5A0F0000000000000000000F; targetProxy = 5A0F0000000000000000000D; };
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
@@ -783,6 +806,20 @@
                 TARGETED_DEVICE_FAMILY = "1,2";
             };
             name = Debug; };
+		5A0F00000000000000000011 /* Debug */ = { isa = XCBuildConfiguration;
+            baseConfigurationReference = 9740EEB31CF90195004384FC /* AppVersion.xcconfig */;
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_ENTITLEMENTS = ScreenBroadcast/ScreenBroadcast.entitlements;
+                INFOPLIST_FILE = ScreenBroadcast/Info.plist;
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+                PRODUCT_BUNDLE_IDENTIFIER = com.elcim.app.broadcast;
+                PRODUCT_NAME = ScreenBroadcast;
+                SKIP_INSTALL = YES;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Debug; };
 		5A0D00000000000000000012 /* Release */ = { isa = XCBuildConfiguration;
             baseConfigurationReference = 9740EEB31CF90195004384FC /* AppVersion.xcconfig */;
             buildSettings = {
@@ -811,6 +848,20 @@
                 TARGETED_DEVICE_FAMILY = "1,2";
             };
             name = Release; };
+		5A0F00000000000000000012 /* Release */ = { isa = XCBuildConfiguration;
+            baseConfigurationReference = 9740EEB31CF90195004384FC /* AppVersion.xcconfig */;
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_ENTITLEMENTS = ScreenBroadcast/ScreenBroadcast.entitlements;
+                INFOPLIST_FILE = ScreenBroadcast/Info.plist;
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+                PRODUCT_BUNDLE_IDENTIFIER = com.elcim.app.broadcast;
+                PRODUCT_NAME = ScreenBroadcast;
+                SKIP_INSTALL = YES;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Release; };
 		5A0D00000000000000000013 /* Profile */ = { isa = XCBuildConfiguration;
             baseConfigurationReference = 9740EEB31CF90195004384FC /* AppVersion.xcconfig */;
             buildSettings = {
@@ -834,6 +885,20 @@
                 LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
                 PRODUCT_BUNDLE_IDENTIFIER = com.elcim.app.share;
                 PRODUCT_NAME = ShareExtension;
+                SKIP_INSTALL = YES;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Profile; };
+		5A0F00000000000000000013 /* Profile */ = { isa = XCBuildConfiguration;
+            baseConfigurationReference = 9740EEB31CF90195004384FC /* AppVersion.xcconfig */;
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_ENTITLEMENTS = ScreenBroadcast/ScreenBroadcast.entitlements;
+                INFOPLIST_FILE = ScreenBroadcast/Info.plist;
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+                PRODUCT_BUNDLE_IDENTIFIER = com.elcim.app.broadcast;
+                PRODUCT_NAME = ScreenBroadcast;
                 SKIP_INSTALL = YES;
                 SWIFT_VERSION = 5.0;
                 TARGETED_DEVICE_FAMILY = "1,2";
@@ -874,6 +939,7 @@
 		};
 		5A0D00000000000000000010 /* MessageNotification build configurations */ = { isa = XCConfigurationList; buildConfigurations = (5A0D00000000000000000011, 5A0D00000000000000000012, 5A0D00000000000000000013, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		5A0E00000000000000000010 /* ShareExtension build configurations */ = { isa = XCConfigurationList; buildConfigurations = (5A0E00000000000000000011, 5A0E00000000000000000012, 5A0E00000000000000000013, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		5A0F00000000000000000010 /* ScreenBroadcast build configurations */ = { isa = XCConfigurationList; buildConfigurations = (5A0F00000000000000000011, 5A0F00000000000000000012, 5A0F00000000000000000013, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */

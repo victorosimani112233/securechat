@@ -67,14 +67,16 @@ sed \
   -e "s/PRODUCT_BUNDLE_IDENTIFIER = $base_id;/PRODUCT_BUNDLE_IDENTIFIER = $base_id.$suffix;/g" \
   -e "s/PRODUCT_BUNDLE_IDENTIFIER = $base_id\.sounds;/PRODUCT_BUNDLE_IDENTIFIER = $base_id.$suffix.sounds;/g" \
   -e "s/PRODUCT_BUNDLE_IDENTIFIER = $base_id\.share;/PRODUCT_BUNDLE_IDENTIFIER = $base_id.$suffix.share;/g" \
+  -e "s/PRODUCT_BUNDLE_IDENTIFIER = $base_id\.broadcast;/PRODUCT_BUNDLE_IDENTIFIER = $base_id.$suffix.broadcast;/g" \
+  -e 's@CODE_SIGN_ENTITLEMENTS = ScreenBroadcast/ScreenBroadcast.entitlements;@CODE_SIGN_ENTITLEMENTS = "";@g' \
   -e 's@CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;@CODE_SIGN_ENTITLEMENTS = "";@g' \
   -e "s/PRODUCT_BUNDLE_IDENTIFIER = $base_id\.RunnerTests;/PRODUCT_BUNDLE_IDENTIFIER = $base_id.$suffix.RunnerTests;/g" \
   "$project_file" > "$temporary"
 mv "$temporary" "$project_file"
 
 applied="$(grep -c "PRODUCT_BUNDLE_IDENTIFIER = $base_id\.$suffix" "$project_file" || true)"
-if [[ "$applied" != "12" ]]; then
-  echo "Beklenen 12 bundle ID satiri yerine $applied bulundu." >&2
+if [[ "$applied" != "15" ]]; then
+  echo "Beklenen 15 bundle ID satiri yerine $applied bulundu." >&2
   echo "Baska bir ek zaten uygulanmis olabilir: --restore ile sifirlayin." >&2
   exit 1
 fi
@@ -82,7 +84,7 @@ fi
 cat <<INFO
 
 Hazir.
-  bundle ID : $base_id.$suffix   (bildirim, paylasim uzantilari ve RunnerTests dahil 12 satir)
+  bundle ID : $base_id.$suffix   (bildirim, paylasim uzantilari ve RunnerTests dahil 15 satir)
   push      : entitlement kaldirildi
   paylasim  : Personal Team icin App Group kapali; dosya aktarimi ucretli takim derlemesini gerektirir
 

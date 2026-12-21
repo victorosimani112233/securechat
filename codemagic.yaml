@@ -128,6 +128,7 @@ workflows:
             --create
           app-store-connect fetch-signing-files "$BUNDLE_ID.sounds" --type IOS_APP_STORE --create
           app-store-connect fetch-signing-files "$BUNDLE_ID.share" --type IOS_APP_STORE --create
+          app-store-connect fetch-signing-files "$BUNDLE_ID.broadcast" --type IOS_APP_STORE --create
           keychain add-certificates
           xcode-project use-profiles
       - name: Build signed candidate after simulator gate

@@ -46,6 +46,7 @@ enum SecureChatContactsAccess {
     return queue
   }()
   private var privacyOverlay: UIView?
+  private let screenBroadcast = ScreenBroadcastController()
   private let chatCaptureCover = ChatCaptureCover()
   private var privacyOverlayHooksInstalled = false
   private var documentController: UIDocumentInteractionController?
@@ -281,8 +282,22 @@ enum SecureChatContactsAccess {
     if let token = pendingVoipToken {
       voip.invokeMethod("onVoipPushToken", arguments: ["token": token])
     }
+    screenBroadcast.onClose = { [weak self] in self?.updateCaptureCover(scene: nil) }
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
+      case "beginIosBroadcast", "connectIosBroadcast", "waitIosBroadcastEnd", "stopIosBroadcast":
+        guard let self, let attempt = call.arguments as? Int else { return result(false) }
+        switch call.method {
+        case "beginIosBroadcast":
+          self.screenBroadcast.begin(attempt, in: registrar.viewController?.viewIfLoaded?.window, result: result)
+        case "connectIosBroadcast":
+          self.screenBroadcast.connect(attempt, result: result)
+        case "waitIosBroadcastEnd":
+          self.screenBroadcast.waitForEnd(attempt, result: result)
+        default:
+          self.screenBroadcast.cancel(attempt)
+          result(nil)
+        }
       case "acquireChatCaptureCover":
         result(self?.chatCaptureCover.acquire(on: registrar.viewController) ?? false)
       case "releaseChatCaptureCover":
@@ -910,9 +925,12 @@ enum SecureChatContactsAccess {
     updateCaptureCover(scene: nil)
   }
 
-  private func updateCaptureCover(scene: UIWindowScene?) {
+  func updateCaptureCover(scene: UIWindowScene?) {
     guard let scene = scene ?? (UIApplication.shared.connectedScenes.first as? UIWindowScene) else { return }
-    if scene.screen.isCaptured || scene.activationState != .foregroundActive {
+    let window = scene.windows.first(where: { $0.rootViewController is FlutterViewController })
+    chatCaptureCover.protectApplication(on: window?.rootViewController)
+    if scene.activationState != .foregroundActive ||
+        (scene.screen.isCaptured && window.map({ screenBroadcast.covers($0) }) != true) {
       showPrivacyOverlay()
     } else {
       hidePrivacyOverlay()
@@ -924,7 +942,7 @@ enum SecureChatContactsAccess {
           let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
           let window = windowScene.windows.first(where: { $0.isKeyWindow }) ?? windowScene.windows.first else { return }
     let overlay = UIView(frame: window.bounds)
-    overlay.backgroundColor = UIColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 1.0)
+    overlay.backgroundColor = .black
     overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     window.addSubview(overlay)
     privacyOverlay = overlay

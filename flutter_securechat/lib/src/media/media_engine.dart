@@ -8,6 +8,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../services/async_operation_tracker.dart';
 import '../services/session_store.dart';
 import 'call_models.dart';
+import 'ios_screen_broadcast.dart';
 
 part 'direct_video.part.dart';
 

@@ -7,6 +7,19 @@ import UIKit
 final class ChatCaptureCover {
   private var host: UIViewController?
   private var users = 0
+  private var applicationPinned = false
+
+  func protectApplication(on owner: UIViewController?) {
+    guard let owner, owner.viewIfLoaded?.window != nil else { return }
+    if let host, host.parent !== owner || host.view.superview !== owner.view {
+      removeCover()
+      users = 0
+      applicationPinned = false
+    }
+    guard !applicationPinned else { return }
+    applicationPinned = acquire(on: owner)
+  }
+
   var isInstalled: Bool { host?.viewIfLoaded?.window != nil }
 
   func acquire(on owner: UIViewController?) -> Bool {
@@ -38,9 +51,13 @@ final class ChatCaptureCover {
   }
 
   func release() {
-    guard users > 0 else { return }
+    guard users > (applicationPinned ? 1 : 0) else { return }
     users -= 1
-    guard users == 0, let host else { return }
+    if users == 0 { removeCover() }
+  }
+
+  private func removeCover() {
+    guard let host else { return }
     host.willMove(toParent: nil)
     host.view.removeFromSuperview()
     host.removeFromParent()

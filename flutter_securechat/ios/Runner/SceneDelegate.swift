@@ -27,6 +27,7 @@ class SceneDelegate: FlutterSceneDelegate {
   override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                       options connectionOptions: UIScene.ConnectionOptions) {
     super.scene(scene, willConnectTo: session, options: connectionOptions)
+    (UIApplication.shared.delegate as? AppDelegate)?.updateCaptureCover(scene: scene as? UIWindowScene)
     if let item = connectionOptions.shortcutItem { _ = accept(item) }
     if let link = connectionOptions.urlContexts.first?.url, link.scheme == "elcim" {
       AppLinks.shared.handleLink(url: link)

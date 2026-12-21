@@ -11,3 +11,7 @@
 "shortcut_notes" = "Message myself";
 
 "shortcut_calls" = "Calls";
+"broadcast_prompt" = "Tap the icon below to start broadcasting. Other apps and notifications may be visible to the other person.";
+"broadcast_active" = "Your screen is being shared. ELÇİM content is hidden. Switch to the app you want to share.";
+"broadcast_cancel" = "Cancel";
+"broadcast_stop" = "Stop sharing";

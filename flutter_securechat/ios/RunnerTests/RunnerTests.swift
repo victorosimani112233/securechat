@@ -66,6 +66,52 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(overlay.superview)
   }
 
+  @MainActor
+  func testApplicationCoverStaysAfterLastSensitiveRouteCloses() throws {
+    let owner = UIViewController()
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = owner
+    window.isHidden = false
+    defer { window.isHidden = true }
+    window.layoutIfNeeded()
+    let cover = ChatCaptureCover()
+    cover.protectApplication(on: owner)
+    cover.protectApplication(on: owner)
+    XCTAssertTrue(cover.acquire(on: owner))
+    cover.release()
+    XCTAssertTrue(cover.isInstalled)
+    XCTAssertEqual(owner.children.count, 1)
+    XCTAssertFalse(try XCTUnwrap(owner.children.first?.view).isUserInteractionEnabled)
+  }
+
+  func testBroadcastRequiresFreshRequestAndDoesNotReusePreviousCall() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    XCTAssertNil(BroadcastSession.pending(in: root))
+    let first = BroadcastSession(root: root)
+    try first.requestStart()
+    let handler = try XCTUnwrap(BroadcastSession.pending(in: root))
+    XCTAssertEqual(handler.id, first.id)
+    try handler.publish(.accepted)
+    XCTAssertNil(BroadcastSession.pending(in: root))
+    XCTAssertFalse(handler.socketReady)
+    try first.markSocketReady()
+    XCTAssertTrue(handler.socketReady)
+    try handler.publish(.live)
+    XCTAssertTrue(first.hasHeartbeat)
+    let next = BroadcastSession(root: root)
+    try next.requestStart()
+    XCTAssertFalse(handler.isCurrent)
+    XCTAssertFalse(handler.socketReady)
+    XCTAssertThrowsError(try handler.publish(.ended))
+    first.revoke()
+    XCTAssertEqual(BroadcastSession.pending(in: root)?.id, next.id)
+    next.revoke()
+    XCTAssertNil(BroadcastSession.pending(in: root))
+  }
+
   func testProximityFollowsVoiceAudioRouteAndEndsWithCall() {
     var receiver = true
     var transitions: [Bool] = []

@@ -26,6 +26,10 @@
       <key>CFBundleURLName</key><string>com.elcim.app.join</string>
       <key>CFBundleURLSchemes</key><array><string>elcim</string></array>
     </dict></array>
+    <key>RTCAppGroupIdentifier</key>
+    <string>$(ELCIM_SHARE_GROUP)</string>
+    <key>RTCScreenSharingExtension</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER).broadcast</string>
     <key>ShareGroup</key>
 	<string>$(ELCIM_SHARE_GROUP)</string>
 	<key>SoundPolicyAccessGroup</key>

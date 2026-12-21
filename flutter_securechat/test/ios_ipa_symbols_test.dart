@@ -22,6 +22,9 @@ void main() {
         String? appBuild,
         String? extensionBuild,
         String? shareBuild,
+        String? broadcastBuild,
+        bool includeBroadcast = true,
+        String broadcastGroup = 'group.test',
         bool includeShare = true,
         String? appVersion,
         bool includeExtension = true,
@@ -32,6 +35,7 @@ void main() {
 import plistlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'w') as z:
     z.writestr('Payload/Runner.app/Info.plist', plistlib.dumps({
+        'CFBundleIdentifier': 'test.app', 'RTCScreenSharingExtension': 'test.app.broadcast', 'RTCAppGroupIdentifier': 'group.test',
         'CFBundleExecutable': 'Runner', 'ShareGroup': 'group.test', 'CFBundleShortVersionString': sys.argv[2],
         'CFBundleVersion': sys.argv[3]}))
     if sys.argv[6] == 'true':
@@ -42,6 +46,13 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
         z.writestr('Payload/Runner.app/PlugIns/ShareExtension.appex/Info.plist',
                    plistlib.dumps({'CFBundleShortVersionString': sys.argv[4], 'CFBundleVersion': sys.argv[7],
                                   'ShareGroup': 'group.test', 'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.share-services'}}))
+    if sys.argv[10] == 'true':
+        z.writestr('Payload/Runner.app/PlugIns/ScreenBroadcast.appex/Info.plist',
+                   plistlib.dumps({'CFBundleShortVersionString': sys.argv[4], 'CFBundleVersion': sys.argv[9],
+                                  'CFBundleIdentifier': 'test.app.broadcast', 'ShareGroup': sys.argv[11],
+                                  'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.broadcast-services-upload',
+                                                  'NSExtensionPrincipalClass': 'ScreenBroadcast.SampleHandler',
+                                                  'RPBroadcastProcessMode': 'RPBroadcastProcessModeSampleBuffer'}}))
     z.writestr('Payload/Runner.app/Runner', b'fixture')
 ''',
           ipa,
@@ -52,6 +63,9 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
           includeExtension.toString(),
           shareBuild ?? build,
           includeShare.toString(),
+          broadcastBuild ?? build,
+          includeBroadcast.toString(),
+          broadcastGroup,
         ]);
         expect(fixture.exitCode, 0, reason: '${fixture.stderr}');
       }
@@ -95,7 +109,7 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
       expect(
         valid.stdout,
         contains(
-          'Runner, MessageNotification and ShareExtension $version ($build)',
+          'Runner, MessageNotification, ShareExtension and ScreenBroadcast $version ($build)',
         ),
       );
       for (final missing in ['sc_abi_version', 'sqlite3_key']) {
@@ -107,9 +121,11 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
         'Runner',
         'MessageNotification',
         'ShareExtension',
+        'ScreenBroadcast',
       ]) {
         await writeIpa(
           appBuild: target == 'Runner' ? '0' : build,
+          broadcastBuild: target == 'ScreenBroadcast' ? '0' : build,
           shareBuild: target == 'ShareExtension' ? '0' : build,
           extensionBuild: target == 'MessageNotification' ? '0' : build,
         );
@@ -124,6 +140,16 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
       final wrongVersion = await check(symbols);
       expect(wrongVersion.exitCode, isNot(0));
       expect(wrongVersion.stderr, contains('Runner: IPA 0.1.0'));
+      await writeIpa(includeBroadcast: false);
+      expect(
+        (await check(symbols)).stderr,
+        contains('ScreenBroadcast is missing'),
+      );
+      await writeIpa(broadcastGroup: 'group.unrelated');
+      expect(
+        (await check(symbols)).stderr,
+        contains('ScreenBroadcast must match'),
+      );
       await writeIpa(includeShare: false);
       expect(
         (await check(symbols)).stderr,

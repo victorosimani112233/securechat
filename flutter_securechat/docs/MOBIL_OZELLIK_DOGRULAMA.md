@@ -42,7 +42,7 @@ Standart ve HD için uzun kenar sınırları 1600 ve 3200 pikseldir. Orijinal bo
 - Ayarlardaki düşük veri tüketimi ve gürültü engelleme seçeneklerini ayrı ayrı değiştirin. Yeni birebir ve grup aramalarını karşılaştırın. Düşük veri seçimi 480 × 270 ve saniyede 15 kare hedefler. Gerçek ağ trafiğini saha testinde ölçün.
 - Birebir sesli görüşmede görüntülüye geçiş isteği gönderin. Önce reddedin, sonra kabul edin. Kabulden önce kamera açılmamalı. Kamera iznini reddedince sesli arama çalışmaya devam etmeli.
 - Birebir görüntülü görüşmede arka planı bulanıklaştırın. Ön ve arka kamerayı deneyin. Etkiyi karşı taraftan doğrulayın.
-- Ekran paylaşma iznini reddedin, ardından tekrar deneyip kabul edin. Android’de sistemin seçtirdiği içeriği, iOS’ta uygulama içi görüntüyü kontrol edin. Korumalı ekranlar gizli kalmalı. Paylaşımı durdurun ve görüşmeyi kapatınca yakalamanın sonlandığını doğrulayın.
+- Ekran paylaşma iznini reddedin, ardından tekrar deneyip kabul edin. Android’de sistemin seçtirdiği içeriği, iPhone’da başka bir uygulamaya geçince o uygulamanın hareketli görüntüsünü kontrol edin. [iPhone yayın ve gizlilik kontrollerini](IOS_EKRAN_PAYLASIMI.md) uygulayın. Korumalı ekranlar gizli kalmalı. Paylaşımı durdurun ve görüşmeyi kapatınca yakalamanın sonlandığını doğrulayın.
 - Küçük pencereye geçin ve geri dönün. Diğer telefon kapattığında pencerede sohbet içeriği kalmamalı.
 
 ## Yayın öncesi

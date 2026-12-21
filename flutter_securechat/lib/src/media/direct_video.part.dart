@@ -10,6 +10,7 @@ class DirectVideoTools extends ChangeNotifier {
   static const _label = 'elcim.video.v1';
   RTCDataChannel? _channel;
   MediaStream? _capture;
+  IosScreenBroadcast? _broadcast;
   MediaStream? _upgradeCamera;
   RTCRtpSender? _upgradeSender;
   VoidCallback? onVideoReady;
@@ -257,7 +258,12 @@ class DirectVideoTools extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     MediaStream? stream;
+    final broadcast = Platform.isIOS
+        ? IosScreenBroadcast(_nativeCallAudioChannel)
+        : null;
+    _broadcast = broadcast;
     try {
+      if (broadcast != null && !await broadcast.request()) return;
       if (Platform.isAndroid) {
         if (!await Helper.requestCapturePermission() || serial != _serial)
           return;
@@ -268,9 +274,11 @@ class DirectVideoTools extends ChangeNotifier {
       }
       if (serial != _serial) return;
       stream = await navigator.mediaDevices.getDisplayMedia({
-        'video': true,
+        'video': broadcast == null ? true : IosScreenBroadcast.videoConstraints,
         'audio': false,
       });
+      if (serial != _serial) return;
+      if (broadcast != null && !await broadcast.connect()) return;
       if (serial != _serial) return;
       final track = stream.getVideoTracks().single;
       final sender = await _sender(pc);
@@ -282,18 +290,25 @@ class DirectVideoTools extends ChangeNotifier {
         return;
       }
       _capture = stream;
-      track.onEnded = () {
+      void restoreCamera() {
         if (_capture == stream) {
           unawaited(stopShare().catchError((Object _) {}));
         }
-      };
+      }
+
+      track.onEnded = restoreCamera;
+      if (broadcast != null) unawaited(broadcast.watchEnd(restoreCamera));
       // Android restarts only enabled capturers on activity resume. The
       // sender already carries the screen, and the camera preview is detached.
       if (!Platform.isAndroid) _camera?.enabled = false;
       // Rendering the shared screen inside itself creates an endless mirror.
       engine._localRenderer.srcObject = null;
     } finally {
-      if (_capture != stream && stream != null) await _release(stream);
+      if (stream == null || _capture != stream) {
+        if (broadcast != null) await broadcast.close();
+        if (_broadcast == broadcast) _broadcast = null;
+        if (stream != null) await _release(stream);
+      }
       if (_capture == null && Platform.isAndroid) await _stopProjection();
       _busy = false;
       if (serial == _serial) notifyListeners();
@@ -310,10 +325,13 @@ class DirectVideoTools extends ChangeNotifier {
     final stream = _capture;
     if (stream == null) return;
     _capture = null;
+    final broadcast = _broadcast;
+    _broadcast = null;
     _busy = true;
     final pc = engine._peerConnection;
     try {
-      if (pc != null) {
+      if (broadcast != null) await broadcast.close();
+      if (pc != null && pc == engine._peerConnection) {
         final sender = await _sender(pc);
         if (pc != engine._peerConnection) return;
         _camera?.enabled = resumeCamera;
@@ -354,6 +372,9 @@ class DirectVideoTools extends ChangeNotifier {
     final camera = _upgradeCamera;
     _upgradeCamera = null;
     if (sharing) await stopShare();
+    final pending = _broadcast;
+    _broadcast = null;
+    if (pending != null) await pending.close();
     if (blurred || _nativePip) {
       try {
         await _nativeCallAudioChannel.invokeMethod<void>('clearVideoEffects');
