@@ -143,6 +143,53 @@ class _ChatDateSeparator extends StatelessWidget {
   );
 }
 
+/// The pin can be older than the loaded page and can change while the menu is open.
+class _MessagePinAction extends StatelessWidget {
+  const _MessagePinAction({
+    required this.message,
+    required this.pinned,
+    required this.onJump,
+  });
+
+  final LocalMessage message;
+  final Stream<LocalMessage?> pinned;
+  final ValueChanged<String> onJump;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<LocalMessage?>(
+    stream: pinned,
+    builder: (context, snapshot) {
+      if (snapshot.hasError ||
+          snapshot.connectionState == ConnectionState.waiting) {
+        return const SizedBox.shrink();
+      }
+      final current = snapshot.data;
+      if (current != null && current.id != message.id) {
+        return ListTile(
+          key: const ValueKey('message-action-jump-to-pin'),
+          leading: const Icon(Icons.push_pin_rounded),
+          title: Text(context.l10n.chat_jump_to_pin),
+          trailing: const Icon(Icons.arrow_upward_rounded),
+          onTap: () {
+            Navigator.pop(context);
+            onJump(current.id);
+          },
+        );
+      }
+      final unpin = current != null;
+      return ListTile(
+        key: const ValueKey('message-action-pin'),
+        leading: Icon(
+          unpin ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        title: Text(unpin ? context.l10n.unpin : context.l10n.chat_pin_message),
+        onTap: () => Navigator.pop(context, unpin ? 'unpin' : 'pin'),
+      );
+    },
+  );
+}
+
 class _PinnedMessageBanner extends StatelessWidget {
   const _PinnedMessageBanner({
     required this.message,
@@ -160,6 +207,7 @@ class _PinnedMessageBanner extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
     child: InkWell(
+      key: const ValueKey('chat-pinned-message'),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 8, 8),

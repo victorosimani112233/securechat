@@ -1058,6 +1058,8 @@
   "chat_encryption_notice": "Messages are end-to-end encrypted.",
   "chat_today": "Today",
   "chat_yesterday": "Yesterday",
+  "chat_pin_message": "Pin message",
+  "chat_jump_to_pin": "Go to pinned message",
   "chat_pinned_message": "Pinned Message",
   "chat_admins_only": "Only admins can send messages",
   "chat_message_hint": "Write a message…",

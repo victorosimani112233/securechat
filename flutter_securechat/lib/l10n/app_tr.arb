@@ -1041,6 +1041,8 @@
   "chat_encryption_notice": "Mesajlar uçtan uca şifrelenmiştir.",
   "chat_today": "Bugün",
   "chat_yesterday": "Dün",
+  "chat_pin_message": "Mesajı sabitle",
+  "chat_jump_to_pin": "Sabitlenmiş mesaja git",
   "chat_pinned_message": "Sabitlenmiş Mesaj",
   "chat_admins_only": "Sadece yöneticiler mesaj gönderebilir",
   "chat_message_hint": "Mesaj yazın…",

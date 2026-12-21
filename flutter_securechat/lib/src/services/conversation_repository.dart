@@ -44,14 +44,36 @@ abstract interface class ConversationRepository {
 /// Sohbet bandinda gosterilecek sabitlenmis mesaj: silinmemis, suresi
 /// dolmamis olanlarin en yenisi.
 LocalMessage? latestPinnedMessage(Iterable<LocalMessage> messages) => messages
-    .where(
-      (message) =>
-          message.isPinned &&
-          !message.isDeleted &&
-          (message.expiresAt == null ||
-              message.expiresAt!.isAfter(DateTime.now())),
-    )
+    .where((message) => message.isPinned && message.canBePinned)
     .lastOrNull;
+
+// A pin outside the visible history has no page expiry timer. Stop showing it
+// at its own deadline, even when there are no database writes in the chat.
+Stream<LocalMessage?> _expirePin(Stream<LocalMessage?> source) =>
+    Stream.multi((listener) {
+      Timer? deadline;
+      final subscription = source.listen(
+        (pin) {
+          deadline?.cancel();
+          final expiry = pin?.expiresAt;
+          if (expiry != null) {
+            final remaining = expiry.difference(DateTime.now());
+            if (remaining <= Duration.zero) return listener.addSync(null);
+            deadline = Timer(remaining, () => listener.add(null));
+          }
+          listener.addSync(pin);
+        },
+        onError: listener.addErrorSync,
+        onDone: () {
+          deadline?.cancel();
+          listener.closeSync();
+        },
+      );
+      listener.onCancel = () {
+        deadline?.cancel();
+        return subscription.cancel();
+      };
+    });
 
 /// Taslak olarak saklanacak metin; bossa null.
 String? normalizeDraft(String? text) {
@@ -116,7 +138,7 @@ class InMemoryConversationRepository implements ConversationRepository {
 
   @override
   Stream<LocalMessage?> watchPinnedMessage(String conversationId) =>
-      watchMessages(conversationId).map(latestPinnedMessage);
+      _expirePin(watchMessages(conversationId).map(latestPinnedMessage));
 
   @override
   Future<List<LocalMessage>> searchAllMessages(
@@ -375,15 +397,16 @@ class StorageConversationRepository implements ConversationRepository {
   }
 
   @override
-  Stream<LocalMessage?> watchPinnedMessage(String conversationId) =>
-      _db.messages.observeLatestPinned(conversationId).asyncMap((entity) async {
-        if (entity == null) return null;
-        final conversation = await _db.conversations.getById(conversationId);
-        return _messageFromEntity(
-          entity,
-          isGroup: conversation?.isGroup ?? false,
-        );
-      });
+  Stream<LocalMessage?> watchPinnedMessage(String conversationId) => _expirePin(
+    _db.messages.observeLatestPinned(conversationId).asyncMap((entity) async {
+      if (entity == null) return null;
+      final conversation = await _db.conversations.getById(conversationId);
+      return _messageFromEntity(
+        entity,
+        isGroup: conversation?.isGroup ?? false,
+      );
+    }),
+  );
 
   @override
   Stream<List<LocalMessage>> watchMessages(

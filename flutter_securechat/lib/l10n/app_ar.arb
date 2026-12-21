@@ -256,6 +256,8 @@
   "chat_encryption_notice": "الرسائل مشفرة من طرف إلى طرف.",
   "chat_today": "اليوم",
   "chat_yesterday": "أمس",
+  "chat_pin_message": "تثبيت الرسالة",
+  "chat_jump_to_pin": "الانتقال إلى الرسالة المثبتة",
   "chat_pinned_message": "رسالة مثبتة",
   "chat_admins_only": "يمكن للمشرفين فقط إرسال الرسائل",
   "chat_message_hint": "اكتب رسالة…",

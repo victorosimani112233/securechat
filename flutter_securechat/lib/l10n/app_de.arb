@@ -674,6 +674,8 @@
   "chat_encryption_notice": "Nachrichten sind Ende-zu-Ende verschlüsselt.",
   "chat_today": "Heute",
   "chat_yesterday": "Gestern",
+  "chat_pin_message": "Nachricht anheften",
+  "chat_jump_to_pin": "Zur angehefteten Nachricht",
   "chat_pinned_message": "Angeheftete Nachricht",
   "chat_admins_only": "Nur Admins können Nachrichten senden",
   "chat_message_hint": "Nachricht schreiben…",

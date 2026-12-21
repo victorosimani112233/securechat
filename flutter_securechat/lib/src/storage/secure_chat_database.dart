@@ -1674,6 +1674,8 @@ class MessageDao {
   }
 
   static bool _canPin(MessageEntity message, int now) =>
+      !message.isViewOnce &&
+      message.contentType != StorageMessageContentType.system &&
       message.contentType != StorageMessageContentType.deleted &&
       (message.expiresAt == null || message.expiresAt! > now);
 

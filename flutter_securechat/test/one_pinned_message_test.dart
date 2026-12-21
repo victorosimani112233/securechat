@@ -47,6 +47,30 @@ void main() {
     },
   );
 
+  test(
+    'view-once and system messages cannot be pinned locally or by a peer',
+    () async {
+      final f = await _Fixture.open();
+      addTearDown(f.close);
+      await f.database.messages.insert(
+        _message('once', 'peer', viewOnce: true),
+      );
+      await f.database.messages.insert(
+        _message(
+          'system',
+          'peer',
+        ).copyWith(contentType: StorageMessageContentType.system),
+      );
+      for (final id in ['once', 'system']) {
+        expect(await f.service.setPinned(id, true), isFalse);
+        await f.receive(id, true);
+        expect((await f.database.messages.getById(id))!.isPinned, isFalse);
+      }
+      expect(await f.sentPins(), isEmpty);
+      expect(await f.service.setPinned('m1', true), isTrue);
+    },
+  );
+
   test('concurrent local pins send only the winning message', () async {
     final f = await _Fixture.open();
     addTearDown(f.close);
@@ -296,6 +320,7 @@ MessageEntity _message(
   String conversation, {
   bool pinned = false,
   bool deleted = false,
+  bool viewOnce = false,
   int? expiresAt,
 }) => MessageEntity(
   id: id,
@@ -308,6 +333,7 @@ MessageEntity _message(
   timestamp: 1,
   status: StorageMessageStatus.sent,
   isOutgoing: true,
+  isViewOnce: viewOnce,
   isPinned: pinned,
   pinnedAt: pinned ? 1 : null,
   expiresAt: expiresAt,

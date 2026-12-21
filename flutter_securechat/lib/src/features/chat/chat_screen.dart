@@ -135,7 +135,8 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   int? _streamsLimit;
   Stream<List<LocalMessage>>? _messagesStream;
   Stream<List<CallHistoryEntry>>? _callsStream;
-  Stream<LocalMessage?>? _pinnedStream;
+  late Stream<LocalMessage?> _pinnedStream;
+  bool _pinWritePending = false;
 
   /// Gecmis sayfa sayfa acilir: once en yeni [_pageSize] mesaj, en uste
   /// yaklasildikca bir sayfa daha. Butun gecmisi okumak uzun sohbette her
@@ -263,7 +264,10 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       _anchorTime = null;
       _replyTargets.clear();
       _replyTargetsLoading.clear();
-      _pinnedStream = null;
+      // A pinned message may be outside the loaded page.
+      _pinnedStream = relistenable(
+        () => container.conversations.watchPinnedMessage(routeConversation.id),
+      );
       _peerBlocked = false;
       _peerUnknown = false;
       _unknownBannerDismissed = false;
@@ -856,18 +860,11 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         ),
       );
     }
-    final canUnpin =
-        !conversation.isGroup ||
-        conversation.groupAdmins.contains(container.session.userId);
-    // Sabitlenmis mesaj yuklu sayfanin disinda (eski) olabilir; bant ayri
-    // izlenir.
-    final pinnedStream = _pinnedStream ??= relistenable(
-      () => container.conversations.watchPinnedMessage(conversation.id),
-    );
+    final canUnpin = _canManagePins(container, conversation);
     return Column(
       children: [
         StreamBuilder<LocalMessage?>(
-          stream: pinnedStream,
+          stream: _pinnedStream,
           builder: (context, snapshot) {
             final pinned = snapshot.data;
             if (pinned == null) return const SizedBox.shrink();
@@ -875,7 +872,7 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
               message: pinned,
               canUnpin: canUnpin,
               onTap: () => _scrollToMessage(pinned.id),
-              onUnpin: () => _unpinMessage(pinned),
+              onUnpin: () => _setPinned(pinned, false),
             );
           },
         ),
@@ -1626,12 +1623,33 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _unpinMessage(LocalMessage message) async {
-    final interactions = AppContainerScope.of(
-      context,
-    ).chatInfoRuntime?.interactions;
-    if (interactions == null) return;
-    if (!await interactions.setPinned(message.id, false) && mounted) {
+  bool _canManagePins(AppContainer container, Conversation conversation) {
+    final userId = container.session.userId;
+    return userId != null &&
+        !_readOnlyForLocalUser(container, conversation) &&
+        (!conversation.isGroup || conversation.groupAdmins.contains(userId));
+  }
+
+  Future<void> _setPinned(LocalMessage message, bool value) async {
+    final container = AppContainerScope.of(context);
+    final conversation = _conversation;
+    if (_pinWritePending ||
+        !_accessGranted ||
+        conversation == null ||
+        conversation.id != message.conversationId ||
+        !_canManagePins(container, conversation))
+      return;
+    _pinWritePending = true;
+    var success = false;
+    try {
+      final service = container.chatInfoRuntime?.interactions;
+      success = await service?.setPinned(message.id, value) ?? false;
+    } catch (_) {
+      // The service may fail before it can return a delivery result.
+    } finally {
+      _pinWritePending = false;
+    }
+    if (!success && mounted && _conversation?.id == conversation.id) {
       _notice(context, context.l10n.pin_failed);
     }
   }
@@ -2267,18 +2285,9 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
   Future<void> _showMessageActions(LocalMessage message) async {
     FocusManager.instance.primaryFocus?.unfocus();
     final conversation = _conversation!;
-    final userId = AppContainerScope.of(context).session.userId;
+    final container = AppContainerScope.of(context);
     final canPin =
-        !conversation.isGroup ||
-        (!conversation.hasLeftGroup(userId) &&
-            conversation.groupAdmins.contains(userId));
-    final hasOtherPinned = _latestMessages.any(
-      (item) =>
-          item.id != message.id &&
-          item.isPinned &&
-          !item.isDeleted &&
-          (item.expiresAt == null || item.expiresAt!.isAfter(DateTime.now())),
-    );
+        message.canBePinned && _canManagePins(container, conversation);
     final action = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -2322,6 +2331,12 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                         ],
                       ),
                     ),
+                    if (canPin)
+                      _MessagePinAction(
+                        message: message,
+                        pinned: _pinnedStream,
+                        onJump: (id) => _scrollToMessage(id),
+                      ),
                     ListTile(
                       leading: const Icon(Icons.reply),
                       title: Text(sheetContext.l10n.msg_action_reply),
@@ -2367,21 +2382,6 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
                       ),
                       onTap: () => Navigator.pop(sheetContext, 'star'),
                     ),
-                    if (canPin && (message.isPinned || !hasOtherPinned))
-                      ListTile(
-                        key: const ValueKey('message-action-pin'),
-                        leading: Icon(
-                          message.isPinned
-                              ? Icons.push_pin
-                              : Icons.push_pin_outlined,
-                        ),
-                        title: Text(
-                          message.isPinned
-                              ? sheetContext.l10n.unpin
-                              : sheetContext.l10n.pin,
-                        ),
-                        onTap: () => Navigator.pop(sheetContext, 'pin'),
-                      ),
                     if (message.isOutgoing &&
                         message.contentType == MessageContentType.text &&
                         !message.isViewOnce &&
@@ -2419,6 +2419,10 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
       },
     );
     if (!mounted || action == null) return;
+    if (action == 'pin' || action == 'unpin') {
+      await _setPinned(message, action == 'pin');
+      return;
+    }
     if (action == 'remind') {
       final time = await pickFutureTime(context);
       if (!mounted || time == null) return;
@@ -2497,12 +2501,6 @@ class _ChatScreenState extends State<_ChatContent> with WidgetsBindingObserver {
         return;
       case 'star':
         await service.setStarred(message.id, !message.isStarred);
-        return;
-      case 'pin':
-        if (!await service.setPinned(message.id, !message.isPinned) &&
-            mounted) {
-          _notice(context, context.l10n.pin_failed);
-        }
         return;
       case 'edit':
         await _editMessage(service, message);

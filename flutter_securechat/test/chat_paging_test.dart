@@ -14,7 +14,11 @@ const _peer = 'peer-ayse';
 void main() {
   final start = DateTime(2026, 10, 20, 9);
 
-  List<LocalMessage> history({String? replyTo, String? pinned}) => [
+  List<LocalMessage> history({
+    String? replyTo,
+    String? pinned,
+    DateTime? pinExpiry,
+  }) => [
     for (var i = 0; i < 250; i++)
       LocalMessage(
         id: 'h$i',
@@ -29,6 +33,7 @@ void main() {
         replyToId: i == 249 ? replyTo : null,
         isPinned: 'h$i' == pinned,
         pinnedAt: 'h$i' == pinned ? start : null,
+        expiresAt: 'h$i' == pinned ? pinExpiry : null,
       ),
   ];
 
@@ -117,6 +122,40 @@ void main() {
     // Sabitlenmis mesajin bandi da.
     expect(find.text('Eski mesaj 5'), findsOneWidget);
   });
+
+  testWidgets(
+    'the menu finds a pin older than the loaded page and jumps to it',
+    (tester) async {
+      final repo = await pump(tester, messages: history(pinned: 'h5'));
+      expect(repo.limits.last, 100);
+      await tester.longPress(find.text('Eski mesaj 249'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mesajı sabitle'), findsNothing);
+      await tester.tap(find.text('Sabitlenmiş mesaja git'));
+      await tester.pumpAndSettle();
+      expect(repo.limits.last, greaterThanOrEqualTo(300));
+      expect(find.text('Eski mesaj 5'), findsNWidgets(2));
+      expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'an off-page pin expires without opening history or new traffic',
+    (tester) async {
+      final repo = await pump(
+        tester,
+        messages: history(
+          pinned: 'h5',
+          pinExpiry: DateTime.now().add(const Duration(seconds: 10)),
+        ),
+      );
+      expect(find.text('Eski mesaj 5'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(find.text('Eski mesaj 5'), findsNothing);
+      expect(repo.limits.last, 100);
+    },
+  );
 
   testWidgets('opening a message outside the page loads until it is shown', (
     tester,

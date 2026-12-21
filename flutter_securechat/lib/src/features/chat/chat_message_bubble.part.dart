@@ -230,6 +230,15 @@ class _MessageBubble extends StatelessWidget {
                               ),
                               const SizedBox(width: 4),
                             ],
+                            if (message.isPinned && message.canBePinned) ...[
+                              Icon(
+                                Icons.push_pin_rounded,
+                                size: 14,
+                                color: scheme.onSurfaceVariant,
+                                semanticLabel: context.l10n.chat_pinned_message,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
                             if (message.isStarred) ...[
                               const Icon(
                                 Icons.star,

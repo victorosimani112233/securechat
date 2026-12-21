@@ -4146,6 +4146,18 @@ abstract class AppLocalizations {
   /// **'Yesterday'**
   String get chat_yesterday;
 
+  /// No description provided for @chat_pin_message.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin message'**
+  String get chat_pin_message;
+
+  /// No description provided for @chat_jump_to_pin.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to pinned message'**
+  String get chat_jump_to_pin;
+
   /// No description provided for @chat_pinned_message.
   ///
   /// In en, this message translates to:

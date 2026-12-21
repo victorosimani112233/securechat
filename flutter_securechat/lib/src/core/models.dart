@@ -257,6 +257,12 @@ class LocalMessage {
 
   bool get isEdited => editedAt != null;
   bool get isDeleted => contentType == MessageContentType.deleted;
+  bool get canBePinned =>
+      !isViewOnce &&
+      !isDeleted &&
+      contentType != MessageContentType.system &&
+      (expiresAt == null || expiresAt!.isAfter(DateTime.now()));
+
   bool get isFileMessage =>
       contentType == MessageContentType.image ||
       contentType == MessageContentType.file ||

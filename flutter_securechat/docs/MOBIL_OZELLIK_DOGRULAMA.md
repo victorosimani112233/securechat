@@ -19,6 +19,9 @@ Menüde kişi veya mesaj verisi yoktur. Her seçeneği uygulama açıkken, arka 
 | Özellik | Cihazdaki kontrol |
 | --- | --- |
 | Kendime mesaj | Uçak modunda metin ve fotoğraf kaydedin. Yeniden açınca içeriği ve ikinci telefona gönderim olmadığını kontrol edin. Notlar cihazlar arasında eşitlenmez. |
+| Mesaj sabitleme | Birebir sohbette bir mesaja uzun basıp **Mesajı sabitle** seçeneğine dokunun. İki telefonda üst bant ve raptiye görünmeli. Sohbeti tekrar açıp banda dokunun. Eski mesajın bulunduğu sayfa yüklenmeli. |
+| Sabit mesajı değiştirme | Başka bir mesaja uzun basın. **Sabitlenmiş mesaja git** ile ilk mesaja dönün. Üst bantta × ile sabitlemeyi kaldırın. Artık ikinci mesajı sabitleyebilmelisiniz. |
+| Sabitleme yetkisi ve süre | Grupta yönetici mesaj sabitleyebilmeli, diğer üyeler banda dokunup mesajı görebilmeli. Tek gösterimlik içerikte sabitleme sunulmamalı. Süreli mesajın süresi dolunca sohbet açıkken bant kendiliğinden kalkmalı. |
 | Fotoğraf albümü | Birlikte seçilen fotoğrafları gönderin. Ayrı ayrı açın, kaydırarak yanıtlayın, uzun basıp iletin ve teslim işaretlerini kontrol edin. Araya başka bir mesaj girerse sıra korunmalı. |
 | Hatırlatıcı | Kalıcı bir mesaja uzun basıp gelecek zamanı seçin. Yerel uyarıda mesaj metni görünmemeli. Android zamanlaması kesin değildir. |
 | Arama ve tarihe gitme | Sohbet listesinde gönderen, gün, konuşma ve içerik türünü birlikte filtreleyin. Arama açıkken sohbeti kilitleyip sonuçlardan çıktığını kontrol edin. Sohbet menüsünden eski bir güne gidin. |

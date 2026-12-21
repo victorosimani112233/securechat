@@ -2289,6 +2289,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chat_yesterday => 'Gestern';
 
   @override
+  String get chat_pin_message => 'Nachricht anheften';
+
+  @override
+  String get chat_jump_to_pin => 'Zur angehefteten Nachricht';
+
+  @override
   String get chat_pinned_message => 'Angeheftete Nachricht';
 
   @override

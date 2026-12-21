@@ -230,6 +230,17 @@ void main() {
     },
   );
 
+  testWidgets('a group member can jump to a pin but cannot change it', (
+    tester,
+  ) async {
+    await _open(tester, group: true, groupAdmins: ['peer'], pinned: true);
+    expect(find.byKey(const ValueKey('chat-pinned-message')), findsOneWidget);
+    expect(find.byTooltip('Sabitlemeyi kaldır'), findsNothing);
+    await tester.longPress(find.text('Message 0').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('message-action-pin')), findsNothing);
+  });
+
   for (final group in [false, true]) {
     testWidgets('reaction counts only appear in groups, group=$group', (
       tester,
@@ -238,6 +249,42 @@ void main() {
       expect(find.text(group ? '🤍 2' : '🤍'), findsOneWidget);
       expect(find.text(group ? '🤍' : '🤍 2'), findsNothing);
     });
+
+    testWidgets(
+      'pin is visible above reply and acts on the selected message, group=$group',
+      (tester) async {
+        final interactions = _Interactions();
+        await _open(tester, group: group, count: 2, interactions: interactions);
+        await tester.longPress(find.text('Message 1'));
+        await tester.pumpAndSettle();
+        final pin = find.text('Mesajı sabitle');
+        expect(pin.hitTestable(), findsOneWidget);
+        expect(
+          tester.getTopLeft(pin).dy,
+          lessThan(tester.getTopLeft(find.byIcon(Icons.reply)).dy),
+        );
+        await tester.tap(pin);
+        await tester.pumpAndSettle();
+        expect(interactions.pins, [('m1', true)]);
+      },
+    );
+
+    testWidgets(
+      'a pinned bubble has an indicator and banner unpins it, group=$group',
+      (tester) async {
+        final interactions = _Interactions();
+        await _open(
+          tester,
+          group: group,
+          pinned: true,
+          interactions: interactions,
+        );
+        expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
+        await tester.tap(find.byTooltip('Sabitlemeyi kaldır'));
+        await tester.pumpAndSettle();
+        expect(interactions.pins, [('m0', false)]);
+      },
+    );
 
     testWidgets('existing pin hides another pin action, group=$group', (
       tester,
@@ -516,6 +563,7 @@ Future<void> _open(
   WidgetTester tester, {
   bool group = false,
   List<String>? groupMembers,
+  List<String>? groupAdmins,
   bool pinned = false,
   String? reactions,
   int count = 1,
@@ -535,7 +583,7 @@ Future<void> _open(
     peerPhone: '',
     isGroup: group,
     groupMembers: groupMembers ?? (group ? ['me', 'peer'] : []),
-    groupAdmins: group ? ['me'] : [],
+    groupAdmins: groupAdmins ?? (group ? ['me'] : []),
   );
   final repository = InMemoryConversationRepository(
     conversations: [conversation],
@@ -620,6 +668,14 @@ Future<void> _open(
 }
 
 class _Interactions implements MessageInteractionService {
+  final pins = <(String, bool)>[];
+
+  @override
+  Future<bool> setPinned(String id, bool value) async {
+    pins.add((id, value));
+    return true;
+  }
+
   final reactions = <(String, String)>[];
   @override
   Future<bool> toggleReaction(String messageId, String emoji) async {

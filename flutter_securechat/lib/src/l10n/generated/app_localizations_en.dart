@@ -2262,6 +2262,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chat_yesterday => 'Yesterday';
 
   @override
+  String get chat_pin_message => 'Pin message';
+
+  @override
+  String get chat_jump_to_pin => 'Go to pinned message';
+
+  @override
   String get chat_pinned_message => 'Pinned Message';
 
   @override
