@@ -1765,12 +1765,30 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String hours(num arg1) {
-    return '$arg1 ساعة';
+    String _temp0 = intl.Intl.pluralLogic(
+      arg1,
+      locale: localeName,
+      other: '$arg1 ساعة',
+      many: '$arg1 ساعةً',
+      few: '$arg1 ساعات',
+      two: 'ساعتان',
+      one: 'ساعة واحدة',
+    );
+    return '$_temp0';
   }
 
   @override
   String days(num arg1) {
-    return '$arg1 يوم';
+    String _temp0 = intl.Intl.pluralLogic(
+      arg1,
+      locale: localeName,
+      other: '$arg1 يوم',
+      many: '$arg1 يومًا',
+      few: '$arg1 أيام',
+      two: 'يومان',
+      one: 'يوم واحد',
+    );
+    return '$_temp0';
   }
 
   @override

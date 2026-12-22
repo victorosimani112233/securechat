@@ -726,7 +726,7 @@
   "no_records": "No records found",
   "add_contact_note": "Add contact note",
   "off": "Off",
-  "hours": "{arg1} hours",
+  "hours": "{arg1, plural, =1{1 hour} other{{arg1} hours}}",
   "@hours": {
     "description": "Migrated from Android string hours.",
     "placeholders": {
@@ -735,7 +735,7 @@
       }
     }
   },
-  "days": "{arg1} days",
+  "days": "{arg1, plural, =1{1 day} other{{arg1} days}}",
   "@days": {
     "description": "Migrated from Android string days.",
     "placeholders": {

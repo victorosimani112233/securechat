@@ -1781,12 +1781,24 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String hours(num arg1) {
-    return '$arg1 Stunden';
+    String _temp0 = intl.Intl.pluralLogic(
+      arg1,
+      locale: localeName,
+      other: '$arg1 Stunden',
+      one: '1 Stunde',
+    );
+    return '$_temp0';
   }
 
   @override
   String days(num arg1) {
-    return '$arg1 Tage';
+    String _temp0 = intl.Intl.pluralLogic(
+      arg1,
+      locale: localeName,
+      other: '$arg1 Tage',
+      one: '1 Tag',
+    );
+    return '$_temp0';
   }
 
   @override

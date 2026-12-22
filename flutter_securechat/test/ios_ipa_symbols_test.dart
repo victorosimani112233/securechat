@@ -26,6 +26,8 @@ void main() {
         bool includeBroadcast = true,
         String broadcastGroup = 'group.test',
         bool includeShare = true,
+        bool includeIPad = false,
+        bool broadcastPrivacy = true,
         String? appVersion,
         bool includeExtension = true,
       }) async {
@@ -35,6 +37,7 @@ void main() {
 import plistlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'w') as z:
     z.writestr('Payload/Runner.app/Info.plist', plistlib.dumps({
+        'UIDeviceFamily': [1, 2] if sys.argv[12] == 'true' else [1],
         'CFBundleIdentifier': 'test.app', 'RTCScreenSharingExtension': 'test.app.broadcast', 'RTCAppGroupIdentifier': 'group.test',
         'CFBundleExecutable': 'Runner', 'ShareGroup': 'group.test', 'CFBundleShortVersionString': sys.argv[2],
         'CFBundleVersion': sys.argv[3]}))
@@ -53,6 +56,10 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
                                   'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.broadcast-services-upload',
                                                   'NSExtensionPrincipalClass': 'ScreenBroadcast.SampleHandler',
                                                   'RPBroadcastProcessMode': 'RPBroadcastProcessModeSampleBuffer'}}))
+    z.write('ios/Runner/PrivacyInfo.xcprivacy', 'Payload/Runner.app/PrivacyInfo.xcprivacy')
+    if sys.argv[13] == 'true':
+        z.write('ios/ScreenBroadcast/PrivacyInfo.xcprivacy',
+                'Payload/Runner.app/PlugIns/ScreenBroadcast.appex/PrivacyInfo.xcprivacy')
     z.writestr('Payload/Runner.app/Runner', b'fixture')
 ''',
           ipa,
@@ -66,6 +73,8 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
           broadcastBuild ?? build,
           includeBroadcast.toString(),
           broadcastGroup,
+          includeIPad.toString(),
+          broadcastPrivacy.toString(),
         ]);
         expect(fixture.exitCode, 0, reason: '${fixture.stderr}');
       }
@@ -136,6 +145,15 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
           contains('$target: IPA $version (0), expected $version ($build)'),
         );
       }
+      await writeIpa(broadcastPrivacy: false);
+      expect(
+        (await check(symbols)).stderr,
+        contains('ScreenBroadcast is missing PrivacyInfo.xcprivacy'),
+      );
+      await writeIpa(includeIPad: true);
+      final universal = await check(symbols);
+      expect(universal.exitCode, isNot(0));
+      expect(universal.stderr, contains('Runner must target iPhone only'));
       await writeIpa(appVersion: '0.1.0');
       final wrongVersion = await check(symbols);
       expect(wrongVersion.exitCode, isNot(0));

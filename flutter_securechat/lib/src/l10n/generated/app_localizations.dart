@@ -3279,13 +3279,13 @@ abstract class AppLocalizations {
   /// Migrated from Android string hours.
   ///
   /// In en, this message translates to:
-  /// **'{arg1} hours'**
+  /// **'{arg1, plural, =1{1 hour} other{{arg1} hours}}'**
   String hours(num arg1);
 
   /// Migrated from Android string days.
   ///
   /// In en, this message translates to:
-  /// **'{arg1} days'**
+  /// **'{arg1, plural, =1{1 day} other{{arg1} days}}'**
   String days(num arg1);
 
   /// Migrated from Android string files_selected.

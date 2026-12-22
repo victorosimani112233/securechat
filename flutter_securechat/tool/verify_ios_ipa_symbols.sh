@@ -34,6 +34,8 @@ with zipfile.ZipFile(ipa) as archive, tempfile.TemporaryDirectory(prefix='elcim-
     if len(infos) != 1:
         sys.exit('IPA must contain exactly one main app Info.plist.')
     info = plistlib.loads(archive.read(infos[0]))
+    if info.get('UIDeviceFamily') != [1]:
+        sys.exit('Runner must target iPhone only. Check TARGETED_DEVICE_FAMILY in Xcode.')
     app = pathlib.PurePosixPath(infos[0]).parent
     targets = [('Runner', info)]
     for target in ['MessageNotification', 'ShareExtension', 'ScreenBroadcast']:
@@ -62,6 +64,16 @@ with zipfile.ZipFile(ipa) as archive, tempfile.TemporaryDirectory(prefix='elcim-
         if (version, build) != expected:
             sys.exit(f'{target}: IPA {version} ({build}), expected {expected[0]} ({expected[1]}). '
                      'Rebuild with ./tool/ios_testflight.sh before uploading.')
+    for target, bundle in [('Runner', app), ('ScreenBroadcast', app / 'PlugIns/ScreenBroadcast.appex')]:
+        path = str(bundle / 'PrivacyInfo.xcprivacy')
+        if path not in archive.namelist():
+            sys.exit(f'{target} is missing PrivacyInfo.xcprivacy.')
+        manifest = plistlib.loads(archive.read(path))
+        entries = manifest.get('NSPrivacyAccessedAPITypes', [])
+        for category, reason in [('FileTimestamp', 'C617.1'), ('SystemBootTime', '35F9.1')]:
+            if not any(item.get('NSPrivacyAccessedAPIType') == 'NSPrivacyAccessedAPICategory' + category
+                       and reason in item.get('NSPrivacyAccessedAPITypeReasons', []) for item in entries):
+                sys.exit(f'{target}: PrivacyInfo.xcprivacy is missing {reason} for {category}.')
     print(f'IPA version OK: Runner, MessageNotification, ShareExtension and ScreenBroadcast {expected[0]} ({expected[1]})')
     executable = info['CFBundleExecutable']
     if '/' in executable or executable in ('.', '..'):
