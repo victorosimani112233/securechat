@@ -20,7 +20,7 @@
   --surface-raise: #1E242D;
   --ink: #ECEEF2;
   --ink-soft: #9BA3AE;
-  --ink-faint: #717A86;
+  --ink-faint: #8993A1;
   --rule: #232A33;
   --bar: rgba(13, 16, 20, .82);
 
@@ -55,9 +55,8 @@
     --surface-raise: #EAE7DD;
     --ink: #13161B;
     --ink-soft: #5D6570;
-    --ink-faint: #8A929C;
+    --ink-faint: #676E79;
     --rule: #DEDAD0;
-  --bar: rgba(244, 242, 236, .85);
     --bar: rgba(244, 242, 236, .85);
 
     --accent: #1E52D9;
@@ -79,7 +78,7 @@
   --surface-raise: #EAE7DD;
   --ink: #13161B;
   --ink-soft: #5D6570;
-  --ink-faint: #8A929C;
+  --ink-faint: #676E79;
   --rule: #DEDAD0;
 
   --accent: #1E52D9;
@@ -939,10 +938,23 @@ footer.site a { color: var(--ink-faint); }
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23012169'/%3E%3Cpath d='M0 0 30 20M30 0 0 20' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M0 0 30 20M30 0 0 20' stroke='%23C8102E' stroke-width='2'/%3E%3Cpath d='M15 0v20M0 10h30' stroke='%23fff' stroke-width='6'/%3E%3Cpath d='M15 0v20M0 10h30' stroke='%23C8102E' stroke-width='3.5'/%3E%3C/svg%3E");
 }
 
-/* Koyu bantlarin icindeki ust cubuk degil, ust cubuk her zaman acik zeminde
-   duruyor; yine de dil secimi hukuki sayfalarin yan menusunde de gorunur. */
-.topbar > .inner > .lang { margin-left: auto; }
+/* Keep the brand and language switch on the first row at narrow widths. */
+.topbar > .inner > .lang { margin-inline-start: auto; }
+.topbar nav a[aria-current="page"] { color: var(--ink); }
+.sitefoot p { margin: 0; }
 
-@media (max-width: 57.99rem) {
-  .topbar > .inner > .lang { margin-left: 0; order: 3; }
+@media (max-width: 67rem) {
+  .topbar > .inner { gap: .55rem 1rem; }
+  .topbar nav {
+    order: 3;
+    width: 100%;
+    gap: .35rem 1.15rem;
+    font-size: .88rem;
+  }
+}
+
+@media (max-width: 36rem) {
+  .topbar { position: static; }
+  .topbar nav { gap: .35rem 1rem; }
+  .topbar nav a { padding-block: .2rem; }
 }

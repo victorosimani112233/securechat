@@ -1,18 +1,151 @@
-*{box-sizing:border-box}
-body{margin:auto;padding:0 20px;max-width:880px;background:#f5f8ff;color:#122045;font:17px/1.6 system-ui,sans-serif}
-header,footer,nav,.brand{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
-header{padding:24px 0;justify-content:space-between}
-a{color:#134abe;text-underline-offset:4px}
-.brand{font-size:21px;font-weight:800;letter-spacing:1px;color:#0c1e49;text-decoration:none;gap:10px}
-.brand img{border-radius:11px}
-nav,footer{font-size:15px}
-[aria-current]{color:#102049;font-weight:700;text-decoration:none}
-section{padding:clamp(20px,5vw,46px);color:white;background:linear-gradient(135deg,#0d193c,#12398f);border-radius:24px;margin:12px 0 26px}
-h1{font-size:clamp(28px,5vw,42px);line-height:1.2;margin:0}
-.cta{display:inline-flex;flex-wrap:wrap;gap:2px 14px;padding:12px 18px;font-weight:650;color:#0e2656;background:#74ebff;border-radius:12px;text-decoration:none;overflow-wrap:anywhere;max-width:100%}
-.tip{font-size:15px;color:#d9ecff;margin-bottom:0}
-details{border-radius:16px;background:white;border:1px solid #dfe7fa;margin:12px 0}
-summary{font-weight:650;cursor:pointer;padding:18px 22px}
-details p{margin:0;padding:0 22px 22px}
-footer{padding:22px 0 40px}
-a:focus-visible,summary:focus-visible{outline:3px solid #ee9a17;outline-offset:3px}
+/* The header, palette, hero, button, type and footer come from style.css. */
+.support .lang a.de::before {
+  background-image: linear-gradient(#141414 33.33%, #d00 33.33% 66.66%, #ffce00 66.66%);
+}
+.support .lang a.ar::before { display: none; }
+.support .lang a.ar { font-size: .95rem; padding: .18rem .55rem; }
+.support .dochero > .inner {
+  display: flex;
+  gap: 2rem;
+  justify-content: space-between;
+  align-items: center;
+}
+.support .dochero h1 { max-width: 25ch; font-size: clamp(2.15rem, 4.5vw, 3.75rem); }
+.support .dochero .meta { font-size: clamp(1rem, 1.4vw, 1.16rem); color: #b6c4d8; }
+.support .meta a { color: #8cdfff; text-underline-offset: .21em; }
+
+/* Echo the incoming and outgoing bubbles from the home page. */
+.conversation {
+  position: relative;
+  font-size: clamp(.78rem, 1.35vw, 1.12rem);
+  flex: 0 0 13em;
+  height: 8.6em;
+  margin-inline-end: 9%;
+  user-select: none;
+  filter: drop-shadow(0 0 3em rgba(39, 130, 255, .36));
+}
+.conversation span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  line-height: 1;
+}
+.question {
+  inset: 0 auto auto 0;
+  width: 1.95em;
+  height: 1.55em;
+  font-size: 4.6em;
+  color: #081733;
+  border-radius: .54em .54em .54em .12em;
+  background: linear-gradient(140deg, var(--glow-a) 6%, #53b9fc 49%, var(--glow-b));
+  transform: rotate(-7deg);
+}
+.answer {
+  inset: auto 0 0 auto;
+  width: 6.6em;
+  height: 4.4em;
+  background: linear-gradient(145deg, #324565, #13223d);
+  border: 1px solid #546a8a;
+  border-radius: 1.75em 1.75em .46em 1.75em;
+  transform: rotate(7deg);
+  box-shadow: 0 1em 2em #02081960;
+}
+.answer i {
+  width: .56em;
+  height: .56em;
+  border-radius: 50%;
+  color: #cdf6ff;
+  background: currentColor;
+  box-shadow: -1.17em 0, 1.17em 0;
+}
+.help > .inner {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(19rem, 32%);
+  gap: clamp(2rem, 6.5vw, 7rem);
+  padding-block: clamp(2.4rem, 4.8vw, 4.25rem);
+}
+.help .docbody { max-width: none; }
+.help .docbody h2 { margin-bottom: 1.35rem; }
+.help details { border-bottom: 1px solid var(--rule); }
+.help summary {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: clamp(.75rem, 1.6vw, 1.25rem);
+  padding-block: 1.24rem;
+  font-size: clamp(1rem, 1.35vw, 1.12rem);
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -.012em;
+  list-style: none;
+  cursor: pointer;
+}
+.help summary::-webkit-details-marker { display: none; }
+.help summary svg { color: var(--accent); }
+.help summary::after {
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  background:
+    linear-gradient(currentColor 0 0) center / 100% 2px no-repeat,
+    linear-gradient(currentColor 0 0) center / 2px 100% no-repeat;
+  color: var(--ink-soft);
+}
+.help details[open] summary::after { background-size: 100% 2px, 0 0; }
+.help summary:hover, .help details[open] summary { color: var(--accent); }
+.help details p {
+  margin: -.25rem 0 1.4rem;
+  padding-inline: calc(24px + clamp(.75rem, 1.6vw, 1.25rem)) 1.5rem;
+  max-width: 71ch;
+}
+.help details a { text-underline-offset: .2em; }
+#contact {
+  min-width: 0;
+  padding: clamp(1.35rem, 2.4vw, 2.1rem);
+  border-radius: 1.35rem;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  scroll-margin-top: 9rem;
+}
+#contact h2 {
+  margin: 0 0 .75rem;
+  padding: 0;
+  border: 0;
+  font-size: 1.4rem;
+  letter-spacing: -.025em;
+}
+#contact .cta {
+  margin-block: .5rem 1.5rem;
+  max-width: 100%;
+  padding: .78rem 1.28rem;
+  overflow-wrap: anywhere;
+}
+#contact svg { flex: none; width: 1.2rem; height: 1.2rem; }
+#contact .tip {
+  display: flex;
+  gap: .65rem;
+  margin: 0;
+  border-top: 1px solid var(--rule);
+  padding-top: 1.15rem;
+  font-size: .9rem;
+  line-height: 1.55;
+}
+#contact .tip svg { margin-top: .06rem; }
+.support:dir(rtl) .docbody h2 { padding: 0 .95rem 0 0; }
+.support:dir(rtl) .docbody h2::before { right: 0; left: auto; }
+.support:dir(rtl) :is(.eyebrow, h1, h2, summary) { letter-spacing: normal; line-height: 1.45; }
+.support:dir(rtl) .eyebrow { font-size: .95rem; }
+@media (max-width: 50rem) {
+  .conversation { display: none; }
+  .help > .inner { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 31rem) {
+  .support .lang { gap: .15rem; }
+  .support .lang a { padding-inline: .44rem; }
+  .support .lang a::before { display: none; }
+  .help details p { padding-inline: 0; }
+  #contact { scroll-margin-top: 1rem; }
+  #contact .cta { padding-inline: .88rem; font-size: .94rem; }
+}

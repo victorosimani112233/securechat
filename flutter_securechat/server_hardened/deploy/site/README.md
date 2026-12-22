@@ -1,159 +1,85 @@
-# Elçim halka açık site — gizlilik, şartlar, hesap silme
+# Elçim web sitesi
 
-Her iki mağaza da erişilebilir bir **gizlilik politikası URL'si** şart koşuyor.
-Google Play ayrıca uygulama dışından erişilebilir bir **hesap silme URL'si**
-istiyor. Bu dizin o sayfaları ve dağıtım adımlarını içerir.
+Bu dizin `elcim.com.tr` ve `www.elcim.com.tr` için statik web sayfalarını içerir.
+Ana sayfa ve belgeler Türkçe ve İngilizce, destek sayfaları ayrıca Almanca ve
+Arapça sunulur. Tüm sayfalar `style.css` kullanır. `help.css` yalnız destek
+sayfalarının düzenini tamamlar. Harici betik, analiz aracı veya yazı tipi yoktur.
 
-## Dosyalar
+## 1. Kapsam
 
-| Dosya | Mağazadaki karşılığı |
+| Konum | İşlev |
 |---|---|
-| `index.html` | Listelemedeki web sitesi adresi |
-| `privacy.html` | Play: *Gizlilik politikası* · App Store: *Privacy Policy URL* |
-| `delete-account.html` | Play: *Hesap silme URL'si* (zorunlu) |
-| `child-safety.html` | Play: *Çocuk güvenliği standartları* (sosyal/iletişim uygulamalarına zorunlu) |
-| `terms.html` | App Store: *License Agreement / Terms* (opsiyonel ama istenir) |
-| `style.css` | Tek stil dosyası; harici istek yok |
-| `nginx-site.conf` | Yeni vhost — mevcut API vhost'una dokunmaz |
+| `/var/www/elcim` | Onaylanmış HTML, CSS ve PNG dosyaları |
+| `/etc/nginx/sites-available/elcim-site` | `nginx-site.conf` dosyasının canlı karşılığı |
+| `/var/www/certbot` | Yalnız HTTP-01 doğrulaması için ayrılmış kök |
+| `/etc/nginx/sites-available/securechat` | Mobil istemcinin ayrı API sanal sunucusu. Site güncellemesinde değiştirmeyin. |
 
-Sayfalar bilerek **self-contained**: harici font, CDN, analytics veya izleyici
-yok. Bir gizlilik politikası sayfasının kendisi üçüncü tarafa istek atmamalı.
+Mobil istemci API sertifikasını anahtar özetiyle denetler. Site sertifikasını API’ye
+takmayın. Mevcut Nginx yapılandırmasında `elcim-site` dosyası `http` bağlamına
+bir kez dahil edilir. İstek sayacı ve Allow başlığı eşlemesi bu bağlamda tanımlanır.
 
-## Yayından önce doldurulması zorunlu alanlar
+## 2. Güncelleme ve geri dönüş
 
-Sayfalarda `<mark>` ile işaretli her yer bir hukuki beyandır ve tahminle
-yazılamaz. Mağaza incelemesine girmeden önce doldurun ve sarı uyarı
-kutularını (`<div class="fill">`) silin:
+1. Canlı dosya listesini ve içerik özetlerini alın. Mevcut siteyi, izinleri ve
+   Nginx dosyasını web kökü dışında yalnız yetkili kullanıcıların erişebileceği
+   bir dizine yedekleyin. Arşivin açılabildiğini kontrol edin.
+2. Mevcut onaylı belgeleri temel alarak ayrı bir dizinde yeni sürümü hazırlayın.
+   Yalnız yayınlanacak HTML, CSS ve PNG dosyalarını koyun. Bu README, Nginx
+   ayarları, taslaklar, inceleme hesapları ve arşivler kamuya açılmaz.
+   Hukuki metinleri yayımlamadan önce veri sorumlusu, iletişim bilgileri,
+   süreler ve aktarım dayanaklarını doğrulatın. Mağaza paketindeki politika
+   taslakları canlı siteden farklı olabilir.
+3. Dizinler `root:root 0755`, dosyalar `root:root 0644` olmalı. Yeni sürümü
+   hazırlarken `www-data` kullanıcısına yazma yetkisi vermeyin. Sembolik
+   bağlantılar izlenmez. Yayımlanacak yeni bir dosya türü veya adres varsa
+   önce Nginx izin listesini ve ilgili testi güncelleyin.
+4. Nginx ayarı değiştiyse önce yalıtılmış bir örnekte test edin. Yeni sürüm ve
+   ayarlar hazır olduğunda canlı yapılandırmayı `nginx -t` ile denetleyin.
+   İçerik dizinini aynı dosya sisteminde atomik olarak değiştirin. Ayarlar
+   değiştiğinde `systemctl reload nginx` kullanın. Uygulama servisini yeniden
+   başlatmak gerekmez.
+5. Flutter proje dizininde `python3 tool/verify_public_site.py` çalıştırın.
+   Destek bağlantıları, HTML ve CSS türleri, güvenlik başlıkları, yönlendirme
+   ve sertifika doğrulaması geçmelidir. API sağlık kontrolünü de ayrıca yapın.
+   Sorun varsa yedekteki site ve yapılandırmayı geri alın, `nginx -t` sonrası
+   Nginx ayarlarını yeniden yükleyin.
 
-- Veri sorumlusunun adı / unvanı ve adresi
-- İletişim e-posta adresi (hesap silme talepleri buraya gelecek)
-- `child-safety.html` içindeki çocuk güvenliği iletişim kişisinin adı ve e-postası
-- `privacy.html` içindeki yurt dışı aktarım dayanağı (KVKK md. 9; Google,
-  Apple ve Brevo için standart sözleşme bildirimi yapıldıysa o yazılır)
-- Yürürlük ve son güncelleme tarihleri
-- `terms.html` içindeki uygulanacak hukuk, yetkili mahkeme ve ücret maddesi
+## 3. Güvenlik ve süreklilik
 
-`terms.html` bir şablondur, hukuki görüş değildir. Sorumluluk sınırı,
-uygulanacak hukuk ve uyuşmazlık çözümü maddelerini bir avukata gözden
-geçirtin.
+- Site yalnız GET ve HEAD istekleri alır. CSS ve görseller yereldir. Dil
+  bayraklarının CSS içinde gömülü olabilmesi için yalnız resimlerde veri
+  adreslerine izin verilir. Kamera, mikrofon, ekran paylaşımı ve konum gibi
+  özellikler web belgelerinde kapalıdır. Bu ayar mobil uygulamayı kapsamaz.
+- Statik dosya isteklerinde IP başına saniyede ortalama 15 istek ve ani
+  yükler için ek 60 istek payı var. Aşımda 429 döner. Ortak mobil ağlarda
+  kullanıcılar aynı IP’yi paylaşabilir. Gerçek kullanıcılarda 429 görülürse
+  eşiği yeniden değerlendirin. Trafik kaydı kapalıdır.
+- HTTPS ana ve www alanlarını kapsar. Mevcut HSTS alt alanlara da uygulanır.
+  Yeni alt alanları açmadan önce sertifikalarını hazırlayın. Certbot
+  `webroot` yöntemi kullanır. İki alanın
+  `/.well-known/acme-challenge/` yolu ayrı kökte kalmalıdır. Yenileme
+  zamanlayıcısını, sertifika tarihini ve yenilemenin ardından Nginx
+  yapılandırmasını yükleyen kancayı kontrol edin.
+- E-posta, SPF, DKIM ve DMARC kayıtları web dağıtımından bağımsızdır.
+  Rapor adreslerinin ekip denetiminde olduğunu DNS yöneticisi doğrulamalıdır.
+- Başvuru kaynakları [OWASP HTTP Headers](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html),
+  [Nginx istek sınırlama](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html)
+  ve [tarayıcı izinleri](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Permissions-Policy).
 
-## 1. DNS
+## 4. Mağaza adresleri
 
-Alan adı Cloudflare'de (`phoenix/ian.ns.cloudflare.com`). Şu an apex
-Namecheap park sayfasına bakıyor (`162.255.119.54`), `www` de parking CNAME'i.
-
-| Ad | Tip | Değer | Proxy |
-|---|---|---|---|
-| `tereaiqos.online` | A | `185.22.184.114` | **DNS only (gri bulut)** |
-| `www` | CNAME | `tereaiqos.online` | **DNS only (gri bulut)** |
-
-Mevcut `mail`, `r.mail`, `img.mail`, `brevo1/2._domainkey`, SPF ve DMARC
-kayıtlarına **dokunmayın** — e-posta gönderimi onlara bağlı.
-
-### Neden DNS-only
-
-Turuncu bulut (Cloudflare proxy) TLS'i Cloudflare'de sonlandırır. Site için
-bu zararsız olurdu, ama aynı hatayı API hostunda yapmak **sertifika
-pinlemesini kırar**: uygulama sunucunun SPKI parmak izini gömülü tutuyor,
-Cloudflare'in sertifikası eşleşmez ve sahadaki her kurulum bağlanamaz.
-Alışkanlığı baştan doğru kurmak için site de DNS-only bırakılıyor.
-
-### DMARC kaydı kontrol edin
-
-Canlı `_dmarc` kaydı, Brevo'nun verdiği değerden farklı:
-
-```
-canlida:  v=DMARC1; p=none; rua=mailto:victorosim587@gmail.com; adkim=s; aspf=s; pct=100
-```
-
-`rua` adresi size ait değil — DMARC toplu raporları (gönderen kaynaklarınız ve
-hacimleriniz) o adrese gidiyor. Kendi adresinizle değiştirin.
-
-## 2. Dosyaları yükleyin
-
-```bash
-ssh root@185.22.184.114 'mkdir -p /var/www/elcim /var/www/certbot'
-scp index.html privacy.html terms.html delete-account.html child-safety.html style.css \
-    root@185.22.184.114:/var/www/elcim/
-ssh root@185.22.184.114 'chown -R www-data:www-data /var/www/elcim && chmod -R 644 /var/www/elcim/* && chmod 755 /var/www/elcim'
-```
-
-## 3. nginx vhost
-
-```bash
-scp nginx-site.conf root@185.22.184.114:/etc/nginx/sites-available/elcim-site
-ssh root@185.22.184.114 'ln -sf /etc/nginx/sites-available/elcim-site /etc/nginx/sites-enabled/elcim-site'
-```
-
-**Sertifika gelmeden `nginx -t` başarısız olur**, çünkü 443 bloğu henüz
-olmayan bir `fullchain.pem` dosyasına bakıyor. Sırayı şöyle yürütün:
-
-1. 443 bloğunu geçici olarak yorumlayın, yalnızca 80 bloğu aktif kalsın.
-2. `nginx -t && systemctl reload nginx`
-3. Sertifikayı alın (adım 4).
-4. 443 bloğunun yorumunu kaldırın, tekrar `nginx -t && systemctl reload nginx`.
-
-## 4. Let's Encrypt sertifikası
-
-```bash
-ssh root@185.22.184.114 '
-  apt-get update && apt-get install -y certbot
-  certbot certonly --webroot -w /var/www/certbot \
-    -d tereaiqos.online -d www.tereaiqos.online \
-    --agree-tos -m ADRESINIZ@tereaiqos.online --no-eff-email
-'
-```
-
-Yenileme certbot'un systemd timer'ı ile otomatik. Yenileme sonrası nginx'in
-yeni sertifikayı alması için deploy hook ekleyin:
-
-```bash
-ssh root@185.22.184.114 '
-  mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-  printf "#!/bin/sh\nsystemctl reload nginx\n" > /etc/letsencrypt/renewal-hooks/deploy/nginx-reload
-  chmod +x /etc/letsencrypt/renewal-hooks/deploy/nginx-reload
-'
-```
-
-### API hostuna geçerken dikkat
-
-Daha sonra `api.tereaiqos.online` için sertifika alıp uygulamayı IP yerine
-hostname'e pinlemek isteyeceksiniz. Let's Encrypt varsayılan olarak her
-yenilemede **yeni anahtar** üretir ve bu, SPKI pinlemesini 90 günde bir
-kırar. O geçişte `--reuse-key` zorunludur:
-
-```bash
-certbot certonly --reuse-key -d api.tereaiqos.online ...
-```
-
-Ayrıca gerçek bir **yedek pin** üretin: henüz dağıtılmamış ikinci bir anahtar
-çiftinin SPKI özeti. Şu anda uygulamadaki iki pin aynı değer, yani sunucu
-anahtarı değişirse her kurulum tuğlaya döner.
-
-## 5. Doğrulama
-
-```bash
-curl -sI https://tereaiqos.online/privacy | head -3
-curl -s  https://tereaiqos.online/health
-curl -sI https://tereaiqos.online/ | grep -i strict-transport
-# Pinlenen API vhost'u bozulmadi mi:
-curl -skI https://185.22.184.114/health -H 'Host: 185.22.184.114' | head -2
-```
-
-Son komut önemli: site vhost'unu eklemek mevcut API vhost'unu etkilememeli.
-
-## 6. Mağaza konsollarına girilecek adresler
-
-| Alan | Değer |
+| Alan | Adres |
 |---|---|
-| Play — Gizlilik politikası | `https://tereaiqos.online/privacy` |
-| Play — Hesap silme URL'si | `https://tereaiqos.online/delete-account` |
-| Play — Çocuk güvenliği standartları | `https://tereaiqos.online/child-safety` |
-| App Store — Privacy Policy URL | `https://tereaiqos.online/privacy` |
-| App Store — Support URL | `https://tereaiqos.online/` |
-| Her ikisi — Web sitesi | `https://tereaiqos.online/` |
+| Web sitesi | https://elcim.com.tr/ |
+| Destek | https://elcim.com.tr/support |
+| İngilizce destek | https://elcim.com.tr/en/support |
+| Almanca destek | https://elcim.com.tr/de/support |
+| Arapça destek | https://elcim.com.tr/ar/support |
+| Gizlilik | https://elcim.com.tr/privacy |
+| Hesap silme | https://elcim.com.tr/delete-account |
+| Çocuk güvenliği | https://elcim.com.tr/child-safety |
 
-## 7. Play Data Safety formu — politikayla tutarlı olması gerekenler
+## 5. Play Data Safety formu — politikayla tutarlı olması gerekenler
 
 Form ile politika çelişirse ret gelir. Koddan doğrulanmış karşılıklar:
 

@@ -52,4 +52,4 @@ Kaynak rapor `qa/gercek_hayat/RAPOR.md` daha eski bir koşuya aittir. Bu çalı�
 - İngilizce ve Almanca tekil, Arapça sayı kuralları düzeltildi. TR, EN, DE, AR süreleri için ayrı test eklendi.
 - Dört dilde görsel setler örnek veriler ve gerçek Flutter bileşenleriyle üretildi. İmzalı uygulamanın görünümüyle son karşılaştırma yapılmalı.
 - iOS hedefi iPhone olarak ayarlandı, 1.0.80 için 90 numarası seçildi. Son yüklenen build numarası App Store Connect’te doğrulanmalı. Android sürüm numarası değişmedi.
-- Yalnız destek sayfaları ve ana sayfa yardım bağlantıları canlıya alındı. Yeni politika metinleri onay bekliyor. İnceleme girişi açılmadı, Apple’a yükleme yapılmadı.
+- Destek sayfaları, ortak gezinme ve web sitesine özel Nginx güvenlik ayarları canlıya alındı. Yeni politika metinleri onay bekliyor. İnceleme girişi açılmadı, Apple’a yükleme yapılmadı.

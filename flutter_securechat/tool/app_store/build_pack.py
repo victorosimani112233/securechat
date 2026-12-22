@@ -116,6 +116,16 @@ class Links(HTMLParser):
 
 
 def verify_links():
+    # Policy drafts need owner approval. Only the support pages and shared
+    # assets are expected to match the deployment sources byte for byte.
+    site = PROJECT / "server_hardened/deploy/site"
+    shared = ["style.css", "help.css", "logo.png", "logo-32.png"]
+    for data in META.values():
+        path = urlparse(data["fields"]["support_url"]).path.lstrip("/")
+        shared.append(path + ".html")
+    for name in shared:
+        require((site / name).read_bytes() == (PACK / "05_Web/site" / name).read_bytes(),
+                f"Website and store pack differ: {name}")
     for path in PACK.rglob("*.html"):
         Links(path).feed(path.read_text(encoding="utf-8"))
     for path in PACK.rglob("*.md"):
