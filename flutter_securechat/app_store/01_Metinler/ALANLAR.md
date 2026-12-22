@@ -17,7 +17,7 @@ Mevcut TestFlight uygulama kaydını kullanın. Aynı paket kimliği için ikinc
 | Keywords | `keywords.txt` tek satır. Dosya sonundaki satır sonunu kopyalamayın. |
 | Support URL | Her dildeki `support_url.txt` adresi 22 Aralık’ta HTTPS ile kontrol edildi. Dördü de 200 döndü. |
 | Marketing URL | İsteğe bağlı. Şimdilik boş. Mevcut site yayından önce “yakında” diyor. Yayın sonrası gerçek mağaza bağlantısıyla güncelleyin. |
-| App Privacy → Privacy Policy URL | `privacy_url.txt`. Almanca ve Arapça için İngilizce sayfaya yönlendirme seçildi. |
+| App Privacy → Privacy Policy URL | `privacy_url.txt`. Her dil için o dildeki gizlilik sayfasını kullanın. |
 | User Privacy Choices URL | İsteğe bağlı. Ayrı bir tercih yönetim sayfası teyit edilmedi. |
 | Copyright | İlk hak edinme yılı, bir boşluk ve gerçek hak sahibinin tam yasal adı. © işaretini Apple ekler. |
 | Routing App Coverage File | Navigasyon hizmeti yok. Boş bırakın. |
@@ -30,11 +30,11 @@ Mevcut TestFlight uygulama kaydını kullanın. Aynı paket kimliği için ikinc
 
 ## Dil eşlemesi
 
-| App Store Connect | Metin klasörü | Görsel klasörü | Destek sayfası |
-|---|---|---|---|
-| Turkish | tr-TR | tr | /support |
-| English (U.S.) | en-US | en | /en/support |
-| German | de-DE | de | /de/support |
-| Arabic | ar-SA | ar | /ar/support |
+| App Store Connect | Metin klasörü | Görsel klasörü | Destek sayfası | Gizlilik sayfası |
+|---|---|---|---|---|
+| Turkish | tr-TR | tr | /support | /privacy |
+| English (U.S.) | en-US | en | /en/support | /en/privacy |
+| German | de-DE | de | /de/support | /de/privacy |
+| Arabic | ar-SA | ar | /ar/support | /ar/privacy |
 
 Klasör adları paket içindir. `metadata.json` toplu okuma ve yerel kontrol içindir. Bu dosya App Store Connect'e tek başına yüklenemez. Uygulama adı ve alt başlık en fazla 30, tanıtım 170, açıklama 4.000 karakter. Anahtar kelimeler en fazla 100 UTF-8 baytı. [Apple alanları](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) ve [mağaza dilleri](https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations/).

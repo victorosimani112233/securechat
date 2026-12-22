@@ -1,8 +1,9 @@
 # Elçim web sitesi
 
 Bu dizin `elcim.com.tr` ve `www.elcim.com.tr` için statik web sayfalarını içerir.
-Ana sayfa ve belgeler Türkçe ve İngilizce, destek sayfaları ayrıca Almanca ve
-Arapça sunulur. Tüm sayfalar `style.css` kullanır. `help.css` yalnız destek
+Altı sayfanın tamamı Türkçe, İngilizce, Almanca ve Arapça sunulur.
+Dil menüsü aynı sayfada kalır. Arapça sayfalar sağdan sola okunur.
+Tüm sayfalar `style.css` kullanır. `help.css` yalnız destek
 sayfalarının düzenini tamamlar. Harici betik, analiz aracı veya yazı tipi yoktur.
 
 ## 1. Kapsam
@@ -39,7 +40,7 @@ bir kez dahil edilir. İstek sayacı ve Allow başlığı eşlemesi bu bağlamda
    değiştiğinde `systemctl reload nginx` kullanın. Uygulama servisini yeniden
    başlatmak gerekmez.
 5. Flutter proje dizininde `python3 tool/verify_public_site.py` çalıştırın.
-   Destek bağlantıları, HTML ve CSS türleri, güvenlik başlıkları, yönlendirme
+   Dil geçişleri, kısa adresler, HTML ve CSS türleri, güvenlik başlıkları, yönlendirme
    ve sertifika doğrulaması geçmelidir. API sağlık kontrolünü de ayrıca yapın.
    Sorun varsa yedekteki site ve yapılandırmayı geri alın, `nginx -t` sonrası
    Nginx ayarlarını yeniden yükleyin.
@@ -68,16 +69,17 @@ bir kez dahil edilir. İstek sayacı ve Allow başlığı eşlemesi bu bağlamda
 
 ## 4. Mağaza adresleri
 
-| Alan | Adres |
-|---|---|
-| Web sitesi | https://elcim.com.tr/ |
-| Destek | https://elcim.com.tr/support |
-| İngilizce destek | https://elcim.com.tr/en/support |
-| Almanca destek | https://elcim.com.tr/de/support |
-| Arapça destek | https://elcim.com.tr/ar/support |
-| Gizlilik | https://elcim.com.tr/privacy |
-| Hesap silme | https://elcim.com.tr/delete-account |
-| Çocuk güvenliği | https://elcim.com.tr/child-safety |
+| Dil | Ana sayfa | Destek | Gizlilik |
+|---|---|---|---|
+| Türkçe | https://elcim.com.tr/ | https://elcim.com.tr/support | https://elcim.com.tr/privacy |
+| İngilizce | https://elcim.com.tr/en/ | https://elcim.com.tr/en/support | https://elcim.com.tr/en/privacy |
+| Almanca | https://elcim.com.tr/de/ | https://elcim.com.tr/de/support | https://elcim.com.tr/de/privacy |
+| Arapça | https://elcim.com.tr/ar/ | https://elcim.com.tr/ar/support | https://elcim.com.tr/ar/privacy |
+
+Her dilin kendi dizininde ayrıca `terms`, `delete-account` ve `child-safety` sayfaları vardır.
+Bağlantılar hem uzantısız hem de `.html` ile çalışır. Hukuki belgeleri değiştirirken
+dört çeviriyi birlikte gözden geçirin. Sistem arama geçmişiyle ilgili güncel
+açıklamalar onaylanana kadar gizlilik ve hesap silme sayfalarında canlı metinler korunur.
 
 ## 5. Play Data Safety formu — politikayla tutarlı olması gerekenler
 

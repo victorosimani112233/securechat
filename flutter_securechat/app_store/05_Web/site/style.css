@@ -184,7 +184,7 @@ li { margin-bottom: 0.4rem; }
 strong { color: var(--ink); }
 a { color: var(--accent); }
 
-ul, ol { padding-left: 1.3rem; margin: 0 0 1rem; }
+ul, ol { padding-inline-start: 1.3rem; margin: 0 0 1rem; }
 
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
@@ -201,7 +201,7 @@ table { width: 100%; border-collapse: collapse; margin: 0 0 1.4rem; font-size: 0
 .scroll { overflow-x: auto; }
 
 th, td {
-  text-align: left;
+  text-align: start;
   vertical-align: top;
   padding: 0.6rem 0.7rem;
   border-bottom: 1px solid var(--rule);
@@ -234,7 +234,7 @@ mark {
 .callout {
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-left: 3px solid var(--accent-strong);
+  border-inline-start: 3px solid var(--accent-strong);
   border-radius: 0 4px 4px 0;
   padding: 1rem 1.1rem;
   margin: 0 0 1.4rem;
@@ -491,8 +491,8 @@ footer.site a { color: var(--ink-faint); }
 
 @media (min-width: 62rem) {
   .feature { grid-template-columns: 1fr 1fr; }
-  .feature-text { padding-left: var(--bleed); padding-right: clamp(2rem, 4vw, 4rem); }
-  .feature--flip .feature-text { order: 2; padding-left: clamp(2rem, 4vw, 4rem); padding-right: var(--bleed); }
+  .feature-text { padding-inline-start: var(--bleed); padding-inline-end: clamp(2rem, 4vw, 4rem); }
+  .feature--flip .feature-text { order: 2; padding-inline-start: clamp(2rem, 4vw, 4rem); padding-inline-end: var(--bleed); }
   .feature--flip .feature-media { order: 1; }
   .feature-media { min-height: 32rem; }
 }
@@ -515,7 +515,7 @@ footer.site a { color: var(--ink-faint); }
 
 .pointlist li {
   margin: 0;
-  padding-left: 1.75rem;
+  padding-inline-start: 1.75rem;
   position: relative;
   color: var(--ink-soft);
   font-size: 0.98rem;
@@ -524,7 +524,7 @@ footer.site a { color: var(--ink-faint); }
 .pointlist li::before {
   content: "";
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 0.55em;
   width: 1.05rem;
   height: 2px;
@@ -592,8 +592,8 @@ footer.site a { color: var(--ink-faint); }
 
 .msg { max-width: 80%; padding: 0.55rem 0.7rem 0.4rem; border-radius: 14px; font-size: 0.86rem; line-height: 1.45; }
 .msg time { display: block; margin-top: 0.2rem; font-size: 0.64rem; opacity: .75; }
-.msg.them { align-self: flex-start; background: rgba(255, 255, 255, .055); border: 1px solid rgba(255, 255, 255, .07); border-bottom-left-radius: 4px; color: #DDE5EE; }
-.msg.me { align-self: flex-end; background: linear-gradient(135deg, var(--glow-a), var(--glow-b)); border-bottom-right-radius: 4px; color: #F2F8FF; }
+.msg.them { align-self: flex-start; background: rgba(255, 255, 255, .055); border: 1px solid rgba(255, 255, 255, .07); border-end-start-radius: 4px; color: #DDE5EE; }
+.msg.me { align-self: flex-end; background: linear-gradient(135deg, var(--glow-a), var(--glow-b)); border-end-end-radius: 4px; color: #F2F8FF; }
 
 .composer {
   flex: none;
@@ -611,7 +611,7 @@ footer.site a { color: var(--ink-faint); }
 
 .composer::after {
   content: "";
-  margin-left: auto;
+  margin-inline-start: auto;
   width: 1.5rem;
   height: 1.5rem;
   border-radius: 50%;
@@ -646,7 +646,7 @@ footer.site a { color: var(--ink-faint); }
 .row .avatar.c { background: linear-gradient(135deg, #ffb86b, #e0702a); }
 .row b { color: #E3EAF3; font-size: 0.84rem; font-weight: 600; display: block; }
 .row em { color: #7C8898; font-size: 0.74rem; font-style: normal; display: block; }
-.row .when { margin-left: auto; color: #6A7483; font-size: 0.68rem; flex: none; }
+.row .when { margin-inline-start: auto; color: #6A7483; font-size: 0.68rem; flex: none; }
 
 /* --- Kapanis ------------------------------------------------------------ */
 
@@ -796,7 +796,7 @@ footer.site a { color: var(--ink-faint); }
   display: block;
   padding: 0.5rem 0.75rem;
   border-radius: 8px;
-  border-left: 2px solid transparent;
+  border-inline-start: 2px solid transparent;
   color: var(--ink-soft);
   text-decoration: none;
   font-size: 0.95rem;
@@ -807,7 +807,7 @@ footer.site a { color: var(--ink-faint); }
 
 .docnav a[aria-current="page"] {
   background: var(--surface);
-  border-left-color: var(--accent-strong);
+  border-inline-start-color: var(--accent-strong);
   color: var(--ink);
   font-weight: 600;
 }
@@ -825,13 +825,13 @@ footer.site a { color: var(--ink-faint); }
   font-size: clamp(1.25rem, 2.2vw, 1.55rem);
   letter-spacing: -0.02em;
   position: relative;
-  padding-left: 0.95rem;
+  padding-inline-start: 0.95rem;
 }
 
 .docbody h2::before {
   content: "";
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 0.32em;
   bottom: 0.3em;
   width: 3px;
@@ -844,7 +844,7 @@ footer.site a { color: var(--ink-faint); }
 .docbody p, .docbody li { font-size: 1rem; }
 
 .docbody .callout {
-  border-left-width: 3px;
+  border-inline-start-width: 3px;
   border-radius: 10px;
   padding: 1.15rem 1.25rem;
 }
@@ -891,7 +891,7 @@ footer.site a { color: var(--ink-faint); }
    Dil secimi
 
    Bayraklar SVG data URI; CSP `img-src 'self' data:` buna izin veriyor ve
-   on sayfaya ayri ayri gomulmek yerine tek kuraldan geliyor. Emoji bayrak
+   her sayfaya ayri ayri gomulmek yerine tek kuraldan geliyor. Emoji bayrak
    kullanilmadi: Windows'ta harf ciftine dusuyor.
    ======================================================================= */
 
@@ -938,13 +938,20 @@ footer.site a { color: var(--ink-faint); }
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23012169'/%3E%3Cpath d='M0 0 30 20M30 0 0 20' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M0 0 30 20M30 0 0 20' stroke='%23C8102E' stroke-width='2'/%3E%3Cpath d='M15 0v20M0 10h30' stroke='%23fff' stroke-width='6'/%3E%3Cpath d='M15 0v20M0 10h30' stroke='%23C8102E' stroke-width='3.5'/%3E%3C/svg%3E");
 }
 
+.lang a.de::before {
+  background-image: linear-gradient(#141414 33.33%, #d00 33.33% 66.66%, #ffce00 66.66%);
+}
+.lang a.ar::before { display: none; }
+.lang a.ar { font-size: .95rem; padding: .18rem .55rem; }
+
 /* Keep the brand and language switch on the first row at narrow widths. */
 .topbar > .inner > .lang { margin-inline-start: auto; }
 .topbar nav a[aria-current="page"] { color: var(--ink); }
 .sitefoot p { margin: 0; }
 
-@media (max-width: 67rem) {
+@media (max-width: 72rem) {
   .topbar > .inner { gap: .55rem 1rem; }
+  .docnav { top: 7rem; }
   .topbar nav {
     order: 3;
     width: 100%;
@@ -958,3 +965,22 @@ footer.site a { color: var(--ink-faint); }
   .topbar nav { gap: .35rem 1rem; }
   .topbar nav a { padding-block: .2rem; }
 }
+
+@media (max-width: 31rem) {
+  .lang { gap: .15rem; }
+  .lang a { padding-inline: .44rem; }
+  .lang a::before { display: none; }
+}
+
+:lang(de):is(h1, h2, h3, p, li, th, td, summary, .msg, .docnav a) {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+html[lang="de"] .docbody .scroll table { min-width: 32rem; }
+html[dir="rtl"] .topbar > .inner > .lang { margin-inline: 0 auto; }
+html[dir="rtl"] :is(.eyebrow, h1, h2, h3, .claim p, .docnav > p, summary) {
+  letter-spacing: normal;
+  line-height: 1.45;
+}
+html[dir="rtl"] :is(.eyebrow, .docnav > p) { font-size: .95rem; }
+html[dir="rtl"] time { direction: ltr; unicode-bidi: isolate; }

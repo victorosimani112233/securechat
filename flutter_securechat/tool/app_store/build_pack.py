@@ -132,10 +132,13 @@ def verify_links():
         for target in re.findall(r'\]\(([^)]+)\)', path.read_text(encoding="utf-8")):
             if not urlparse(target).scheme:
                 require((path.parent / target).is_file(), (path, target))
-    for data in META.values():
+    for locale, data in META.items():
+        language = locale.split("-")[0]
+        prefix = "/" if language == "tr" else f"/{language}/"
         for key in ["support_url", "privacy_url"]:
             url = urlparse(data["fields"][key])
             require(url.scheme == "https" and url.netloc == "elcim.com.tr", key)
+            require(url.path == prefix + key.removesuffix("_url"), (locale, key, url.path))
             require((PACK / "05_Web/site" / (url.path.lstrip("/") + ".html")).is_file(), key)
     print("Local website and document references verified")
 

@@ -1,9 +1,13 @@
 """Check the published Elçim website with ordinary, read-only HTTPS requests."""
 from http.client import HTTPConnection, HTTPSConnection
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin
 
 SITE = Path(__file__).resolve().parents[1] / 'server_hardened/deploy/site'
 HOST = 'elcim.com.tr'
+PREFIXES = {'tr': '', 'en': 'en/', 'de': 'de/', 'ar': 'ar/'}
+PAGES = ('index', 'privacy', 'terms', 'child-safety', 'delete-account', 'support')
 HEADERS = {
     'Strict-Transport-Security': ('max-age=63072000',),
     'X-Content-Type-Options': ('nosniff',),
@@ -19,6 +23,38 @@ HEADERS = {
 }
 
 
+class LanguageMenu(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.language = None
+        self.direction = None
+        self.links = {}
+        self.active = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == 'html':
+            self.language = attributes.get('lang')
+            self.direction = attributes.get('dir', 'ltr')
+        if tag == 'a' and 'hreflang' in attributes:
+            code = attributes['hreflang']
+            self.links[code] = attributes['href']
+            if attributes.get('aria-current') == 'true':
+                self.active.append(code)
+
+
+def verify_language(body, path, language, page):
+    menu = LanguageMenu()
+    menu.feed(body.decode('utf-8'))
+    direction = 'rtl' if language == 'ar' else 'ltr'
+    if (menu.language, menu.direction, menu.active) != (language, direction, [language]):
+        raise RuntimeError(f'/{path} unexpected language, direction or active link')
+    expected = {code: f'/{prefix}{page}.html' for code, prefix in PREFIXES.items()}
+    actual = {code: urljoin('/' + path, href) for code, href in menu.links.items()}
+    if actual != expected:
+        raise RuntimeError(f'/{path} unexpected language links {actual}')
+
+
 def verify(host, path, mime, source=None):
     connection = HTTPSConnection(host, timeout=12)
     try:
@@ -31,8 +67,10 @@ def verify(host, path, mime, source=None):
             parts = value.split(',' if name == 'Permissions-Policy' else ';')
             if not set(required).issubset(part.strip() for part in parts):
                 raise RuntimeError(f'{host}/{path} unexpected {name}')
-        if source and response.read() != (SITE / source).read_bytes():
+        body = response.read()
+        if source and body != (SITE / source).read_bytes():
             raise RuntimeError(f'{host}/{path} differs from {source}')
+        return body
     finally:
         connection.close()
 
@@ -52,16 +90,22 @@ def main():
     for host in (HOST, 'www.' + HOST):
         redirect(host)
         verify(host, '', 'text/html')
-    for prefix in ('', 'en/'):
-        for page in ('index', 'privacy', 'terms', 'child-safety', 'delete-account'):
-            verify(HOST, prefix + page, 'text/html')
-    for prefix in ('', 'en/', 'de/', 'ar/'):
-        for suffix in ('support', 'support.html'):
-            verify(HOST, prefix + suffix, 'text/html', prefix + 'support.html')
+    for language, prefix in PREFIXES.items():
+        for page in PAGES:
+            path = prefix + page
+            source = path + '.html' if page == 'support' else None
+            body = verify(HOST, path, 'text/html', source)
+            verify_language(body, path, language, page)
+            aliases = [path + '.html']
+            if page == 'index':
+                aliases.append(prefix)
+            for alias in aliases:
+                if body != verify(HOST, alias, 'text/html'):
+                    raise RuntimeError(f'/{alias} differs from /{path}')
     for asset in ('style.css', 'help.css', 'logo.png', 'logo-32.png'):
         verify(HOST, asset, 'text/css' if asset.endswith('.css') else 'image/png', asset)
     verify(HOST, 'health', 'text/plain')
-    print('Public website OK: redirects, TLS, headers, pages and support assets.')
+    print('Public website OK: redirects, TLS, headers, pages, language links and assets.')
 
 
 if __name__ == '__main__':

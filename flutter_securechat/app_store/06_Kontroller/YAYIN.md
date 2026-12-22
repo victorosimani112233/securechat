@@ -3,7 +3,7 @@
 ## 1 · İncelemeden önce
 
 - [x] Grup üyeliği ve gönderim çakışması MSJ-06 ile diğer dokuz başarısız test yerel koşuda geçti. [Sonuçların kapsamı](PROJE.md) ayrıca kaydedildi.
-- [x] Dört destek adresi HTTPS üzerinden 200 döndü.
+- [x] Dört dildeki destek ve gizlilik adresleri HTTPS üzerinden 200 döndü.
 - [ ] Destek kutusuna erişim, bildirme ve moderasyon süreci denendi. Web gizlilik, koşullar, çocuk güvenliği ve hesap silme metinleri sahip tarafından onaylandı.
 - [ ] Hak sahibi, telif yılı, inceleme sorumlusu, Apple sözleşmeleri, satış bölgeleri ve DSA onaylandı. Yaş derecesi ve şifreleme sınıflandırması doğrulandı.
 - [ ] [İki özel inceleme hesabı](../03_Inceleme/HESAPLAR.md) oluşturuldu ve girişleri denendi.
