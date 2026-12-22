@@ -16,6 +16,8 @@ import 'package:flutter_securechat/src/services/signaling_service.dart';
 import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/support/server_time.dart';
+
 void main() {
   test(
     'ARA-10: alicinin saati sunucudan 90 saniye ilerideyken sifreli birebir arama teklifi calar',
@@ -84,6 +86,8 @@ void main() {
       final serverTimestamp = DateTime.now().subtract(
         const Duration(seconds: 90),
       );
+      // Model the authenticated Date header separately from the peer's timestamp.
+      useServerDate(serverTimestamp);
       const callId = 'aa10-11111111111111111111111111111111';
       final offerRef = incomingDirectCallLogId('alice', callId)!;
 
@@ -154,6 +158,7 @@ void main() {
       );
       addTearDown(bobManager.dispose);
 
+      useServerDate(DateTime.now().subtract(const Duration(seconds: 90)));
       const callId = 'bb10-22222222222222222222222222222222';
       final offerRef = incomingDirectCallLogId('alice', callId)!;
       bobSig.addIncoming(

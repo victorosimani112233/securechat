@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:meta/meta.dart';
 import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
+import '../core/delivery_clock.dart';
 import '../chat/message_reactions.dart';
 import '../core/signal_message.dart';
 import '../chat/message_search.dart';
@@ -77,7 +78,7 @@ class SecureChatDatabase {
   // The chat-list unread counter can also include a missed-call preview.
   // Count actual incoming message rows and separately tracked unseen calls.
   Map<String, int> badgeMessageCounts() {
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = DeliveryClock.now().millisecondsSinceEpoch;
     final rows = _store.query(
       "WITH unread AS (SELECT ${EncryptedRecordStore.messageConversationExpr} AS chat, count(*) AS n "
       "FROM records WHERE collection = 'messages' AND ${EncryptedRecordStore.badgeUnreadPredicate} "
@@ -868,9 +869,31 @@ class ConversationDao {
           manuallyUnread: false,
         );
         s.senderKeys.removeWhere((_, key) => key.groupId == groupId);
+        _revokeGroupSession(s, groupId);
       });
-  Future<void> updateGroupMembers(String groupId, String groupMembers) =>
-      _patch(groupId, (c) => c.copyWith(groupMembers: groupMembers));
+  Future<void> updateGroupMembers(
+    String groupId,
+    String groupMembers,
+  ) => _db._write((s) {
+    final previous = s.conversations[groupId];
+    if (previous == null) return;
+    final remaining = groupMembers.split(',').map((id) => id.trim()).toSet();
+    final removed = (previous.groupMembers ?? '')
+        .split(',')
+        .any((id) => id.trim().isNotEmpty && !remaining.contains(id.trim()));
+    // Persist revocation in the same writer transaction as the roster.
+    // A crash before the later control fanout must not revive the old session.
+    if (removed) _revokeGroupSession(s, groupId);
+    s.conversations[groupId] = previous.copyWith(groupMembers: groupMembers);
+  });
+
+  static void _revokeGroupSession(_StorageSnapshot state, String id) {
+    state.vodozemacGroupSessions.remove(id);
+    state.cryptoState.removeWhere(
+      (key, _) => key.startsWith('pending_sender_key_rotation:$id:'),
+    );
+  }
+
   Future<void> updateLastMessage(
     String peerId,
     String message,
@@ -1070,7 +1093,7 @@ class MessageDao {
         }
         result = IncomingMessageWrite.duplicate;
       } else if (message.expiresAt != null &&
-          message.expiresAt! <= DateTime.now().millisecondsSinceEpoch) {
+          message.expiresAt! <= DeliveryClock.now().millisecondsSinceEpoch) {
         // Commit the delivery marker without retaining expired content.
         result = IncomingMessageWrite.expired;
       } else {
@@ -1334,7 +1357,8 @@ class MessageDao {
               message.contentType != StorageMessageContentType.file &&
               message.contentType != StorageMessageContentType.voiceNote) ||
           (message.expiresAt != null &&
-              message.expiresAt! <= DateTime.now().millisecondsSinceEpoch) ||
+              message.expiresAt! <=
+                  DeliveryClock.now().millisecondsSinceEpoch) ||
           (message.isViewOnce && (message.isOutgoing || message.isViewed))) {
         return;
       }
@@ -1650,7 +1674,7 @@ class MessageDao {
               (!current.isPinned || current.pinnedAt != expectedPinnedAt))) {
         return;
       }
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = DeliveryClock.now().millisecondsSinceEpoch;
       if (isPinned &&
           (!_canPin(current, now) ||
               s.messages
@@ -1690,7 +1714,7 @@ class MessageDao {
               test: (m) =>
                   m.isPinned &&
                   m.pinnedAt != null &&
-                  _canPin(m, DateTime.now().millisecondsSinceEpoch),
+                  _canPin(m, DeliveryClock.now().millisecondsSinceEpoch),
             )
             .sortedBy((m) => -m.pinnedAt!)
             .firstOrNull,
@@ -1703,7 +1727,7 @@ class MessageDao {
               sqlWhere: _pinnedSql,
               test: (m) =>
                   m.isPinned &&
-                  _canPin(m, DateTime.now().millisecondsSinceEpoch),
+                  _canPin(m, DeliveryClock.now().millisecondsSinceEpoch),
             )
             .sortedBy((m) => -(m.pinnedAt ?? 0)),
       );
@@ -1741,7 +1765,7 @@ class MessageDao {
       !m.isViewOnce &&
       m.contentType != StorageMessageContentType.deleted &&
       (m.expiresAt == null ||
-          m.expiresAt! > DateTime.now().millisecondsSinceEpoch);
+          m.expiresAt! > DeliveryClock.now().millisecondsSinceEpoch);
   static bool _matchesSearch(MessageEntity m, String query) {
     final clean = query.trim().toLowerCase();
     return clean.isNotEmpty &&

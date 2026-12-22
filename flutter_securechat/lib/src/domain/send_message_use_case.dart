@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import '../core/delivery_clock.dart';
 import '../core/models.dart' show isPersonalNotes, personalNotesId;
 import 'dart:math';
 
@@ -89,7 +90,7 @@ class SendMessageUseCase {
     if (senderId == null || senderId.isEmpty) {
       throw StateError('Authenticated sender is required');
     }
-    final now = DateTime.now();
+    final now = DeliveryClock.now();
     final conversation = await _database.conversations.getById(
       request.conversationId,
     );
@@ -268,6 +269,12 @@ class SendMessageUseCase {
         if (recipients.isEmpty) {
           throw StateError('Group message has no recipient');
         }
+        await checkGroupRecipients(
+          _crypto,
+          request.conversationId,
+          senderId,
+          recipients,
+        );
         final routePlaintext = encodePrivateGroupRoute(
           groupId: request.conversationId,
           groupEnvelope: wireEnvelope,

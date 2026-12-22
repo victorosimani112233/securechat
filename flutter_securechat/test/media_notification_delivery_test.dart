@@ -38,6 +38,32 @@ void main() {
     return;
   }
 
+  test(
+    'a stale voice recipient list cannot publish a group key or file',
+    () async {
+      final f = await _Fixture.open(group: true, mode: 'normal');
+      addTearDown(f.close);
+      await f.senderDatabase.conversations.updateGroupMembers(
+        f.conversationId,
+        'alice',
+      );
+      final result = await f.outgoing.sendStream(
+        localUserId: 'alice',
+        recipientId: f.conversationId,
+        stream: Stream.value(_bytes),
+        fileSize: _bytes.length,
+        fileName: 'original-note.m4a',
+        mimeType: 'audio/mp4',
+        isGroup: true,
+        groupMembers: const ['alice', 'bob'],
+        caption: _voice.encode(),
+        originalMessageId: 'removed',
+      );
+      expect(result, isA<FileTransferFailure>());
+      expect(f.wire.sentMessages, isEmpty);
+    },
+  );
+
   for (final group in [false, true]) {
     final scope = group ? 'group' : 'direct';
     for (final mode in ['normal', 'muted', 'privacy', 'view-once']) {
@@ -337,18 +363,18 @@ class _Fixture {
       showNotificationContent: mode != 'privacy',
     );
     final conversationId = group ? 'private-group' : 'alice';
-    await database.conversations.insert(
-      ConversationEntity(
-        id: conversationId,
-        peerId: conversationId,
-        peerName: group ? 'Private group' : 'Alice',
-        peerPhone: '',
-        isGroup: group,
-        groupMembers: group ? 'alice,bob' : null,
-        groupAdmins: group ? 'alice' : null,
-        isMuted: mode == 'muted',
-      ),
+    final conversation = ConversationEntity(
+      id: conversationId,
+      peerId: conversationId,
+      peerName: group ? 'Private group' : 'Alice',
+      peerPhone: '',
+      isGroup: group,
+      groupMembers: group ? 'alice,bob' : null,
+      groupAdmins: group ? 'alice' : null,
+      isMuted: mode == 'muted',
     );
+    await database.conversations.insert(conversation);
+    if (group) await senderDatabase.conversations.insert(conversation);
     await database.contacts.insert(
       const ContactEntity(
         id: 'alice',

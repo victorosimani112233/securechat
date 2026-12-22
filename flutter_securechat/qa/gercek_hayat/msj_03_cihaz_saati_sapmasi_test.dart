@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter_securechat/src/core/delivery_clock.dart';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_securechat/src/background/background_scheduler.dart';
@@ -12,6 +13,8 @@ import 'package:flutter_securechat/src/services/signaling_service.dart';
 import 'package:flutter_securechat/src/storage/secure_chat_database.dart';
 import 'package:flutter_securechat/src/storage/storage_entities.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../test/support/server_time.dart';
 
 class _NoopScheduler extends Fake implements BackgroundScheduler {
   @override
@@ -55,6 +58,7 @@ void main() {
       // yani gercek sunucu zamani `serverNow = deviceNow + 1 gun`.
       final deviceNow = DateTime.now();
       final serverNow = deviceNow.add(const Duration(days: 1));
+      useServerDate(serverNow);
 
       await database.conversations.insert(
         const ConversationEntity(
@@ -120,6 +124,7 @@ void main() {
       // gercek sunucu zamani `serverNow = deviceNow - 1 gun`.
       final deviceNow = DateTime.now();
       final serverNow = deviceNow.subtract(const Duration(days: 1));
+      useServerDate(serverNow);
       // Karsi taraf 1 saatlik kaybolan mesaj gonderdi: gercek zamanda 1 saat omru var.
       final trueExpiry = serverNow.add(const Duration(hours: 1));
 
@@ -179,7 +184,7 @@ void main() {
         signaling: signaling,
         session: session,
         scheduler: _NoopScheduler(),
-        now: () => deviceClock,
+        now: DeliveryClock(wallTime: () => deviceClock).read,
       );
 
       // 10:00'da 12:00 icin (2 saat sonraya) plan olusturulur.

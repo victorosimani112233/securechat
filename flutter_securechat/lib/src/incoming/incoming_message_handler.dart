@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 
+import '../core/delivery_clock.dart';
 import '../chat/conversation_preview.dart';
 import '../crypto/incoming_delivery.dart';
 import '../chat/disappearing_timer_notice.dart';
@@ -61,7 +62,8 @@ class IncomingMessageEvent {
   final String? customSound;
   final int? expiresAt;
   bool get expired =>
-      expiresAt != null && expiresAt! <= DateTime.now().millisecondsSinceEpoch;
+      expiresAt != null &&
+      expiresAt! <= DeliveryClock.now().millisecondsSinceEpoch;
 }
 
 /// Cozulmus bir cagri medya anahtarini cagri yoneticisine ulastiran sinir.
@@ -563,6 +565,15 @@ class IncomingMessageHandler {
         signal.soundTag == null &&
         signal.deliveryToken == null &&
         signal.deliveryId == null;
+    final legacy =
+        error is FormatException &&
+        !silentControl &&
+        _legacyEnvelope.hasMatch(signal.envelope) &&
+        _senderAllowed(
+          await _database.conversations.getById(conversationId),
+          signal.senderId,
+        ) &&
+        !await _blockList.isBlocked(signal.senderId);
     if (!silentControl) await _onUndecryptableMessage?.call(conversationId);
     if (!_closed && !_operations.isClosed) {
       _operations.run(
@@ -570,8 +581,14 @@ class IncomingMessageHandler {
         Future<void>.error(error, stackTrace),
       );
     }
-    if (error is! SignalSessionUnusableException) return;
-    final peerId = error.peerId;
+    final String peerId;
+    if (error is SignalSessionUnusableException) {
+      peerId = error.peerId;
+    } else if (legacy) {
+      peerId = signal.senderId;
+    } else {
+      return;
+    }
     final localUserId = _session.userId;
     if (localUserId == null || peerId == localUserId) return;
     // Ayni anda gelen bir yigin eski cerceve her biri icin yeni oturum
@@ -625,6 +642,12 @@ class IncomingMessageHandler {
     );
   }
 
+  // Only legacy Signal transports from known conversations can request
+  // migration. Arbitrary malformed frames must not trigger a new session.
+  static final _legacyEnvelope = RegExp(
+    r'^(?:E2EE:v1:SIGNAL_(?:PREKEY|MESSAGE):|GROUPSK:v2:[A-Za-z0-9_-]{43}:)[A-Za-z0-9+/_-]+={0,2}$',
+  );
+
   /// Ayni peer icin iki oturum onarimi arasindaki en kisa sure.
   static const sessionResetInterval = Duration(minutes: 1);
   final _sessionResetSentAt = <String, DateTime>{};
@@ -654,7 +677,7 @@ class IncomingMessageHandler {
   static const peerClockTolerance = Duration(minutes: 5);
 
   int _boundedTimestamp(DateTime peerTimestamp) {
-    final now = DateTime.now();
+    final now = DeliveryClock.now();
     final ceiling = now.add(peerClockTolerance);
     return peerTimestamp.isAfter(ceiling)
         ? now.millisecondsSinceEpoch
@@ -1092,7 +1115,7 @@ class IncomingMessageHandler {
       );
     }
     if (signal.durationMs > 0) {
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = DeliveryClock.now().millisecondsSinceEpoch;
       await _database.messages.applyRetroactiveExpiry(
         conversationId,
         signal.durationMs,

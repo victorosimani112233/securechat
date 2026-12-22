@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_securechat/src/core/delivery_clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_securechat/src/network/pinned_web_socket.dart';
 import 'package:flutter_securechat/src/network/tls_pinning.dart';
@@ -70,6 +71,8 @@ void main() {
         await request.response.close();
         return;
       }
+      // Dart's test HttpServer omits Date on a 101 upgrade. Production nginx adds it.
+      request.response.headers.date = DateTime.now().toUtc();
       final socket = await WebSocketTransformer.upgrade(request);
       if (immediateFrame.isNotEmpty) socket.add(immediateFrame);
       socket.listen(
@@ -83,6 +86,25 @@ void main() {
 
   PinnedWebSocketConnector connectorWith(List<String> pins) =>
       PinnedWebSocketConnector(TlsPinPolicy({'127.0.0.1': pins}));
+
+  test(
+    'verified upgrade synchronizes delivery time before first frame',
+    () async {
+      addTearDown(DeliveryClock.shared.reset);
+      DeliveryClock.shared.observeServerDate(
+        HttpDate.format(DateTime.now().subtract(const Duration(days: 1))),
+      );
+      final socket = await connectorWith([
+        correctPin,
+        _otherPin,
+      ]).connect(wsUri);
+      addTearDown(socket.close);
+      expect(
+        DeliveryClock.now().difference(DateTime.now()).inSeconds.abs(),
+        lessThan(3),
+      );
+    },
+  );
 
   test('dogru pin ile baglanti kurulur', () async {
     final socket = await connectorWith([

@@ -62,6 +62,7 @@ class AppLifecycleCoordinator {
     if (!connected) _presenceAnnounced = false;
     if (!reconnected || _disposed || !_foregroundRequested || !_foreground)
       return;
+    _retryKeyPublication();
     unawaited(
       _serialize(() async {
         // On plana gecis kendi bildirimini yapar; bu yalniz kendiliginden
@@ -219,9 +220,9 @@ class AppLifecycleCoordinator {
     try {
       await _serialize(() async {
         if (_disposed || (!_foreground && !_hasBackgroundActivity)) return;
-        await _signaling.onNetworkChanged(
-          isAvailable: _isSignalingTransportAvailable(snapshot),
-        );
+        final available = _isSignalingTransportAvailable(snapshot);
+        if (available) _retryKeyPublication();
+        await _signaling.onNetworkChanged(isAvailable: available);
       });
     } catch (error, stackTrace) {
       final handler = _onAsyncFailure;
@@ -359,7 +360,31 @@ class AppLifecycleCoordinator {
     }
   }
 
-  Future<void> _runPublishCryptoKeys() async {
+  Future<void>? _keyPublication;
+  int? _publicationEpoch;
+
+  void _retryKeyPublication() {
+    if (_disposed ||
+        !_foregroundRequested ||
+        !_foreground ||
+        !_session.isLoggedIn)
+      return;
+    unawaited(_runPublishCryptoKeys());
+  }
+
+  Future<void> _runPublishCryptoKeys() {
+    final current = _keyPublication;
+    if (current != null && _publicationEpoch == _session.sessionEpoch)
+      return current;
+    _publicationEpoch = _session.sessionEpoch;
+    final task = _publishKeys();
+    _keyPublication = task;
+    return task.whenComplete(() {
+      if (identical(_keyPublication, task)) _keyPublication = null;
+    });
+  }
+
+  Future<void> _publishKeys() async {
     final publish = _publishCryptoKeys;
     if (publish == null) return;
     try {
@@ -367,7 +392,11 @@ class AppLifecycleCoordinator {
     } catch (error, stackTrace) {
       // Yutulmaz. Anahtar yayini basarisizsa hesaba kimse mesaj
       // gonderemez; bunun sessiz kalmasi teshisi en pahali hata sinifi.
-      _onAsyncFailure?.call('publish-crypto-keys', error, stackTrace);
+      try {
+        await _onAsyncFailure?.call('publish-crypto-keys', error, stackTrace);
+      } catch (_) {
+        // A failed diagnostic sink must not stop reconnection.
+      }
     }
   }
 

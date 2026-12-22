@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_securechat/src/core/signal_message.dart';
 import 'package:flutter_securechat/src/media/call_manager.dart';
@@ -58,6 +59,43 @@ void main() {
     await native.dispose();
     await signaling.dispose();
     messenger.setMockMethodCallHandler(channel, null);
+  });
+
+  test('a confirmed encrypted offer keeps the full 60 second ring window', () {
+    fakeAsync((clock) {
+      final transport = _SealedOfferTransport()..setConnected(true);
+      final calls = CallManager(
+        session: SessionStore(userId: 'me', accessToken: 'test'),
+        signaling: transport,
+        media: _Media(),
+        iceServers: const StaticIceServerProvider([]),
+        callLogs: _CallLogs(),
+      );
+      calls.initiateCall(
+        peerId: 'peer',
+        peerName: 'Peer',
+        callType: CallType.voice,
+      );
+      clock.flushMicrotasks();
+      expect(transport.lastEncryptedOfferId, isNotNull);
+      clock.elapse(const Duration(seconds: 43));
+      transport.addIncoming(
+        CallControlSignal(
+          senderId: 'peer',
+          recipientId: 'me',
+          timestamp: DateTime.now(),
+          action: 'RINGING',
+        ),
+      );
+      clock.flushMicrotasks();
+      clock.elapse(const Duration(seconds: 16));
+      expect(calls.currentSession?.state, CallState.ringing);
+      clock.elapse(const Duration(seconds: 2));
+      expect(calls.currentSession?.state, isNot(CallState.ringing));
+      calls.dispose();
+      transport.dispose();
+      clock.flushMicrotasks();
+    });
   });
 
   test(
@@ -355,4 +393,11 @@ class _Media implements MediaEngine {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SealedOfferTransport extends InMemorySignalingService
+    implements EncryptedOfferStatus {
+  @override
+  String? get lastEncryptedOfferId =>
+      sentMessages.whereType<SdpOfferSignal>().lastOrNull?.callId;
 }

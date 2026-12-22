@@ -55,6 +55,8 @@ void main() {
           media: media,
           iceServers: _FakeIceServers(),
           callLogs: logs,
+          // Retain the terminal UI state long enough for the 59 s observation.
+          terminalVisibility: const Duration(minutes: 1),
         );
 
         final observedStates = <CallState>[];
@@ -102,9 +104,9 @@ void main() {
         async.flushMicrotasks();
 
         // Matris beklentisi (oneri): Arayan 60 saniye "caliyor" gormemeli;
-        // ya erken basarisiz bitmeli ya da duz `sdp_offer` yoluna dusmeli.
+        // erken bitmeli ve duz teklife dusmemeli.
         expect(
-          plaintextFallbackSent || stateAt59s == CallState.failed,
+          !plaintextFallbackSent && stateAt59s == CallState.failed,
           isTrue,
           reason:
               '59. saniyede durum=$stateAt59s, duz fallback=$plaintextFallbackSent, '

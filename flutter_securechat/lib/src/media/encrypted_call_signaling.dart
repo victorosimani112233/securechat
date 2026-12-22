@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/delivery_clock.dart';
 import '../chat/private_chat_control.dart';
 import '../core/signal_message.dart';
 import '../crypto/incoming_delivery.dart';
@@ -28,7 +29,11 @@ import 'peer_capabilities.dart';
 /// Grup aramasinda esler yonlendirme belirteciyle adreslenir ve bunlarin
 /// yetenek kaydi yoktur; grup SDP'leri duz kalir. Grup medyasi zaten
 /// cerceve duzeyinde ayrica sifrelidir.
-class EncryptedCallSignaling implements SignalingService {
+class EncryptedCallSignaling implements SignalingService, EncryptedOfferStatus {
+  @override
+  String? get lastEncryptedOfferId => _lastEncryptedOfferId;
+  String? _lastEncryptedOfferId;
+
   EncryptedCallSignaling({
     required SignalingService inner,
     required CryptoService crypto,
@@ -143,7 +148,10 @@ class EncryptedCallSignaling implements SignalingService {
       await _report('call-signal.encrypt', error, stackTrace);
       return false;
     }
-    return _inner.send(_sealed(message, envelope));
+    final sent = await _inner.send(_sealed(message, envelope));
+    if (sent && message is SdpOfferSignal)
+      _lastEncryptedOfferId = message.callId;
+    return sent;
   }
 
   static bool _isCallSignal(SignalMessage signal) =>
@@ -287,9 +295,11 @@ class EncryptedCallSignaling implements SignalingService {
       final ref = signal is SdpOfferSignal ? signal.offerRef : null;
       final replayable =
           ref != null && RegExp(r'^offer-[0-9a-f]{64}$').hasMatch(ref);
+      // Deliver authenticated stale offers to CallManager for an idempotent
+      // missed-call entry. Never reopen arbitrarily old replay payloads.
       if (replayable &&
-          DateTime.now().difference(signal.timestamp) >
-              const Duration(seconds: 60))
+          DeliveryClock.now().difference(signal.timestamp) >
+              const Duration(days: 15))
         return null;
       final plaintext = replayable && crypto is ResumableMessageCrypto
           ? await crypto.decryptDirect(

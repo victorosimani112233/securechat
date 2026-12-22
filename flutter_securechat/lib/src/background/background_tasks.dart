@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'background_run_guard.dart';
+import '../core/delivery_clock.dart';
 import '../auth/access_token_expiry.dart';
 import '../auth/auth_api.dart';
 import '../auth/session_token_refresher.dart';
@@ -43,6 +44,7 @@ import '../notifications/message_notification_service.dart';
 import '../services/app_resource_scope.dart';
 import '../services/async_operation_tracker.dart';
 import '../services/crypto_service.dart';
+import '../crypto/group_sender_key_distribution.dart';
 import '../services/key_material_store.dart';
 import '../services/session_store.dart';
 import '../services/signaling_service.dart';
@@ -422,6 +424,10 @@ class SecureChatBackgroundRuntime {
     if (task == WorkmanagerBackgroundScheduler.scheduledMessageTask) {
       final id = input?['planId'] as String?;
       if (id == null) return false;
+      final plan = await database.scheduledMessages.getById(id);
+      if (plan == null || !plan.isEnabled) return true;
+      // Refresh server time before deciding whether a worker fired early.
+      if (!await _connect()) return false;
       final processed = await processScheduledBackgroundPlan(
         planId: id,
         dao: database.scheduledMessages,
@@ -436,12 +442,13 @@ class SecureChatBackgroundRuntime {
     }
     if (task == WorkmanagerBackgroundScheduler.maintenanceTask ||
         task == Workmanager.iOSBackgroundTask) {
+      final connected = await _connect();
       await database.messages.deleteExpiredMessages(
-        DateTime.now().millisecondsSinceEpoch,
+        DeliveryClock.now().millisecondsSinceEpoch,
       );
       await stuckRecovery.recoverStuckMessages();
       await preKeyPublisher.publishIfNeeded();
-      if (await _connect()) {
+      if (connected) {
         await timerUpdates.flush();
         await scheduledMessages.processDue();
         await _drainOutgoing();
@@ -888,6 +895,7 @@ class SenderKeyRotationService {
           recipientId: member,
           plaintext: payload,
         );
+        await checkGroupRecipients(_crypto, groupId, senderId, [member]);
         final sent = await _signaling.send(
           EncryptedSignalMessage(
             senderId: senderId,

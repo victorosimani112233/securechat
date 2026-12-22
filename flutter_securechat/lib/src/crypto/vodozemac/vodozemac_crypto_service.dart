@@ -81,6 +81,7 @@ class VodozemacCryptoService
     implements
         ResumableMessageCrypto,
         GroupCryptoService,
+        GroupRecipientGuard,
         PeerSessionRecovery,
         PeerIdentityReviewService {
   VodozemacCryptoService({
@@ -565,6 +566,24 @@ class VodozemacCryptoService
   // -------------------------------------------------------------------------
   // Grup mesajlari — Megolm
   // -------------------------------------------------------------------------
+
+  @override
+  Future<void> checkGroupRecipients(
+    String groupId,
+    String senderId,
+    Iterable<String> recipients,
+  ) async {
+    final group = await _database.conversations.getById(groupId);
+    final current = (group?.groupMembers ?? '')
+        .split(',')
+        .map((m) => m.trim())
+        .toSet();
+    if (group?.isGroup != true ||
+        !current.contains(senderId) ||
+        !current.containsAll(recipients)) {
+      throw const GroupMembershipChanged();
+    }
+  }
 
   /// Grubun oturum anahtarini dagitim zarfi olarak uretir.
   ///

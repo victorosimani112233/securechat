@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../core/delivery_clock.dart';
 import '../auth/auth_api.dart';
 import '../auth/auth_coordinator.dart';
 import '../background/background_scheduler.dart';
@@ -1346,7 +1347,7 @@ class AppBackgroundRuntime {
   onStepFailure;
 
   Future<int> expireMessages([DateTime? at]) => messages.deleteExpiredMessages(
-    (at ?? DateTime.now()).millisecondsSinceEpoch,
+    (at ?? DeliveryClock.now()).millisecondsSinceEpoch,
   );
 
   /// Bakim adimlari BIRBIRINDEN BAGIMSIZ kosar.

@@ -577,6 +577,14 @@ class FileTransferManager {
           return const FileTransferFailure('Dosya icin alici bulunamadi');
         }
         var allSent = true;
+        if (isGroup) {
+          await checkGroupRecipients(
+            _crypto,
+            recipientId,
+            localUserId,
+            recipients,
+          );
+        }
         for (final target in recipients) {
           final routedEnvelope = isGroup
               ? await _crypto.encryptDirect(
@@ -1249,6 +1257,14 @@ class FileTransferManager {
     }
 
     try {
+      if (job.isGroup) {
+        await checkGroupRecipients(
+          _crypto,
+          job.recipientId,
+          job.localUserId,
+          job.recipients,
+        );
+      }
       UploadedAttachment? uploaded = job.uploaded;
       if (uploaded == null) {
         if (!await sealed.exists()) {
@@ -1340,6 +1356,12 @@ class FileTransferManager {
         fileName: job.fileName,
         mimeType: job.mimeType,
         fileSize: job.fileSize,
+      );
+    } on GroupMembershipChanged {
+      await cleanupLocal();
+      await _onOutgoingBlobSettled?.call(job.messageId, succeeded: false);
+      return const FileTransferFailure(
+        'Grup üyeleri değişti. Alıcıları kontrol edin.',
       );
     } catch (error, stackTrace) {
       await _reportFailure('file-transfer.blob-send', error, stackTrace);

@@ -24,6 +24,14 @@ class _BlobPointerDelivery {
             groupId: job.recipientId,
             groupEnvelope: groupEnvelope,
           );
+    if (job.isGroup) {
+      await checkGroupRecipients(
+        crypto,
+        job.recipientId,
+        job.localUserId,
+        job.recipients,
+      );
+    }
     for (final recipient in job.recipients) {
       await _queueForRecipient(job, recipient, plaintext, timestamp);
     }

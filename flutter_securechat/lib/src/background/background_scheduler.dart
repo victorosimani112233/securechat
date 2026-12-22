@@ -1,5 +1,6 @@
 import 'package:workmanager/workmanager.dart';
 
+import '../core/delivery_clock.dart';
 import '../storage/storage_entities.dart';
 
 abstract interface class BackgroundScheduler {
@@ -62,7 +63,7 @@ class WorkmanagerBackgroundScheduler implements BackgroundScheduler {
     await cancelScheduledMessage(message.id);
     if (!message.isEnabled) return;
     final delayMs =
-        message.nextTriggerTime - DateTime.now().millisecondsSinceEpoch;
+        message.nextTriggerTime - DeliveryClock.now().millisecondsSinceEpoch;
     await Workmanager().registerOneOffTask(
       _uniqueMessageName(message.id),
       scheduledMessageTask,

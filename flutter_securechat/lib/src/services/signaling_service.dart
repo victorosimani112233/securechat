@@ -25,6 +25,11 @@ class SignalingStatus {
 
 typedef AccessTokenProvider = Future<String?> Function();
 
+/// Signals whether the peer must understand sealed call offers to respond.
+abstract interface class EncryptedOfferStatus {
+  String? get lastEncryptedOfferId;
+}
+
 abstract interface class SignalingService {
   Stream<SignalMessage> get incoming;
   Stream<SignalingStatus> get statuses;

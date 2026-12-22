@@ -259,6 +259,7 @@ class PollService {
           groupId: conversation.id,
           plaintext: plaintext,
         );
+        await checkGroupRecipients(_crypto, conversation.id, userId, members);
         final route = encodePrivateGroupRoute(
           groupId: conversation.id,
           groupEnvelope: encrypted,

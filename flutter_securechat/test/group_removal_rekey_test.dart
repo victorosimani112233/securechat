@@ -79,6 +79,43 @@ void main() {
   Future<List<String>> members() async =>
       (await database.conversations.getById('g'))!.groupMembers!.split(',');
 
+  test('removal durably revokes only the affected outgoing session', () async {
+    for (final group in ['g', 'group-other']) {
+      await database.vodozemacGroupSessions.upsert(
+        VodozemacGroupSessionEntity(
+          groupId: group,
+          sessionId: 'test-session',
+          pickle: 'fixture',
+        ),
+      );
+      await database.cryptoState.put(
+        'pending_sender_key_rotation:$group:me',
+        'pending',
+      );
+    }
+    await database.conversations.updateGroupMembers('g', 'me,admin,bob,eve');
+    expect(await database.vodozemacGroupSessions.get('g'), isNotNull);
+    await database.conversations.updateGroupMembers('g', 'admin,me,bob');
+    await database.close();
+    database = await SecureChatDatabase.open(
+      file: File('${root.path}/db'),
+      crypto: crypto,
+    );
+    expect(await members(), ['admin', 'me', 'bob']);
+    expect(await database.vodozemacGroupSessions.get('g'), isNull);
+    expect(
+      await database.cryptoState.get('pending_sender_key_rotation:g:me'),
+      isNull,
+    );
+    expect(await database.vodozemacGroupSessions.get('group-other'), isNotNull);
+    expect(
+      await database.cryptoState.get(
+        'pending_sender_key_rotation:group-other:me',
+      ),
+      'pending',
+    );
+  });
+
   test('removal and leave rotate our own group key', () async {
     await deliver([
       control('admin', 'REMOVE_MEMBER', ['admin', 'me', 'bob'], target: 'eve'),

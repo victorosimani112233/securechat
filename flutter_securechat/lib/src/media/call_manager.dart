@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/delivery_clock.dart';
 import '../core/signal_message.dart';
 import '../services/crypto_service.dart';
 import '../services/session_store.dart';
@@ -512,6 +513,9 @@ class CallManager {
   String? _pendingOffer;
   String? _secondaryOffer;
   Timer? _ringTimer;
+  Timer? _offerResponseTimer;
+  String? _confirmedOfferId;
+  static const _responseWindow = Duration(seconds: 45);
   Timer? _reconnectTimer;
   Timer? _terminalTimer;
   Future<void>? _finishingCall;
@@ -737,8 +741,11 @@ class CallManager {
       if (!_isLiveSession(session.callId)) return false;
       if (!sent) throw StateError('SDP offer could not be delivered');
       _trace('outgoing offer-sent ms=${setupClock.elapsedMilliseconds}');
-      _setSession(session.copyWith(state: CallState.ringing));
-      _startRingTimeout();
+      if (_current?.state == CallState.initiating) {
+        _setSession(session.copyWith(state: CallState.ringing));
+        _startRingTimeout();
+        _awaitOfferResponse(session.callId);
+      }
       return true;
     } catch (error, stackTrace) {
       if (!_isLiveSession(session.callId)) return false;
@@ -1306,6 +1313,27 @@ class CallManager {
     if (_callTraceEnabled) debugPrint('[call] $stage');
   }
 
+  Future<void> _recordExpiredOffer(SdpOfferSignal offer, String ref) async {
+    if (_isBlocked?.call(offer.senderId) == true ||
+        _hasDirectCallWith(offer.senderId) ||
+        !const {'VOICE', 'VIDEO'}.contains(offer.callType.toUpperCase()))
+      return;
+    final peerName = await _peerNameResolver(offer.senderId);
+    if (_disposed || _hasDirectCallWith(offer.senderId)) return;
+    await _callLogs.insertIfAbsent(
+      CallLogEntity(
+        id: ref,
+        peerId: offer.senderId,
+        peerName: peerName,
+        callType: offer.callType.toUpperCase(),
+        direction: 'INCOMING',
+        status: 'MISSED',
+        timestamp: offer.timestamp.millisecondsSinceEpoch,
+        duration: 0,
+      ),
+    );
+  }
+
   Future<void> _handleOffer(SdpOfferSignal signal) async {
     final offerClock = Stopwatch()..start();
     final finishing = _finishingCall;
@@ -1322,11 +1350,16 @@ class CallManager {
     );
     if (ref != null && _cancelledOffers.containsKey((signal.senderId, ref)))
       return;
-    if (ref != null &&
-        (incomingDirectCallLogId(signal.senderId, signal.callId) != ref ||
-            DateTime.now().difference(signal.timestamp) >
-                const Duration(seconds: 60)))
-      return;
+    if (ref != null) {
+      if (incomingDirectCallLogId(signal.senderId, signal.callId) != ref)
+        return;
+      final age = DeliveryClock.now().difference(signal.timestamp);
+      if (age > const Duration(seconds: 60)) {
+        if (age <= const Duration(days: 15))
+          await _recordExpiredOffer(signal, ref);
+        return;
+      }
+    }
     final current = _current;
     if (_hasDirectCallWith(signal.senderId)) {
       await _handleSamePeerOffer(current!, signal);
@@ -1534,8 +1567,9 @@ class CallManager {
         session.direction != CallDirection.outgoing) {
       return;
     }
+    _confirmOffer(session.callId);
     try {
-      if (session.state == CallState.ringing) {
+      if (_awaitingDirectAnswer(session)) {
         _setSession(session.copyWith(state: CallState.connecting));
         _startRingTimeout();
       }
@@ -1680,7 +1714,8 @@ class CallManager {
       return;
     switch (signal.action.toUpperCase()) {
       case 'ACCEPT':
-        if (session.state == CallState.ringing) {
+        _confirmOffer(session.callId);
+        if (_awaitingDirectAnswer(session)) {
           _setSession(session.copyWith(state: CallState.connecting));
           _startRingTimeout();
         }
@@ -1695,7 +1730,7 @@ class CallManager {
       case 'CAMERA_ON':
         _setSession(session.copyWith(isRemoteCameraEnabled: true));
       case 'RINGING':
-        break;
+        _confirmOffer(session.callId);
     }
   }
 
@@ -2197,6 +2232,7 @@ class CallManager {
     _mediaKey = null;
     _mediaEncryptionActive = false;
     _mediaEncryptionRequired = false;
+    _offerResponseTimer?.cancel();
     _ringTimer?.cancel();
     _reconnectTimer?.cancel();
     _pendingOffer = null;
@@ -2453,6 +2489,31 @@ class CallManager {
     }
   }
 
+  // A stale peer capability can leave a sealed offer completely unanswered.
+  // Never downgrade to plaintext. A confirmed ring keeps its full deadline.
+  void _awaitOfferResponse(String callId) {
+    final transport = _signaling;
+    if (transport is! EncryptedOfferStatus ||
+        (transport as EncryptedOfferStatus).lastEncryptedOfferId != callId ||
+        _confirmedOfferId == callId ||
+        ringTimeout <= _responseWindow)
+      return;
+    _offerResponseTimer?.cancel();
+    _offerResponseTimer = Timer(_responseWindow, () {
+      if (_disposed ||
+          _current?.callId != callId ||
+          _current?.state != CallState.ringing ||
+          _confirmedOfferId == callId)
+        return;
+      _track(_finish(CallState.failed, action: 'HANGUP'));
+    });
+  }
+
+  void _confirmOffer(String callId) {
+    _confirmedOfferId = callId;
+    _offerResponseTimer?.cancel();
+  }
+
   void _startRingTimeout() {
     _ringTimer?.cancel();
     final session = _current;
@@ -2643,6 +2704,7 @@ class CallManager {
     }
     _statusRequests.clear();
     if (!_mediaKeyReady.isCompleted) _mediaKeyReady.complete();
+    _offerResponseTimer?.cancel();
     _ringTimer?.cancel();
     _reconnectTimer?.cancel();
     _terminalTimer?.cancel();

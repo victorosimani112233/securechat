@@ -131,6 +131,20 @@ abstract interface class GroupCryptoService implements CryptoService {
   Future<void> resetLocalSenderKey(String groupId, String senderId);
 }
 
+class GroupMembershipChanged implements Exception {
+  const GroupMembershipChanged();
+}
+
+/// Implemented by the production group store, which can read the latest
+/// committed membership even when a background engine changed it.
+abstract interface class GroupRecipientGuard {
+  Future<void> checkGroupRecipients(
+    String groupId,
+    String senderId,
+    Iterable<String> recipients,
+  );
+}
+
 /// Produces the opaque, stable group routing token used by wire envelopes.
 ///
 /// Group identifiers are expected to be cryptographically random UUIDs. The

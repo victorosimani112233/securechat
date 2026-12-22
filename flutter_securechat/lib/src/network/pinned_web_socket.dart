@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../core/delivery_clock.dart';
 import 'tls_pinning.dart';
 
 /// SPKI pinlemesi uygulanmis bir WebSocket baglantisi acar.
@@ -92,7 +93,12 @@ class PinnedWebSocketConnector {
       // listened to" ile patliyor; bu yuzden tek bir abonelik acilip
       // duraklatilarak devrediliyor.
       final subscription = socket.listen(null);
-      final leftover = await _readHandshake(subscription, key).timeout(timeout);
+      final handshake = await _readHandshake(
+        subscription,
+        key,
+      ).timeout(timeout);
+      if (secure) DeliveryClock.shared.observeServerDate(handshake.date);
+      final leftover = handshake.bytes;
       return WebSocket.fromUpgradedSocket(
         _UpgradedSocket(socket, subscription, leftover),
         serverSide: false,
@@ -141,11 +147,11 @@ class PinnedWebSocketConnector {
   /// Artan baytlar atilmamali: sunucu 101'in hemen ardindan bir cerceve
   /// gonderebilir (ornegin gecersiz token icin kapatma) ve o cerceve
   /// kaybedilirse baglanti sebepsiz sessiz kalir.
-  Future<Uint8List> _readHandshake(
+  Future<({Uint8List bytes, String? date})> _readHandshake(
     StreamSubscription<Uint8List> subscription,
     String key,
   ) {
-    final completer = Completer<Uint8List>();
+    final completer = Completer<({Uint8List bytes, String? date})>();
     final buffer = BytesBuilder(copy: false);
 
     void fail(Object error) {
@@ -163,8 +169,9 @@ class PinnedWebSocketConnector {
         }
         final headerEnd = _indexOfHeaderEnd(collected);
         if (headerEnd < 0) return;
+        final String? date;
         try {
-          _verify(
+          date = _verify(
             utf8.decode(collected.sublist(0, headerEnd), allowMalformed: true),
             key,
           );
@@ -177,7 +184,10 @@ class PinnedWebSocketConnector {
         // Basliktan SONRA gelen baytlar atilamaz; sunucu 101'in hemen
         // ardindan bir cerceve gonderebilir (ornegin gecersiz token icin
         // kapatma) ve o cerceve kaybolursa baglanti sebepsiz sessiz kalir.
-        completer.complete(Uint8List.sublistView(collected, headerEnd + 4));
+        completer.complete((
+          bytes: Uint8List.sublistView(collected, headerEnd + 4),
+          date: date,
+        ));
       })
       ..onError(fail)
       ..onDone(() {
@@ -203,13 +213,14 @@ class PinnedWebSocketConnector {
     return -1;
   }
 
-  void _verify(String header, String key) {
+  String? _verify(String header, String key) {
     final lines = header.split('\r\n');
     final status = lines.isEmpty ? '' : lines.first;
     if (!status.contains(' 101')) {
       throw WebSocketException('Yukseltme reddedildi: $status');
     }
     String? accept;
+    String? date;
     var upgrade = false;
     var connection = false;
     for (final line in lines.skip(1)) {
@@ -218,6 +229,8 @@ class PinnedWebSocketConnector {
       final name = line.substring(0, separator).trim().toLowerCase();
       final value = line.substring(separator + 1).trim();
       switch (name) {
+        case 'date':
+          date = value;
         case 'sec-websocket-accept':
           accept = value;
         case 'upgrade':
@@ -237,6 +250,7 @@ class PinnedWebSocketConnector {
     if (accept != expected) {
       throw const WebSocketException('Sec-WebSocket-Accept eslesmedi');
     }
+    return date;
   }
 }
 

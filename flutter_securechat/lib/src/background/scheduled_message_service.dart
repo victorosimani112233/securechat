@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart' as hashes;
 
+import '../core/delivery_clock.dart';
 import '../config/app_config.dart';
 import '../domain/send_message_use_case.dart';
 import '../services/session_store.dart';
@@ -47,7 +48,7 @@ class ScheduledMessageService {
        _signaling = signaling,
        _session = session,
        _scheduler = scheduler,
-       _now = now ?? DateTime.now,
+       _now = now ?? DeliveryClock.now,
        _random = random ?? Random.secure();
 
   final ScheduledMessageDao _dao;
@@ -215,6 +216,8 @@ class ScheduledMessageService {
       List<int>.generate(16, (_) => _claimRandom.nextInt(256)),
     );
     final executedAt = _now().millisecondsSinceEpoch;
+    // Connecting can correct a device clock that made this job appear due.
+    if (onlyWhenDue && plan.nextTriggerTime > executedAt) return false;
     if (!await _dao.claimRun(plan, owner, executedAt)) return false;
     final results = <ScheduledMessageRecipientResult>[];
     final names = plan.recipientNameList;
