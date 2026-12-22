@@ -888,11 +888,9 @@ footer.site a { color: var(--ink-faint); }
 }
 
 /* =======================================================================
-   Dil secimi
+   Dil seçimi
 
-   Bayraklar SVG data URI; CSP `img-src 'self' data:` buna izin veriyor ve
-   her sayfaya ayri ayri gomulmek yerine tek kuraldan geliyor. Emoji bayrak
-   kullanilmadi: Windows'ta harf ciftine dusuyor.
+   Bayraklar CSS içine gömülüdür. Harici istek veya emoji desteği gerekmez.
    ======================================================================= */
 
 .lang { display: flex; align-items: center; gap: 0.35rem; }
@@ -939,9 +937,13 @@ footer.site a { color: var(--ink-faint); }
 }
 
 .lang a.de::before {
-  background-image: linear-gradient(#141414 33.33%, #d00 33.33% 66.66%, #ffce00 66.66%);
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 18'%3E%3Cpath fill='%23000' d='M0 0h30v6H0z'/%3E%3Cpath fill='%23d00' d='M0 6h30v6H0z'/%3E%3Cpath fill='%23ffce00' d='M0 12h30v6H0z'/%3E%3C/svg%3E");
 }
-.lang a.ar::before { display: none; }
+
+/* ar-SA · https://flagcdn.com/w80/sa.png (Flagpedia) */
+.lang a.ar::before {
+  background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAA1CAMAAADh9px2AAAAVFBMVEUAVDAeaEh2o4+KsJ8OXTs5el4IWTZ+qZZAf2QWYkFLhmxXjncnbk9tnYgvc1ZFgmhglH5QinG/1Muxy7+jwbSYuqyRtaYDVjOErZvg6ubT4dv7/PwhsBJvAAABnUlEQVQYGe3BSW7dMBAFwMex2ZxHifq+/z2DLLIzEDrIUlV4vV6vczYi3iJqNgxjNWe+G8qwQmYho42arZBR45hpNdaZ9vZ0e5+qS25Ib8RkR5raDJOHKBdOacMDhlJZJhhQiYJwmX5DxUgIRu+NjShxysBXWCmbEqloFa0ZKK4qUGaVnctxgqwmnDIsyRf5WesmpfLYe/URqycSuKqpxfZK2144dXdfR4LrAuSCCE3cRlujzafkS2gp7RW6dRdO2V4lxMzbJDJZKjPYm7ieKNetLAhQmIEvHMuSea/nqeqh7l1VJufdyddwpczUorr3ihdO5eRl025L1gsRmDm1ZW7bgi8UPCFKljw3TomkC2xy1SOB7nZh9t4/X0+rOlkeVgdb2Uuccm3QnGFlxQ2lTy1Ji74cEEoDbXJVBwuPUzxkyeoSkLr1yaa3PC7GnRA+tmhXqFQjlsAx1wcxAgsf9HhGDFasT2s5+bKSkRoiyKTxUw5/WAAi4rcItni9Xn9jA/5Npe+pDxF5/By77z001dcX/h8PAWHwer1eP/ILL3kYDinfdx8AAAAASUVORK5CYII=");
+}
 .lang a.ar { font-size: .95rem; padding: .18rem .55rem; }
 
 /* Keep the brand and language switch on the first row at narrow widths. */
@@ -967,9 +969,22 @@ footer.site a { color: var(--ink-faint); }
 }
 
 @media (max-width: 31rem) {
-  .lang { gap: .15rem; }
-  .lang a { padding-inline: .44rem; }
-  .lang a::before { display: none; }
+  .topbar > .inner { column-gap: .5rem; }
+  .lang { gap: .125rem; }
+  .lang a { gap: .25rem; padding-inline: .375rem; }
+  .lang a::before { width: 1.125rem; height: .75rem; }
+}
+
+@media (max-width: 25rem) {
+  .lang a {
+    flex-direction: column;
+    justify-content: center;
+    min-width: 2.625rem;
+    min-height: 2.75rem;
+    gap: .25rem;
+    padding: .25rem;
+    line-height: 1;
+  }
 }
 
 :lang(de):is(h1, h2, h3, p, li, th, td, summary, .msg, .docnav a) {
