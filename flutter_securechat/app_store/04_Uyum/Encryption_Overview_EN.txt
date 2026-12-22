@@ -1,0 +1,9 @@
+ELÇİM for iPhone
+Bundle identifier: com.elcim.app
+Marketing version: 1.0.80
+
+ELÇİM is a consumer communication application. People use it to exchange private messages, transfer attachments, and make internet voice and video calls. Encryption protects these communication and storage functions.
+
+The app includes cryptographic implementations outside the Apple operating system. Its native messaging component uses the vodozemac library for Olm and Megolm sessions. Additional dependencies include ChaCha20-Poly1305, the Dart cryptography package and SQLCipher for local database protection. The app uses TLS for network services and WebRTC for real-time calls. The service may temporarily retain encrypted data for offline delivery.
+
+This technical overview describes the source reviewed for this release. It does not certify an export classification, exemption or government authorization.

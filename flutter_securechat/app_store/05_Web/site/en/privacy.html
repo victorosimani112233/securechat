@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacy Policy — Elçim</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="doc">
+
+<header class="topbar">
+  <div class="inner">
+    <a class="brand" href="index.html">Elçim</a>
+    <nav>
+      <a href="index.html">Home</a>
+      <a href="privacy.html" aria-current="page">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a href="delete-account.html">Delete account</a>
+      <a href="child-safety.html">Child safety</a>
+    </nav>
+    <div class="lang">
+      <a class="tr" href="../privacy.html">TR</a>
+      <a class="en" href="privacy.html" aria-current="true">EN</a>
+    </div>
+  </div>
+</header>
+
+<section class="band dochero">
+  <div class="inner">
+    <p class="eyebrow">Legal</p>
+    <h1>Privacy Policy</h1>
+    <p class="meta">Effective date: 03.11.2026 · Last updated: 22.12.2026</p>
+  </div>
+</section>
+
+<div class="band doclayout">
+  <div class="inner">
+    <aside class="docnav">
+      <p>Legal pages</p>
+      <nav>
+        <a href="privacy.html" aria-current="page">Privacy Policy</a>
+        <a href="terms.html">Terms of Use</a>
+        <a href="delete-account.html">Delete account</a>
+        <a href="child-safety.html">Child safety</a>
+      </nav>
+    </aside>
+    <main class="docbody">
+<h2>Summary</h2>
+
+<div class="callout"><p>ELÇİM uses end-to-end encryption for individual and group messages. Chat history stays on the device. Encrypted messages and attachments may wait on the server for delivery for the periods below.</p>
+<p>The following sections describe data used for accounts, communication, notifications, safety and delivery.</p></div>
+
+<h2>Data controller</h2>
+
+<p>This app and its server are operated by Diandra Marie Pittman. For any privacy
+request: iletisim@elcim.com.tr.</p>
+
+<h2>Stored permanently on the server</h2>
+
+<div class="scroll">
+<table>
+  <thead><tr><th>Data</th><th>Why</th><th>Retention</th></tr></thead>
+  <tbody>
+    <tr><td>Random account identifier (UUID)</td><td>To know which device a message goes to</td><td>Until the account is deleted</td></tr>
+    <tr><td>Digest derived from the phone number</td><td>To find out whether people in your contacts use Elçim</td><td>Until the account is deleted</td></tr>
+    <tr><td>Public encryption keys (identity key, prekeys)</td><td>So the other side can set up an encrypted session with you</td><td>Until the account is deleted; consumed one-time keys 1 hour</td></tr>
+    <tr><td>Push device token (encrypted)</td><td>To signal that a new message is waiting while the app is closed</td><td>At most 30 days from the last update</td></tr>
+    <tr><td>Encrypted index of the e-mail address</td><td>To send verification codes and recover the account</td><td>Until the account is deleted; verification codes 10 minutes</td></tr>
+    <tr><td>Credential epoch</td><td>To invalidate old sessions when you sign out</td><td>Until the account is deleted</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Account matching uses a digest derived from your phone number. This value may itself be personal data. Phone number sharing with other users is explained below.</p>
+<h2>Content and local data</h2>
+<ul>
+  <li><strong>Message content.</strong> The server sees only encrypted data and does not hold the key that opens it.</li>
+  <li><strong>Message history.</strong> There is no conversation archive on the server.</li>
+  <li><strong>Your contacts.</strong> Your contact list is not uploaded.</li>
+  <li><strong>Group membership.</strong> Who belongs to a group is not kept on the server; group information is encrypted separately for each recipient.</li>
+  <li><strong>Presence.</strong> Connection state is processed to communicate online and last-seen information according to your privacy preferences.</li>
+  <li><strong>Behavioural analytics, advertising identifiers, trackers.</strong> There is no analytics or advertising SDK in the app.</li>
+  <li><strong>Name and profile photo.</strong> Profile information you share may appear on recipients’ devices and be saved there.</li>
+</ul>
+
+<h2>Processed temporarily</h2>
+
+<p>Encrypted messages may wait in a queue when the recipient is offline. Account identifiers and delivery information are used to route them. These limits do not control the lifetime of chat history on the recipient’s device.</p>
+
+<div class="scroll">
+<table>
+  <thead><tr><th>Data</th><th>Lifetime</th></tr></thead>
+  <tbody>
+    <tr><td>Waiting message (encrypted)</td><td>Until the recipient’s device acknowledges delivery, up to 15 days</td></tr>
+    <tr><td>Waiting file chunk (encrypted)</td><td>15 days</td></tr>
+    <tr><td>Message notification delivery window and content-free acknowledgement marker</td><td>15 days</td></tr>
+    <tr><td>Temporary credential for a call connection</td><td>10 minutes</td></tr>
+    <tr><td>Abuse counters (over an identifier-free digest)</td><td>1 second – 24 hours, by policy</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>A waiting message is deleted when the recipient’s device acknowledges delivery or when it expires.</p>
+
+<p>Completed encrypted attachments are held in the server’s file store for up to 15 days by default. An authorized deletion request can remove them sooner.</p>
+
+<h2>Kept on your device</h2>
+
+<p>Chat history, contact matches and key material are protected on your device. The database key is protected using the iOS Keychain or Android Keystore. You choose where to save password-protected backups and exported files. Copies that you or recipients have saved separately can remain after account deletion.</p>
+<p>When phone number sharing is enabled, people you message directly may receive your number. Review your sharing preference in Settings before your first message. Turning it off cannot recall a copy already shared.</p>
+
+<p>ELÇİM keeps an in-app call history. On iPhone and supported Android phones,
+the Phone app can also record the time, direction and displayed name of a call.
+You can delete those entries in the Phone app. Your device’s sync and backup
+settings apply to its call history.</p>
+
+<p>Screen protections vary by device and operating system. If you start sharing your screen during a call, information on it may reach other participants. Close sensitive items and stop sharing when finished. No screen protection can fully prevent recipients from making copies.</p>
+<p>If you enable biometric chat unlocking, the operating system verifies you. ELÇİM does not receive your face data. Files chosen through the iPhone share sheet may be copied to storage shared between the extension and the app while you select a conversation.</p>
+
+<h2>Permissions and what they are used for</h2>
+
+<div class="scroll">
+<table>
+  <thead><tr><th>Permission</th><th>Use</th></tr></thead>
+  <tbody>
+    <tr><td>Contacts</td><td>Only names and phone numbers are read, never profile photos. Numbers are turned into a cryptographic digest before they reach the server. Without this permission you can add people manually.</td></tr>
+    <tr><td>Camera</td><td>Video calls and sending photos and video</td></tr>
+    <tr><td>Microphone</td><td>Voice calls, video calls and voice messages</td></tr>
+    <tr><td>Notifications</td><td>Alerts for new messages and incoming calls</td></tr>
+    <tr><td>Photo / file picker</td><td>Only the files you pick are accessed</td></tr>
+    <tr><td>Bluetooth (Android)</td><td>Headset audio routing during a call</td></tr>
+    <tr><td>Display over other apps (Android)</td><td>To show the incoming call screen over the lock screen and other apps</td></tr>
+    <tr><td>Battery optimisation exemption (Android, optional)</td><td>So messages and calls arrive without delay while the app is closed</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Blocking and reports</h2>
+
+<p>When you block someone, <strong>the block list stays only on your
+device</strong>; it is not sent to the server and we do not know who blocked
+whom.</p>
+
+<p>When you report a person or a group, the server receives only the reported
+account identifiers (for a group, its admins, or its members if there are no
+admins), the reason you choose and an optional short note. <strong>A report
+carries no message content.</strong> The reporter's identity is not stored in
+plain form and the reviewer does not see who reported. Reports are processed
+to prevent abuse and to meet legal obligations; they are deleted 30 days
+after being closed, and within 180 days in any case.</p>
+
+<h2>Third parties</h2>
+
+<p>Elçim passes data to four external services, each receiving only the
+minimum it needs:</p>
+
+<h3>Google Firebase Cloud Messaging and Apple Push Notification service</h3>
+<p>Google processes installation identifiers, push tokens and delivery information. On iPhone, Apple processes notification or call tokens and delivery information. Payloads may include a generic alert, a wake signal or an encrypted hint. These services do not receive plaintext message bodies. Your notification settings may affect whether locally resolved details appear on the lock screen.</p>
+<p><a href="https://firebase.google.com/support/privacy">Firebase</a> · <a href="https://www.apple.com/legal/privacy/">Apple</a></p>
+
+<h3>Gmail SMTP (outgoing e-mail)</h3>
+<p>Verification codes and account recovery e-mails are sent through Google's
+mail server. Google processes your e-mail address and the delivery of the
+message for that purpose.</p>
+
+<h3>Call relay server (TURN)</h3>
+<p>Calls are set up directly between the two devices first. If your network
+does not allow a direct connection, audio and video pass through a relay
+server we operate. In that case <strong>the server sees IP addresses</strong>;
+audio and video content stays encrypted during the relay as well and cannot
+be opened by the server.</p>
+
+<p>Beyond these, no data is passed to any advertising network, analytics
+provider or data broker.</p>
+
+<h2>Where the data is</h2>
+
+<p>The server is hosted in Türkiye. All traffic is encrypted
+with TLS in transit, and the app verifies the server's certificate against a
+fingerprint embedded in the app; a server in the middle cannot establish the
+connection.</p>
+
+<p><strong>Transfer abroad.</strong> Because Google and Apple run
+servers outside Türkiye, the data listed above for those services (push
+token, Firebase installation ID, the IP address seen while connecting, and
+the e-mail address for verification mail) is transferred abroad. These notification and mail services do not receive the plaintext of your conversations. Contact iletisim@elcim.com.tr for information on how data is processed and transferred.</p>
+
+<h2>Your rights</h2>
+
+<ul>
+  <li><strong>Deleting your account.</strong> You can delete your account from Settings inside the app, which removes your records from the server. If you cannot reach the app, follow the route on the <a href="delete-account.html">account deletion page</a>.</li>
+  <li><strong>Access to your data.</strong> The server holds nothing about you beyond the table above. You may request a copy of those records.</li>
+  <li><strong>Correction and objection.</strong> Write to us to object to processing or to correct your record.</li>
+  <li><strong>Withdrawing consent.</strong> You can revoke the contacts, camera, microphone and notification permissions at any time in your operating system settings; the related feature stops working and the rest of the app carries on.</li>
+</ul>
+
+<p>Send your requests to iletisim@elcim.com.tr.</p>
+
+<h2>Children's privacy</h2>
+
+<p>Elçim is not directed at users under 13 and does not knowingly collect data
+from that age group.</p>
+
+<h2>Changes</h2>
+
+<p>When this policy changes, the "last updated" date above is renewed. For
+significant changes you are informed inside the app.</p>
+    </main>
+  </div>
+</div>
+
+<section class="band docfoot">
+  <div class="inner">
+    <div>
+      <h2>Any questions?</h2>
+      <p>Write to us about privacy requests, bug reports or anything else.</p>
+    </div>
+    <a class="cta cta--ghost" href="index.html">Back to home</a>
+  </div>
+</section>
+
+<footer class="band sitefoot">
+  <div class="inner">
+    <p>Elçim</p>
+    <nav>
+      <a href="support.html">Support</a>
+      <a href="privacy.html">Privacy Policy</a>
+      <a href="terms.html">Terms of Use</a>
+      <a href="delete-account.html">Delete account</a>
+      <a href="child-safety.html">Child safety</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

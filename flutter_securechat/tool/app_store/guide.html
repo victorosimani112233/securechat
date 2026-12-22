@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>ELÇİM • App Store yayın rehberi</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box}
+body{margin:0;color:#101f44;font:11pt/1.53 'Noto Sans',sans-serif}
+section{page-break-after:always;padding:16mm 15mm;width:210mm;height:297mm;background:#f4f7fc}
+section:last-child{page-break-after:auto}
+.top,.eyebrow{font-weight:bold;font-size:9pt;letter-spacing:1.6px;color:#114bcf}
+.top{border-bottom:1px solid #c5d2ec;padding-bottom:4mm;margin-bottom:8mm}
+.top b{float:right}
+h1,h2,h3,p{margin:0}
+h1{font-size:37pt;line-height:1.08;letter-spacing:-1.9px;padding-top:5mm}
+h2{font-size:24pt;line-height:1.2;letter-spacing:-.6px}
+h3{font-size:13pt;margin-bottom:1mm}
+p{margin-top:3mm}
+.cover{background:linear-gradient(145deg,#081432,#14377d);color:white}
+.cover img.logo{width:16mm;border-radius:4mm;vertical-align:middle;margin-right:3mm}
+.cover .top{color:#d8ecff;padding-bottom:7mm;margin-bottom:14mm;border-color:#51628e}
+.cover b{margin-top:6mm}
+.cover .eyebrow{color:#76eaff}
+.cover p{color:#d7e5ff}
+.lineup{display:flex;justify-content:space-between;margin:12mm 0 9mm}
+.lineup img{width:57mm;height:124mm;border-radius:4mm}
+.panel{padding:5mm 6mm;background:white;margin-top:4mm;border-radius:4mm;border:1px solid #dfe7f6}
+.panel p{margin:0;color:#31486d}
+.panel h3{color:#1446b9}
+.warn{background:#ffefd6;color:#783709;border-radius:4mm;margin-top:5mm;padding:4mm 6mm}
+.path{margin:2mm 0 7mm;font-size:10pt;color:#40567b}
+.grid{display:grid;grid-template-columns:repeat(4,42mm);gap:5mm 4mm}
+.grid img{display:block;width:42mm;height:91.3mm;border-radius:2mm}
+li{margin:0 0 4mm;padding-left:1.5mm}
+ol{padding-left:6mm}
+.small{font-size:9.5pt;margin-top:5mm;color:#41618c}
+</style></head>
+<body>
+<section class="cover">
+<div class="top"><img class="logo" src="02_Gorseller/ELCIM-1024.png" alt="">ELÇİM <b>22 ARALIK 2026</b></div>
+<div class="eyebrow">iPHONE　 /　 1.0.80</div><h1>App Store yayın rehberi</h1>
+<p>Türkçe, İngilizce, Almanca ve Arapça mağaza sayfaları</p>
+<div class="lineup"><img src="02_Gorseller/tr/1206x2622/01_chats.png" alt=""><img src="02_Gorseller/tr/1206x2622/02_pin.png" alt=""><img src="02_Gorseller/tr/1206x2622/03_calls.png" alt=""></div>
+<div class="eyebrow">64 EKRAN GÖRSELİ　 /　 2 BOYUT　 /　 4 DİL</div>
+<p>Paketi açıp index.html dosyasından mağaza metinlerini kopyalayın. Tam çözünürlükte PNG dosyaları 02_Gorseller klasöründedir.</p>
+</section>
+<section>
+<div class="top">ELÇİM　/　YAYIN KARARI <b>02　/　07</b></div>
+<h2>Göndermeden önce</h2>
+<p>Standart Flutter paketinde 1.829 test geçti. Ayrı senaryo paketinde 46 testin tümü geçti. Dört destek sayfası yayında. Aşağıdaki kontroller tamamlanana kadar gönderimi bekletin.</p>
+<div class="warn"><strong>Öncelik • İnceleme hesapları</strong><br>Önceki erişim 2 Aralık’ta sona erdi. Ekibin yönettiği iki yeni hesap hazırlayın. Her birinin kurtarma e-postasını doğrulayın. Özel erişim bilgilerini yalnızca App Store Connect’in inceleme alanlarına girin.</div>
+<div class="panel"><h3>01　Ürün ve cihaz</h3><p>Grup üyeliği ve gönderim çakışması testi artık geçiyor. Mac’te RunnerTests ile arşivi, iki iPhone’da arama, bildirim, ekran paylaşımı ve hesap silmeyi doğrulayın.</p></div>
+<div class="panel"><h3>02　Destek ve inceleme</h3><p>Destek kutusuna erişimi ve moderasyon sürecini kontrol edin. Yeni cihazda her iki hesabı ayrı ayrı deneyin. İngilizce inceleme notunu giriş ekranlarıyla karşılaştırın.</p></div>
+<div class="panel"><h3>03　Beyanlar</h3><p>Gizlilik etiketini arşiv raporuyla karşılaştırın. Hak sahibi, yaş derecesi, içerik güvenliği, şifreleme sınıflandırması, satış bölgeleri ve DSA durumunu kesinleştirin.</p></div>
+<div class="panel"><h3>04　Sürüm seçimi</h3><p>Kaynak iOS 1.0.80 (90) gösteriyor. Yüklenmiş son build numarası panelden kontrol edilmeli. Yeni bir yüklemede daha yüksek bir numara kullanın. Son IPA yalnız iPhone ailesini hedeflemeli.</p></div>
+<p class="small">Ayrıntılı sonuçlar 06_Kontroller/PROJE.md ve YAYIN.md dosyalarında.</p></section>
+<section>
+<div class="top">ELÇİM　/　APP STORE CONNECT <b>03　/　07</b></div>
+<h2>Panelde izlenecek sıra</h2>
+<p>Mevcut TestFlight kaydında com.elcim.app paketini açın.</p>
+<ol>
+<li><strong>App Information.</strong> Uygulama adını ve alt başlıkları kontrol edin. Ana kategori önerisi Social Networking. Çocuklara özel kategori seçmeyin.</li>
+<li><strong>Pricing and Availability.</strong> İlk dağıtım için ücretsiz ve Türkiye önerildi. Diğer ülkeleri uygunluk kontrollerini tamamlayınca açın.</li>
+<li><strong>App Privacy.</strong> Gizlilik politikasını girin. Uygulama, uzantılar ve servislerden elde edilen veri beyanlarını kontrol edip yayımlayın.</li>
+<li><strong>iOS App.</strong> Her dil için tanıtım, açıklama, anahtar kelimeler ve çalışan destek adresini girin. İlk sürümde yenilik metni gerekmez.</li>
+<li><strong>Media Manager.</strong> Her dilde 1206 × 2622 setini 01–08 sırasıyla ekleyin. 1320 × 2868 setini ayrı büyük ekran bölümüne koyun. Simge IPA içindedir.</li>
+<li><strong>Build.</strong> Son test edilen build’i seçin. Şifreleme sorularını doğrulanmış sınıflandırmaya göre cevaplayın.</li>
+<li><strong>App Review Information.</strong> İnceleme sorumlusu, oturum bilgileri ve İngilizce notu ekleyin. İkinci test hesabının özel alanlarını tamamlayın.</li>
+<li><strong>Version Release.</strong> Elle yayını seçin. Tüm kontroller tamamlanınca Add for Review ve ardından Submit for Review adımlarını uygulayın.</li>
+</ol>
+<div class="panel"><h3>Görsel dizini nasıl okunur?</h3><p>Sonraki sayfalar dört dilde aynı sırayı gösterir. Her sayfayı soldan sağa okuyun. Gerçek Flutter bileşenlerinde örnek veriler kullanıldı. iPhone üzerinde son sürümle karşılaştırın.</p></div>
+</section>
+<!--gallery-->
+</body></html>

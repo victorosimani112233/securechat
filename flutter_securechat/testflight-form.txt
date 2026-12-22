@@ -1,101 +1,19 @@
-TESTFLIGHT — HARICI TEST (EXTERNAL) FORM ALANLARI
-=================================================
-Her basligin altindaki metni oldugu gibi kopyalayip yapistirin.
-<kose parantezli> yerler sizin dolduracaklariniz.
+ELÇİM • TestFlight ve App Review
+================================
 
+Önceki deneme erişiminin süresi doldu. Yeni inceleme için bu sürümle
+birlikte hazırlanan app_store/index.html dosyasını açın.
 
-1) BETA APP DESCRIPTION
------------------------
-ELÇİM, uçtan uca şifreli mesajlaşma ve sesli/görüntülü arama uygulamasıdır.
-Mesajlar yalnızca gönderen ve alan cihazda çözülür; sunucu içeriği göremez.
-Bu test sürümünde mesajlaşma, grup sohbetleri, sesli ve görüntülü arama,
-dosya gönderimi ve bildirimler denenebilir. Arayüz Türkçedir.
+• Beta App Description ve yerelleştirilmiş metinler için app_store/01_Metinler/
+• Feedback Email için yanıtlanan ve ekipçe doğrulanmış destek adresi
+• Privacy Policy URL için https://elcim.com.tr/privacy
+• Contact Information için sorumlu kişinin teyit edilmiş iletişim bilgileri
+• What to Test için app_store/03_Inceleme/TestFlight_TR.txt veya dil karşılığı
+• Test hesaplarını hazırlamak için app_store/03_Inceleme/HESAPLAR.md
+• Sign-in Information için app_store/03_Inceleme/ERISIM.md
+• Review Notes için app_store/03_Inceleme/App_Review_Notes_EN.txt
+• Şifreleme beyanı için app_store/04_Uyum/SIFRELEME.md
 
-
-2) FEEDBACK EMAIL
------------------
-iletisim@elcim.com.tr
-
-
-3) PRIVACY POLICY URL
----------------------
-https://elcim.com.tr/privacy.html
-
-
-4) CONTACT INFORMATION
-----------------------
-First name:    <adiniz>
-Last name:     <soyadiniz>
-Phone number:  <+90 5xx xxx xx xx>     (ulke kodu ile, Apple gerekirse arar)
-Email:         iletisim@elcim.com.tr
-
-
-5) SIGN-IN INFORMATION
-----------------------
-Sign-in required:  YES  (isaretli)
-
-Username:  review1@elcim.com.tr
-Password:  <6 haneli demo kod — sohbette verildi, sunucuda REVIEW_DEMO_OTP>
-
-Uygulamada parola yoktur: "Username" alanina demo e-posta adresi,
-"Password" alanina o adres icin sabitlenmis 6 haneli dogrulama kodu girilir.
-Kodu bilerek bu dosyaya yazmadim; depoya girmesin.
-
-Ikinci bir demo adres daha tanimli: review2@elcim.com.tr (ayni kod). Inceleme
-ekibi mesajlasma ve aramayi denemek icin ikinci bir hesaba ihtiyac duyuyor,
-o yuzden asagidaki NOTES metni ikisini de veriyor.
-
-Demo girisi 2026-12-02 aksami kendiliginden KAPANIR (REVIEW_DEMO_UNTIL).
-Inceleme o tarihten sonraya sarkarsa tarih uzatilmali.
-
-Dogrulandi (2026-11-17, canli sunucu): kod istegi "sent": true donuyor,
-sabit kodla dogrulama HTTP 200 ve kayit anahtari veriyor.
-
-
-6) WHAT TO TEST
----------------
-Ilk paragraf testcilere TestFlight uygulamasinda gorunur, o yuzden Turkce.
-Ikincisi inceleme ekibi icin; demo girisi orada da tekrarlanmali.
-
-Bu sürümde denenmesi gerekenler: hesap açma ve e-posta doğrulaması,
-birebir mesajlaşma, grup sohbeti, sesli ve görüntülü arama, fotoğraf
-ve dosya gönderme, uygulama kapalıyken gelen bildirim ve arama.
-Mesajlar ve aramalar uçtan uca şifrelidir; sunucu içeriği göremez.
-Takıldığınız yeri iletisim@elcim.com.tr adresine yazın.
-
-For the review team: please sign in with the demo address given in the
-App Review Information, then try one-to-one messaging, a group chat, a
-voice call and a video call. The app has no password; sign-in uses a
-6-digit code and the demo address accepts a fixed code, so no mailbox
-access is needed. The interface is in Turkish only.
-
-
-7) NOTES / REVIEW NOTES  (ingilizce)
-------------------------------------
-The app has no password. Sign-in uses a 6-digit one-time code sent by
-e-mail. Because the review team cannot access a mailbox, the server accepts
-a fixed code for the demo address listed above, and only for that address.
-
-Steps:
-1. Launch the app and continue past the intro screen.
-2. On "E-posta Adresiniz" enter the demo address from the Sign-In
-   Information above, then tap "Kod Gönder" (send code).
-3. On "6 Haneli Kod" enter the fixed code from the Password field above,
-   then tap "Doğrula" (verify). No mailbox access is needed.
-4. The app asks for contacts, microphone, camera and notification
-   permissions as the matching features are used. All are optional; the app
-   works without the contacts permission.
-
-To test a conversation or a call you need two accounts. Two demo addresses
-are available and both accept the same fixed code:
-    review1@elcim.com.tr
-    review2@elcim.com.tr
-Sign in on one device (or the simulator) with the first address and on a
-second device with the other, then add each other and exchange messages or
-place a call. If a second device is not available, write to
-iletisim@elcim.com.tr and we will keep a test account online to answer.
-
-Encryption: the app uses standard, widely available cryptography (Curve25519
-and AES-GCM via the Olm/vodozemac library). It is exempt under the mass
-market provision, which is declared as ITSAppUsesNonExemptEncryption = false
-in Info.plist.
+İnceleme hesaplarının girişini iki ayrı test cihazında doğrulayın.
+Hesap adreslerini, numaraları ve kodları bu dosyaya veya Git’e koymayın.
+İnceleme ekibine yalnızca Apple'ın özel inceleme alanlarında iletin.

@@ -1,0 +1,5 @@
+Use two dedicated accounts to test direct and group messages. Pin a message, start a poll and change a vote. Transfer a small file and a large file, then open both downloads.
+
+Call a locked iPhone, answer, hang up and call again after 5–6 seconds. Decline the second call. Check two-way audio and video during a video call. Test screen sharing with sample content only.
+
+Please include the device model, iOS version, app build, time of the incident and network type. Do not send private conversations, verification codes, phone numbers or private keys.

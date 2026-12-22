@@ -1,0 +1,41 @@
+{
+"tr":{
+"head":["Tüm sohbetlerin|bir arada","Önemli mesajları|sabitle","Sesli ya da|görüntülü ara","Anketle|birlikte karar ver","Dosyalarını|sohbette paylaş","Mesajlarına|süre koy","Buluşmayı|grupta planla","Kendine|not bırak"],
+"people":["Deniz Kaya","Hafta Sonu","Selin Aydın","Tasarım Ekibi","Bora Can","Kitap Kulübü","Ece Aksoy","Mert Yıldız","Ada Demir"],
+"last":["İskelede buluşalım mı?","Rotayı seçtik!","Ben de geliyorum.","Sunum hazır.","Akşam seni ararım.","Sırada hangi kitap var?","Harika bir fikir.","Yarın görüşürüz.","Biletleri aldım."],
+"chat":["Yarın deniz kenarına gidelim mi?","Olur! Sabah daha sakin olur.","10.30’da iskelede buluşalım.","Tamam, kahveler benden.","Ben de simit alırım.","İlk vapura yetişiriz o zaman.","Dönüşte de sahilde yürüyelim.","Güzel plan!"],
+"poll":["Cumartesi için üç fikir var.","Hangisini seçelim?","Hafta sonu nereye gidelim?","Sahil yürüyüşü","Orman parkuru","Ada turu","Oyum sahile!","O zaman sabah iskeledeyiz."],
+"file":["Sergi için son tasarımı atar mısın?","Tabii, iki dosyayı da yolluyorum.","Sergi-Afisi.pdf","Program.pdf","İkinci sayfaya haritayı ekledim.","Çok iyi olmuş. Baskıya geçelim mi?","Evet, bence hazırız."],
+"event":["Kitapları bitirdik mi?","Son birkaç sayfam kaldı.","Bu defa bahçede buluşsak?","Kitap kulübü · Bahçede sohbet","Katılıyorum","Belki","Katılamıyorum","Kitabımı ve notlarımı getiriyorum."],
+"notes":["Hafta sonu için hazırlık","Vapur saatlerine bak","Yanıma alacaklarım","Fotoğraf makinesi, yedek pil, defter ve güneş gözlüğü","Rota.pdf","Dönüşte uğranacak yerler","Sahaf, çiçekçi ve köşedeki fırın"]
+},
+"en":{
+"head":["Every chat|in one place","Pin what|matters","Make a voice|or video call","Let the group|vote","Share files|right in the chat","Set a timer|for messages","Plan your|next meetup","Leave a note|for yourself"],
+"people":["Mia Bennett","Weekend Crew","Sam Reed","Design Studio","Leo Lane","Book Club","Ella Diaz","Oliver Ellis","Ada Bell"],
+"last":["Meet at the pier?","We picked a route!","Count me in.","Slides are ready.","I’ll call you tonight.","What are we reading next?","Love this idea.","See you tomorrow.","Got the tickets."],
+"chat":["How about a day by the sea?","Yes! Mornings are quieter.","Meet at the pier at 10:30.","Perfect, I’ll bring coffee.","I’ll pick up some bagels.","We’ll catch the first ferry.","Let’s walk along the shore after.","Sounds like a plan!"],
+"poll":["Three ideas for Saturday.","What do you think?","Where should we go this weekend?","Coastal walk","Forest trail","Island tour","I voted for the coast!","See you at the pier then."],
+"file":["Can you send the final design?","Sure, here are both files.","Exhibition-Poster.pdf","Program.pdf","I added a map on page two.","Looks great. Ready to print?","Yes, let’s go ahead."],
+"event":["Has everyone finished the book?","Just a few pages left.","How about a garden meetup?","Book club · Garden gathering","Going","Maybe","Can’t make it","I’ll bring my book and notes."],
+"notes":["Weekend checklist","Check ferry times","Things to pack","Camera, spare battery, notebook and sunglasses","Route.pdf","Stops on the way home","Bookshop, florist and the little bakery on the corner"]
+},
+"de":{
+"head":["Alle Chats|an einem Ort","Wichtiges|anheften","Mit oder ohne|Video anrufen","Gemeinsam|abstimmen","Dateien im|Chat teilen","Nachrichten|mit Zeitlimit","Treffen in der|Gruppe planen","Notizen|für dich"],
+"people":["Lea Berger","Wochenendtour","Jonas Wolf","Designteam","Paul Klein","Buchclub","Emilia Roth","Elias Koch","Mia Hahn"],
+"last":["Treffen wir uns am Steg?","Die Route steht!","Bin auch dabei.","Die Folien sind fertig.","Ich rufe heute Abend an.","Was lesen wir als Nächstes?","Tolle Idee.","Bis morgen.","Hab die Karten."],
+"chat":["Morgen ans Meer?","Ja! Morgens ist es ruhiger.","Um 10:30 Uhr am Steg.","Gut, ich bringe Kaffee mit.","Ich hole Brötchen.","So schaffen wir die erste Fähre.","Und danach am Strand spazieren?","Klingt gut!"],
+"poll":["Drei Ideen für Samstag.","Was meint ihr?","Wohin am Wochenende?","Küstenweg","Waldpfad","Inselrunde","Ich bin für die Küste!","Dann bis morgen am Steg."],
+"file":["Schickst du mir den Entwurf?","Klar, hier sind beide Dateien.","Ausstellungsplakat.pdf","Programm.pdf","Die Karte ist auf Seite zwei.","Sieht gut aus. Ab in den Druck?","Ja, alles fertig."],
+"event":["Habt ihr das Buch schon durch?","Noch ein paar Seiten.","Treffen wir uns im Garten?","Buchclub · Lesung im Garten","Dabei","Vielleicht","Keine Zeit","Ich bringe meine Notizen mit."],
+"notes":["Fürs Wochenende","Fahrplan der Fähre prüfen","Packliste","Kamera, Ersatzakku, Notizbuch und Sonnenbrille","Route.pdf","Auf dem Heimweg","Buchhandlung, Blumenladen und die kleine Bäckerei an der Ecke"]
+},
+"ar":{
+"head":["كل محادثاتك|في مكان واحد","ثبّت رسائلك|المهمة","مكالمات صوتية|ومرئية","اختاروا معًا|بالتصويت","شارك الملفات|داخل المحادثة","حدّد مدة|بقاء الرسائل","خطّط للقاء|مع المجموعة","اكتب ملاحظة|لنفسك"],
+"people":["ليلى سعيد","عطلة الأسبوع","كريم سامي","فريق التصميم","آدم عادل","نادي الكتاب","سارة علي","عمر نادر","ندى سمير"],
+"last":["نلتقي عند المرسى؟","اخترنا المسار!","سآتي معكم.","العرض جاهز.","سأتصل بك مساءً.","ما الكتاب القادم؟","فكرة رائعة.","إلى الغد.","اشتريت التذاكر."],
+"chat":["ما رأيك أن نذهب إلى البحر غدًا؟","فكرة جميلة، الصباح أهدأ.","نلتقي عند المرسى في العاشرة والنصف.","رائع، سأحضر القهوة.","وسأحضر الفطور.","هكذا نلحق بأول عبّارة.","لنتمشَّ على الشاطئ بعد العودة.","اتفقنا!"],
+"poll":["لدينا ثلاثة اقتراحات ليوم السبت.","ماذا نختار؟","إلى أين نذهب هذا الأسبوع؟","نزهة على الساحل","جولة في الغابة","زيارة الجزيرة","صوّتُّ للساحل!","إذًا نلتقي عند المرسى."],
+"file":["هل ترسل لي التصميم الأخير؟","طبعًا، إليك الملفين.","ملصق المعرض.pdf","البرنامج.pdf","أضفت الخريطة في الصفحة الثانية.","جميل جدًا. هل نبدأ الطباعة؟","نعم، كل شيء جاهز."],
+"event":["هل انتهيتم من القراءة؟","بقيت لي صفحات قليلة.","هل نلتقي في الحديقة؟","نادي الكتاب في الحديقة","سأحضر","ربما","لن أحضر","سأحضر الكتاب وملاحظاتي."],
+"notes":["استعدادات العطلة","مراجعة مواعيد العبّارة","قائمة الأغراض","الكاميرا وبطارية إضافية ودفتر ونظارات شمسية","المسار.pdf","في طريق العودة","المكتبة ومتجر الزهور والمخبز الصغير"]
+}}

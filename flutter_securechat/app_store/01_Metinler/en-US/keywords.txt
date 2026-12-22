@@ -1,0 +1,1 @@
+message,voice,groups,poll,event,reminder,files,notes,encrypted,calendar,photo

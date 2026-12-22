@@ -1,0 +1,16 @@
+ELÇİM is a private messaging and internet calling app. It requires an account and a network connection. No purchase or subscription is needed.
+
+Sign in on a clean test device
+1. Select “Log in to an existing account”. Use the recovery email in the Username field of App Review Information.
+2. Request a verification code. For this dedicated review account, enter the six-digit review code from the Password field in the verification screen. No access to a personal mailbox or phone number is needed for this review account.
+3. Review the new device identity notice, acknowledge the change and approve login. This replaces any previous session for that account. Local conversation history does not transfer on recovery. Please use a different review account on the second device.
+
+Features to try
+• Open “Message myself”, add a note and attach a sample file. Long-press a message to explore the available actions.
+• For two-device tests, sign in with the second set of review details below. Use Contacts to add the other test number manually. Open a chat, send a message, reply and pin a message. The phone and camera buttons start voice and video calls.
+• Create a group with the other account. Use the attachment menu to try a poll or group event.
+• Open contact details from the chat header to report or block a contact. Group details also include a reporting action. Reports include the target, reason and optional note. The app does not attach private chat transcripts.
+• Settings > Permanently delete account presents a confirmation screen. Type the displayed confirmation word only if you intend to delete that test account. Please test deletion last.
+
+Notifications and system integrations
+The app uses PushKit and CallKit for incoming internet calls. Camera and microphone access enable calls and media capture. Contacts access helps find people. Share Extension accepts files selected in other apps. Screen broadcasting requires an explicit user action in a call and Apple's system broadcast confirmation. Stop the broadcast using the system controls. Test with non-sensitive content only.

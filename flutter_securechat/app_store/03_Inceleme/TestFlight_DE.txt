@@ -1,0 +1,5 @@
+Teste mit zwei separaten Konten Direktnachrichten und Gruppenchats. Hefte eine Nachricht an, starte eine Umfrage und ändere deine Stimme. Übertrage eine kleine und eine große Datei. Öffne beide Dateien nach dem Download.
+
+Ruf ein gesperrtes iPhone an. Nimm ab, lege auf und ruf nach 5 bis 6 Sekunden erneut an. Lehne den zweiten Anruf ab. Prüfe bei einem Videoanruf Bild und Ton in beiden Richtungen. Teste die Bildschirmfreigabe nur mit Beispieldaten.
+
+Nenne in der Rückmeldung Gerätemodell, iOS-Version, Build, Uhrzeit und Netzwerktyp. Sende keine privaten Chats, Bestätigungscodes, Telefonnummern oder privaten Schlüssel.

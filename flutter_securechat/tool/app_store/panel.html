@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELÇİM · App Store yayın masası</title>
+<link rel="icon" href="02_Gorseller/ELCIM-1024.png">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#111f42;--soft:#506181;--line:#dce4ef;--blue:#124bcd}
+body{margin:0;color:var(--ink);background:#f3f6fb;font:16px/1.6 'Inter',system-ui,sans-serif}
+header{background:radial-gradient(ellipse at 102% -12%,#1a52a7,transparent 58%),#0c193c;color:white}
+main,.inner{width:min(1200px,93%);margin:auto}
+nav,.brand,.row,.fields,.gallery,.links{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav,.row{justify-content:space-between}
+nav{padding:27px 0}
+.brand{font-weight:750;letter-spacing:1.5px}
+.brand img{border-radius:11px;width:40px;height:40px}
+nav a{font-size:14px;color:#dcf6ff}
+a{text-decoration:none;color:var(--blue)}
+a:hover{text-decoration:underline}
+h1,h2,p{margin:0}
+h1{font-size:clamp(34px,5vw,58px);letter-spacing:-.045em;line-height:1.1;margin:18px 0}
+h2{font-size:24px;letter-spacing:-.025em}
+header p{padding:0 0 42px;color:#bdcfee}
+header .tag{font-weight:650;font-size:13px;color:#7feeff;letter-spacing:.13em}
+aside{padding:18px 22px;background:#fff2dc;color:#713808;border:1px solid #ffdaaa;border-radius:16px;margin:26px 0;font-size:15px}
+aside a{color:inherit;text-decoration:underline}
+section{margin:30px 0 40px}
+button,select{cursor:pointer;background:white;font:inherit;font-weight:600;font-size:14px;color:var(--ink);padding:10px 15px;border-radius:11px;border:1px solid var(--line)}
+button:hover,select:hover{border-color:var(--blue)}
+button[aria-pressed=true]{background:var(--blue);color:white;border-color:transparent}
+.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(10px,2vw,24px);margin-top:20px}
+.gallery a{display:block;color:var(--soft);font-size:14px;text-align:center}
+.gallery img{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 4px 18px #102e6014;margin-bottom:8px}
+.small,small{font-size:14px;color:var(--soft)}
+.fields{align-items:stretch;margin-top:12px}
+.field,.links a{background:white;border:1px solid var(--line);border-radius:17px}
+.field{flex:1 1 43%;padding:20px;min-width:0}
+.field.wide{flex-basis:100%}
+.field p{margin:12px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}
+.field button{color:var(--blue);font-size:13px;padding:7px 12px}
+.field strong{font-size:14px}
+.links a{padding:15px 20px;flex:1 0 230px;font-weight:600}
+footer{padding:15px 0 40px;border-top:1px solid var(--line)}
+:focus-visible{outline:3px solid #fc9c41;outline-offset:3px}
+@media(max-width:740px){.gallery{grid-template-columns:repeat(2,1fr)}.field{flex-basis:100%}button,select{padding:8px 10px}.links{gap:7px}}
+</style>
+</head>
+<body>
+<header><div class="inner">
+<nav><div class="brand"><img src="02_Gorseller/ELCIM-1024.png" alt="">ELÇİM</div><div class="linksTop"><a href="#shots">Görseller</a>　<a href="#copy">Metinler</a>　<a href="00_Yayin_Rehberi.pdf">Rehber ↗</a></div></nav>
+<div class="tag">APP STORE　/　iPHONE　·　1.0.80</div>
+<h1>Yayın dosyaları</h1>
+<p>4 dil　·　64 ekran görseli　·　2 iPhone boyutu　·　22 Aralık 2026</p>
+</div></header>
+<main>
+<aside><strong>Gönderim beklemede.</strong> Dört destek adresi yayında. <a href="03_Inceleme/HESAPLAR.md">İki test hesabını hazırlayın</a> ve imzalı iPhone sürümünü cihazda doğrulayın. <a href="00_Yayin_Rehberi.pdf">Kontrol listesi ↗</a></aside>
+<div class="row"><div id="lang" class="row" role="group" aria-label="Mağaza dili"></div>
+<select id="size" aria-label="Ekran boyutu"><option value="1206x2622">Orta　1206 × 2622</option><option value="1320x2868">Büyük　1320 × 2868</option></select></div>
+<section id="shots"><div class="row"><h2>Ürün sayfası</h2><a href="02_Gorseller/ELCIM-1024.png">Uygulama simgesi ↗</a></div>
+<p class="small">Tam boy PNG dosyasını açmak için görsele dokunun. Aynı satırdaki sıralamayı koruyun.</p><div class="gallery" id="gallery"></div></section>
+<section id="copy"><div class="row"><h2>Mağaza metinleri</h2><a href="01_Metinler/ALANLAR.md">Alan eşlemesi ↗</a></div>
+<p class="small">Dil seçimi hem görselleri hem metinleri değiştirir. Tanıtım ve anahtar kelimeler ayrı alanlardır.</p>
+<div id="fields" class="fields"></div></section>
+<section><h2>İnceleme ve beyanlar</h2><p class="small">Giriş bilgilerini yalnızca App Store Connect içinde tamamlayın.</p>
+<div class="links" style="margin-top:15px">
+<a href="03_Inceleme/ERISIM.md">Demo erişimi</a><a href="03_Inceleme/App_Review_Notes_EN.txt">İnceleme notu</a><a href="04_Uyum/GIZLILIK.md">Uygulama gizliliği</a><a href="04_Uyum/BEYANLAR.md">Yaş ve haklar</a><a href="04_Uyum/SIFRELEME.md">Şifreleme</a><a href="05_Web/site/support.html">Destek önizlemesi</a><a href="06_Kontroller/PROJE.md">Proje incelemesi</a><a href="06_Kontroller/YAYIN.md">Son kontroller</a>
+</div></section>
+<footer class="small">Çevrimdışı yayın paketi · ELÇİM ekibi için · Apple’a otomatik veri göndermez.</footer></main>
+<script>
+const data=/*APP_STORE_METADATA*/;
+const ids=['chats','pin','calls','poll','files','timer','event','notes'];
+const names=['Sohbetler','Sabitleme','Aramalar','Anket','Dosyalar','Süreli mesajlar','Etkinlik','Kendime mesaj'];
+const fields={
+name:['Uygulama adı',30],subtitle:['Alt başlık',30],promotional_text:['Tanıtım yazısı',170],keywords:['Anahtar kelimeler',100],description:['Açıklama',4000],
+privacy_url:['Gizlilik politikası'],support_url:['Destek adresi · önce canlıya alın'],release_notes:['Yenilikler · yalnız güncellemede'],beta_description:['Beta açıklaması · TestFlight']};
+const el=q=>document.getElementById(q);
+let active=Object.keys(data)[0];
+function element(tag,value,cls){const node=document.createElement(tag);node.textContent=value||'';node.className=cls||'';return node}
+function shots(){
+  const target=el('gallery');target.replaceChildren();
+  ids.forEach((key,i)=>{
+    const a=element('a','0'+(i+1)+'　'+names[i]);
+    a.href='02_Gorseller/'+data[active].screenshots+'/'+el('size').value+'/0'+(i+1)+'_'+key+'.png';
+    const img=element('img');img.src=a.href;img.alt=names[i];img.width=1206;img.height=2622;a.prepend(img);target.append(a);
+  })
+}
+async function copy(button,text,p){
+  let ok=false;
+  try{await navigator.clipboard.writeText(text);ok=true}
+  catch{
+    const r=document.createRange(),s=window.getSelection();r.selectNodeContents(p);s.removeAllRanges();s.addRange(r);
+    try{ok=document.execCommand('copy')}catch{}
+    if(ok)s.removeAllRanges();
+  }
+  button.textContent=ok?'Kopyalandı':'Seçildi · ⌘C / Ctrl+C';
+  setTimeout(()=>button.textContent='Kopyala',2300)
+}
+function update(){
+  const d=data[active],target=el('fields');target.replaceChildren();
+  for(const button of el('lang').children)button.setAttribute('aria-pressed',String(button.value===active));
+  for(const [key,[label,max]] of Object.entries(fields)){
+    const value=d.fields[key],block=element('article','','field'+(key==='description'?' wide':''));
+    const top=element('div','','row'),p=element('p',value),button=element('button','Kopyala');
+    p.lang=active;p.dir='auto';button.setAttribute('aria-label',label+' metnini kopyala');
+    button.onclick=()=>copy(button,value,p);top.append(element('strong',label),button);block.append(top,p);
+    if(max){let bytes=key==='keywords';block.append(element('small',(bytes?new TextEncoder().encode(value).length:[...value].length)+' / '+max+(bytes?' bayt':' karakter')))}
+    target.append(block);
+  }
+  shots()
+}
+for(const [id,d] of Object.entries(data)){
+  const b=element('button',d.language);b.lang=id;b.value=id;b.onclick=()=>{active=id;update()};el('lang').append(b)
+}
+el('size').onchange=shots;update();
+</script></body></html>

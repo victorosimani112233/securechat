@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELÇİM · App Store yayın masası</title>
+<link rel="icon" href="02_Gorseller/ELCIM-1024.png">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#111f42;--soft:#506181;--line:#dce4ef;--blue:#124bcd}
+body{margin:0;color:var(--ink);background:#f3f6fb;font:16px/1.6 'Inter',system-ui,sans-serif}
+header{background:radial-gradient(ellipse at 102% -12%,#1a52a7,transparent 58%),#0c193c;color:white}
+main,.inner{width:min(1200px,93%);margin:auto}
+nav,.brand,.row,.fields,.gallery,.links{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav,.row{justify-content:space-between}
+nav{padding:27px 0}
+.brand{font-weight:750;letter-spacing:1.5px}
+.brand img{border-radius:11px;width:40px;height:40px}
+nav a{font-size:14px;color:#dcf6ff}
+a{text-decoration:none;color:var(--blue)}
+a:hover{text-decoration:underline}
+h1,h2,p{margin:0}
+h1{font-size:clamp(34px,5vw,58px);letter-spacing:-.045em;line-height:1.1;margin:18px 0}
+h2{font-size:24px;letter-spacing:-.025em}
+header p{padding:0 0 42px;color:#bdcfee}
+header .tag{font-weight:650;font-size:13px;color:#7feeff;letter-spacing:.13em}
+aside{padding:18px 22px;background:#fff2dc;color:#713808;border:1px solid #ffdaaa;border-radius:16px;margin:26px 0;font-size:15px}
+aside a{color:inherit;text-decoration:underline}
+section{margin:30px 0 40px}
+button,select{cursor:pointer;background:white;font:inherit;font-weight:600;font-size:14px;color:var(--ink);padding:10px 15px;border-radius:11px;border:1px solid var(--line)}
+button:hover,select:hover{border-color:var(--blue)}
+button[aria-pressed=true]{background:var(--blue);color:white;border-color:transparent}
+.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(10px,2vw,24px);margin-top:20px}
+.gallery a{display:block;color:var(--soft);font-size:14px;text-align:center}
+.gallery img{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 4px 18px #102e6014;margin-bottom:8px}
+.small,small{font-size:14px;color:var(--soft)}
+.fields{align-items:stretch;margin-top:12px}
+.field,.links a{background:white;border:1px solid var(--line);border-radius:17px}
+.field{flex:1 1 43%;padding:20px;min-width:0}
+.field.wide{flex-basis:100%}
+.field p{margin:12px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}
+.field button{color:var(--blue);font-size:13px;padding:7px 12px}
+.field strong{font-size:14px}
+.links a{padding:15px 20px;flex:1 0 230px;font-weight:600}
+footer{padding:15px 0 40px;border-top:1px solid var(--line)}
+:focus-visible{outline:3px solid #fc9c41;outline-offset:3px}
+@media(max-width:740px){.gallery{grid-template-columns:repeat(2,1fr)}.field{flex-basis:100%}button,select{padding:8px 10px}.links{gap:7px}}
+</style>
+</head>
+<body>
+<header><div class="inner">
+<nav><div class="brand"><img src="02_Gorseller/ELCIM-1024.png" alt="">ELÇİM</div><div class="linksTop"><a href="#shots">Görseller</a>　<a href="#copy">Metinler</a>　<a href="00_Yayin_Rehberi.pdf">Rehber ↗</a></div></nav>
+<div class="tag">APP STORE　/　iPHONE　·　1.0.80</div>
+<h1>Yayın dosyaları</h1>
+<p>4 dil　·　64 ekran görseli　·　2 iPhone boyutu　·　22 Aralık 2026</p>
+</div></header>
+<main>
+<aside><strong>Gönderim beklemede.</strong> Dört destek adresi yayında. <a href="03_Inceleme/HESAPLAR.md">İki test hesabını hazırlayın</a> ve imzalı iPhone sürümünü cihazda doğrulayın. <a href="00_Yayin_Rehberi.pdf">Kontrol listesi ↗</a></aside>
+<div class="row"><div id="lang" class="row" role="group" aria-label="Mağaza dili"></div>
+<select id="size" aria-label="Ekran boyutu"><option value="1206x2622">Orta　1206 × 2622</option><option value="1320x2868">Büyük　1320 × 2868</option></select></div>
+<section id="shots"><div class="row"><h2>Ürün sayfası</h2><a href="02_Gorseller/ELCIM-1024.png">Uygulama simgesi ↗</a></div>
+<p class="small">Tam boy PNG dosyasını açmak için görsele dokunun. Aynı satırdaki sıralamayı koruyun.</p><div class="gallery" id="gallery"></div></section>
+<section id="copy"><div class="row"><h2>Mağaza metinleri</h2><a href="01_Metinler/ALANLAR.md">Alan eşlemesi ↗</a></div>
+<p class="small">Dil seçimi hem görselleri hem metinleri değiştirir. Tanıtım ve anahtar kelimeler ayrı alanlardır.</p>
+<div id="fields" class="fields"></div></section>
+<section><h2>İnceleme ve beyanlar</h2><p class="small">Giriş bilgilerini yalnızca App Store Connect içinde tamamlayın.</p>
+<div class="links" style="margin-top:15px">
+<a href="03_Inceleme/ERISIM.md">Demo erişimi</a><a href="03_Inceleme/App_Review_Notes_EN.txt">İnceleme notu</a><a href="04_Uyum/GIZLILIK.md">Uygulama gizliliği</a><a href="04_Uyum/BEYANLAR.md">Yaş ve haklar</a><a href="04_Uyum/SIFRELEME.md">Şifreleme</a><a href="05_Web/site/support.html">Destek önizlemesi</a><a href="06_Kontroller/PROJE.md">Proje incelemesi</a><a href="06_Kontroller/YAYIN.md">Son kontroller</a>
+</div></section>
+<footer class="small">Çevrimdışı yayın paketi · ELÇİM ekibi için · Apple’a otomatik veri göndermez.</footer></main>
+<script>
+const data={"tr-TR": {"language": "Türkçe", "screenshots": "tr", "fields": {"name": "ELÇİM", "subtitle": "Özel sohbet ve görüntülü arama", "promotional_text": "Buluşma saatini sabitleyin, nerede buluşacağınızı anketle seçin. Sonra gruptan kimin geleceğine bakın. Hepsi aynı sohbette.", "description": "ELÇİM’de konuşurken birlikte plan da yapabilirsiniz. Sohbetin başına bir adres sabitleyin, gruba birkaç tarih önerin ya da kısa bir görüntülü aramayla ayrıntıları netleştirin.\n\nKonuşmaya kaldığınız yerden devam edin\nBirebir ve grup sohbetlerinde uçtan uca şifreli mesajlar gönderin. Fotoğraf, video, dosya ve sesli mesaj paylaşın. Okunmamışları ve favorileri ayrı görün. Eski bir konuşmayı bulmak için tarihe atlayın.\n\nSesli ya da görüntülü arayın\nSohbetin üstündeki telefon ve kamera düğmeleriyle arama başlatın. Grup görüşmesi yapın veya kaçırdığınız bir çağrıya Aramalar ekranından dönün.\n\nBirlikte karar verin\nBir anket oluşturup oy vermek için son tarih belirleyin. Grup etkinliğiyle buluşma saatini duyurun ve kimlerin katılacağını görün.\n\nKendinize yer açın\n“Kendime mesaj” bölümünde kısa notlarınızı ve dosyalarınızı bir arada tutun. Daha sonra dönmek istediğiniz bir mesaja hatırlatıcı ekleyin.\n\nGizliliğinizi yönetin\nSohbetlere ayrı kilit koyun, süreli mesajları ayarlayın ve telefon numaranızı paylaşma tercihinizi kontrol edin. İstemediğiniz kişileri engelleyebilir, bir kişiyi veya grubu bildirebilirsiniz.\n\nELÇİM internet bağlantısıyla çalışır. Kayıt için telefon numarası ve e-posta gerekir. Mobil veri ücretleri uygulanabilir.", "keywords": "mesajlaşma,grup,sesli,anket,etkinlik,dosya,not,şifreli,hatırlatıcı,video", "release_notes": "Önemli mesajları sohbetin başına sabitleyin. Grup anketlerine bitiş zamanı ekleyin ve etkinliklere katılımı sohbetten takip edin.", "beta_description": "Birebir ve grup sohbetlerini, sesli ve görüntülü aramaları, dosya paylaşımını ve grup etkinliklerini iPhone’da deneyin.", "privacy_url": "https://elcim.com.tr/privacy", "support_url": "https://elcim.com.tr/support"}}, "en-US": {"language": "English (US)", "screenshots": "en", "fields": {"name": "ELÇİM", "subtitle": "Private chats and video calls", "promotional_text": "Pin the meeting time, vote on a place and see who can make it. Keep the whole plan in the conversation where it started.", "description": "With ELÇİM, the conversation is also a place to make plans. Pin an address, suggest a few dates in a poll or start a video call to work out the details.\n\nPick up where you left off\nSend end-to-end encrypted messages in individual and group chats. Share photos, videos, files and voice messages. Filter for unread or favorite chats, or jump to a date to find an older message.\n\nCall from the chat\nUse the phone or camera button to start a voice or video call. Bring the group together or return a missed call from the Calls tab.\n\nMake plans together\nSet a closing time for a poll. Create a group event to let everyone know when to meet and see who plans to come.\n\nKeep a space for yourself\nUse Message myself to collect notes and files. Add a reminder to a message you want to come back to.\n\nChoose what you share\nLock individual chats, set a timer for disappearing messages and review your phone number sharing preference. You can block a contact or report a person or group.\n\nELÇİM requires an internet connection. Registration requires a phone number and an email address. Mobile data charges may apply.", "keywords": "message,voice,groups,poll,event,reminder,files,notes,encrypted,calendar,photo", "release_notes": "Pin important messages to the top of a chat. Set closing times for polls and see who is coming to a group event.", "beta_description": "Try individual and group chats, voice and video calls, file sharing and group events on iPhone.", "privacy_url": "https://elcim.com.tr/en/privacy", "support_url": "https://elcim.com.tr/en/support"}}, "de-DE": {"language": "Deutsch", "screenshots": "de", "fields": {"name": "ELÇİM", "subtitle": "Private Chats und Videoanrufe", "promotional_text": "Die Uhrzeit anheften, über den Treffpunkt abstimmen und sehen, wer dabei ist. So bleibt die ganze Planung direkt im Chat.", "description": "Mit ELÇİM könnt ihr direkt im Gespräch Pläne schmieden. Heftet eine Adresse an, schlagt Termine in einer Umfrage vor oder klärt die Details per Videoanruf.\n\nDen Überblick behalten\nSende Ende-zu-Ende-verschlüsselte Nachrichten in Einzel- und Gruppenchats. Teile Fotos, Videos, Dateien und Sprachnachrichten. Filtere nach ungelesenen Chats oder Favoriten und springe zu einem Datum, um ältere Nachrichten zu finden.\n\nDirekt aus dem Chat anrufen\nStarte über das Telefon- oder Kamerasymbol einen Sprach- oder Videoanruf. Ruf die Gruppe an oder antworte über den Tab „Anrufe“ auf einen verpassten Anruf.\n\nGemeinsam entscheiden\nLege fest, wann eine Umfrage endet. Erstelle eine Gruppenveranstaltung und sieh nach, wer zugesagt hat.\n\nEin Platz für deine Notizen\nSende dir selbst kurze Notizen und Dateien. Lass dich später an eine Nachricht erinnern.\n\nPrivatsphäre selbst bestimmen\nSperre einzelne Chats, stelle einen Timer für selbstlöschende Nachrichten ein und prüfe, ob du deine Telefonnummer teilst. Du kannst Kontakte blockieren und Personen oder Gruppen melden.\n\nELÇİM benötigt eine Internetverbindung. Für die Registrierung brauchst du eine Telefonnummer und eine E-Mail-Adresse. Für mobile Daten können Kosten anfallen.", "keywords": "nachrichten,gruppen,telefonie,umfrage,treffen,dateien,notizen,erinnerung,verschlüsselt", "release_notes": "Hefte wichtige Nachrichten oben im Chat an. Lege eine Frist für Abstimmungen fest und behalte die Zusagen für Gruppenveranstaltungen im Blick.", "beta_description": "Teste Einzel- und Gruppenchats, Sprach- und Videoanrufe, das Teilen von Dateien und Gruppenveranstaltungen auf dem iPhone.", "privacy_url": "https://elcim.com.tr/en/privacy", "support_url": "https://elcim.com.tr/de/support"}}, "ar-SA": {"language": "العربية", "screenshots": "ar", "fields": {"name": "ELÇİM", "subtitle": "محادثات خاصة ومكالمات فيديو", "promotional_text": "ثبّت موعد اللقاء، وصوّت مع أصدقائك لاختيار المكان وتعرّف على من سيحضر. كل تفاصيل الخطة في المحادثة نفسها.", "description": "مع ELÇİM يمكنك التخطيط للقاء وأنت تتحدث مع أصدقائك. ثبّت العنوان، واقترح عدة مواعيد في استطلاع أو ابدأ مكالمة فيديو للاتفاق على التفاصيل.\n\nتابع من حيث توقفت\nأرسل رسائل مشفّرة من طرف إلى طرف في المحادثات الفردية والجماعية. شارك الصور ومقاطع الفيديو والملفات والرسائل الصوتية. اعرض المحادثات غير المقروءة أو المفضّلة وانتقل إلى تاريخ محدد للعثور على رسالة سابقة.\n\nاتصل من داخل المحادثة\nاضغط على رمز الهاتف أو الكاميرا لبدء مكالمة صوتية أو مكالمة فيديو. اتصل بالمجموعة أو أعد الاتصال بمن فاتتك مكالمته من تبويب المكالمات.\n\nاتخذوا القرار معًا\nحدّد موعد انتهاء التصويت، وأنشئ فعالية في المجموعة ليعرف الجميع موعد اللقاء وتتمكّن من معرفة من سيحضر.\n\nمساحة لملاحظاتك\nأرسل لنفسك الملاحظات والملفات في محادثة خاصة بك، وأضف تذكيرًا إلى رسالة تريد الرجوع إليها لاحقًا.\n\nتحكّم في خصوصيتك\nاقفل كل محادثة على حدة، وحدّد مدة بقاء الرسائل المؤقتة وراجع إعداد مشاركة رقم هاتفك. يمكنك حظر جهة اتصال أو الإبلاغ عن شخص أو مجموعة.\n\nيتطلب ELÇİM اتصالًا بالإنترنت. للتسجيل تحتاج إلى رقم هاتف وعنوان بريد إلكتروني. قد تُطبق رسوم بيانات الهاتف المحمول.", "keywords": "رسائل,صوت,مجموعات,تصويت,ملفات,تذكير,تشفير,صور", "release_notes": "ثبّت الرسائل المهمة أعلى المحادثة، وحدّد موعدًا لانتهاء التصويت وتابع ردود المشاركين في فعاليات المجموعة.", "beta_description": "جرّب المحادثات الفردية والجماعية والمكالمات الصوتية ومكالمات الفيديو ومشاركة الملفات وفعاليات المجموعات على iPhone.", "privacy_url": "https://elcim.com.tr/en/privacy", "support_url": "https://elcim.com.tr/ar/support"}}};
+const ids=['chats','pin','calls','poll','files','timer','event','notes'];
+const names=['Sohbetler','Sabitleme','Aramalar','Anket','Dosyalar','Süreli mesajlar','Etkinlik','Kendime mesaj'];
+const fields={
+name:['Uygulama adı',30],subtitle:['Alt başlık',30],promotional_text:['Tanıtım yazısı',170],keywords:['Anahtar kelimeler',100],description:['Açıklama',4000],
+privacy_url:['Gizlilik politikası'],support_url:['Destek adresi · önce canlıya alın'],release_notes:['Yenilikler · yalnız güncellemede'],beta_description:['Beta açıklaması · TestFlight']};
+const el=q=>document.getElementById(q);
+let active=Object.keys(data)[0];
+function element(tag,value,cls){const node=document.createElement(tag);node.textContent=value||'';node.className=cls||'';return node}
+function shots(){
+  const target=el('gallery');target.replaceChildren();
+  ids.forEach((key,i)=>{
+    const a=element('a','0'+(i+1)+'　'+names[i]);
+    a.href='02_Gorseller/'+data[active].screenshots+'/'+el('size').value+'/0'+(i+1)+'_'+key+'.png';
+    const img=element('img');img.src=a.href;img.alt=names[i];img.width=1206;img.height=2622;a.prepend(img);target.append(a);
+  })
+}
+async function copy(button,text,p){
+  let ok=false;
+  try{await navigator.clipboard.writeText(text);ok=true}
+  catch{
+    const r=document.createRange(),s=window.getSelection();r.selectNodeContents(p);s.removeAllRanges();s.addRange(r);
+    try{ok=document.execCommand('copy')}catch{}
+    if(ok)s.removeAllRanges();
+  }
+  button.textContent=ok?'Kopyalandı':'Seçildi · ⌘C / Ctrl+C';
+  setTimeout(()=>button.textContent='Kopyala',2300)
+}
+function update(){
+  const d=data[active],target=el('fields');target.replaceChildren();
+  for(const button of el('lang').children)button.setAttribute('aria-pressed',String(button.value===active));
+  for(const [key,[label,max]] of Object.entries(fields)){
+    const value=d.fields[key],block=element('article','','field'+(key==='description'?' wide':''));
+    const top=element('div','','row'),p=element('p',value),button=element('button','Kopyala');
+    p.lang=active;p.dir='auto';button.setAttribute('aria-label',label+' metnini kopyala');
+    button.onclick=()=>copy(button,value,p);top.append(element('strong',label),button);block.append(top,p);
+    if(max){let bytes=key==='keywords';block.append(element('small',(bytes?new TextEncoder().encode(value).length:[...value].length)+' / '+max+(bytes?' bayt':' karakter')))}
+    target.append(block);
+  }
+  shots()
+}
+for(const [id,d] of Object.entries(data)){
+  const b=element('button',d.language);b.lang=id;b.value=id;b.onclick=()=>{active=id;update()};el('lang').append(b)
+}
+el('size').onchange=shots;update();
+</script></body></html>

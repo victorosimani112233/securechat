@@ -1,0 +1,18 @@
+*{box-sizing:border-box}
+body{margin:auto;padding:0 20px;max-width:880px;background:#f5f8ff;color:#122045;font:17px/1.6 system-ui,sans-serif}
+header,footer,nav,.brand{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
+header{padding:24px 0;justify-content:space-between}
+a{color:#134abe;text-underline-offset:4px}
+.brand{font-size:21px;font-weight:800;letter-spacing:1px;color:#0c1e49;text-decoration:none;gap:10px}
+.brand img{border-radius:11px}
+nav,footer{font-size:15px}
+[aria-current]{color:#102049;font-weight:700;text-decoration:none}
+section{padding:clamp(20px,5vw,46px);color:white;background:linear-gradient(135deg,#0d193c,#12398f);border-radius:24px;margin:12px 0 26px}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.2;margin:0}
+.cta{display:inline-flex;flex-wrap:wrap;gap:2px 14px;padding:12px 18px;font-weight:650;color:#0e2656;background:#74ebff;border-radius:12px;text-decoration:none;overflow-wrap:anywhere;max-width:100%}
+.tip{font-size:15px;color:#d9ecff;margin-bottom:0}
+details{border-radius:16px;background:white;border:1px solid #dfe7fa;margin:12px 0}
+summary{font-weight:650;cursor:pointer;padding:18px 22px}
+details p{margin:0;padding:0 22px 22px}
+footer{padding:22px 0 40px}
+a:focus-visible,summary:focus-visible{outline:3px solid #ee9a17;outline-offset:3px}
